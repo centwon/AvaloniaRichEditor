@@ -106,8 +106,9 @@ public class AuditFixTests
             .ToList();
         Assert.Contains("line2", visible);
         Assert.Contains("line3", visible);
-        // Order is preserved and the leading paragraph still joins the anchor's line.
-        Assert.Equal("A line1", visible[0]);
+        // Order is preserved. A cell of several paragraphs keeps them all as paragraphs — its first no longer joins the
+        // anchor's line (the WinUI control's merge rule, 2026-12-03).
+        Assert.Equal(new[] { "A", "line1" }, visible.Take(2));
         Assert.True(visible.IndexOf("line2") < visible.IndexOf("line3"));
     }
 

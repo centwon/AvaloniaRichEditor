@@ -358,6 +358,20 @@ public class TableBlock : Block
         if (anchorCell.Blocks.Count == 0)
             anchorCell.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "" } }, Parent = anchorCell });
 
+        // Cells join on one line only when the anchor and every merged cell are one paragraph each (a block after it,
+        // a picture say, moves along); otherwise every paragraph is kept as a paragraph. The anchor alone decided, so
+        // a merged cell's first paragraph was pulled up onto the anchor's line and its second was not — the WinUI
+        // control's rule now (2026-12-03).
+        bool singleParaJoin = anchorCell.Blocks.Count == 1 && anchorCell.Blocks[0] is Paragraph;
+        for (int r = r0; r <= r1 && singleParaJoin; r++)
+            for (int c = c0; c <= c1 && singleParaJoin; c++)
+            {
+                if (r == r0 && c == c0) continue;
+                var cell = Cells[r][c];
+                if (cell.Blocks.Count(b => b is Paragraph) > 1 || (cell.Blocks.Count > 0 && cell.Blocks[0] is not Paragraph))
+                    singleParaJoin = false;
+            }
+
         for (int r = r0; r <= r1; r++)
             for (int c = c0; c <= c1; c++)
             {
@@ -370,13 +384,9 @@ public class TableBlock : Block
                     continue;
                 }
 
-                // When the anchor cell is still a single paragraph (and the covered cell is not a multi-paragraph
-                // list being merged onto a multi-block anchor), join the covered cell's leading paragraph inline
-                // (space-separated if the anchor already had content) so two plain cells still merge onto one line,
-                // while multi-paragraph cells preserve their paragraph order.
-                bool anchorSinglePara = anchorCell.Blocks.Count == 1 && anchorCell.Blocks[0] is Paragraph;
-                bool srcMultiPara = srcCell.Blocks.Count > 1;
-                if (anchorSinglePara && anchorCell.Blocks[0] is Paragraph anchorPara && (!srcMultiPara || !IsEmptyParagraph(anchorPara)))
+                // One-paragraph cells: join the covered cell's paragraph inline (space-separated if the anchor already
+                // had content) so two plain cells still merge onto one line.
+                if (singleParaJoin && anchorCell.Blocks[0] is Paragraph anchorPara)
                 {
                     var src = srcCell.Blocks.Count > 0 ? srcCell.Blocks[0] as Paragraph : null;
                     if (src != null && !IsEmptyParagraph(src))
