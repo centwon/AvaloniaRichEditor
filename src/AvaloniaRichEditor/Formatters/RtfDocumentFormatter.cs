@@ -1392,11 +1392,13 @@ internal sealed class RtfWriter
         foreach (var bytes in DocumentPictures.Bytes(doc.Blocks)) hexChars += bytes.Length * 2L + 128;
         _body.EnsureCapacity((int)Math.Min(hexChars, int.MaxValue / 2));
 
-        int ordered = 0;
+        // One count per list level, the rule the render numbers by (#104).
+        var numbering = new ListNumbering();
         foreach (var block in doc.Blocks)
         {
-            if (block is Paragraph p && p.ListType == ListKind.Ordered) ordered++;
-            else ordered = 0;
+            int ordered = 0;
+            if (block is Paragraph p) ordered = numbering.Next(p);
+            else numbering.Reset();
             WriteBlock(block, ordered);
         }
 
@@ -1774,8 +1776,10 @@ internal sealed class RtfWriter
             first = false;
         }
 
+        var numbering = new ListNumbering(); // a cell counts on its own, as the render does
         foreach (var blk in cell.Blocks)
         {
+            if (blk is not Paragraph) numbering.Reset();
             if (blk is Paragraph cpara)
             {
                 if (!first) _body.Append(@"\par ");
@@ -1784,7 +1788,8 @@ internal sealed class RtfWriter
                 // wrote none of them, so every cell paragraph exported as left-aligned and un-indented no
                 // matter what it was — while the identical paragraph at the top level exported correctly.
                 WriteParagraphPropsBody(cpara);
-                if (cpara.ListType != ListKind.None) WriteListMarker(cpara, 1);
+                int ordered = numbering.Next(cpara);
+                if (cpara.ListType != ListKind.None) WriteListMarker(cpara, ordered);
                 foreach (var inline in cpara.Inlines)
                 {
                     if (inline is InlineTable it)
