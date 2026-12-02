@@ -13,11 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   item steps its level and starts the deeper ones over, a bullet starts its level and the deeper ones over, and
   anything that is not a list item starts the whole list over. So a nested bullet no longer restarts the numbers of
   the items around it. A table cell counts on its own; the RTF writer numbered every ordered item in a cell `1.`.
-  Test: `ListNumberingTests`.
+  Reported with the cause and a fix by @offetoffe. Test: `ListNumberingTests`.
 - A bullet or number was drawn from the top of its line, so with the line spacing above the text it stood higher than
   the text beside it — 4 px at 100%, 8 px at 200% ([#105](https://github.com/centwon/AvaloniaRichEditor/issues/105)).
   It sits on the baseline of its item's first line now, in a table cell and on an empty item too.
-  Test: `ListMarkerBaselineRenderTests`.
+  Reported with the cause and a fix by @offetoffe. Test: `ListMarkerBaselineRenderTests`.
 
 ### Fixed — a font from a TrueType collection: the whole file in the PDF, and the wrong face (2026-11-22)
 
