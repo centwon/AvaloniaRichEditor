@@ -385,10 +385,15 @@ public partial class RichEditor  // doc comment lives on the primary declaration
     /// are downscaled once here (PNG); later drag-handle resizes only change Width/Height.</summary>
     public void InsertImageBytes(byte[] bytes) => InsertImageBytes(bytes, 0, 0);
 
+    /// <summary>Inserts an image as its own block at the caret, from its encoded bytes; the same as
+    /// <see cref="InsertImageBytes(byte[])"/>, with the image's MIME type when the host knows it (else it is read from
+    /// the bytes). The name and signature the WinUI control has.</summary>
+    public void InsertImageBlock(byte[] bytes, string? mimeType = null) => InsertImageBytes(bytes, 0, 0, mimeType: mimeType);
+
     // Core insert with an optional display size (used by paste to restore the copied image's size;
     // 0 = natural size). `pushUndo` false: the caller has taken the checkpoint (paste, which deletes the
     // selection in the same step).
-    private void InsertImageBytes(byte[] bytes, double displayW, double displayH, bool pushUndo = true)
+    private void InsertImageBytes(byte[] bytes, double displayW, double displayH, bool pushUndo = true, string? mimeType = null)
     {
         if (Document == null || IsReadOnly || !AllowImages) return;
         Avalonia.Media.Imaging.Bitmap bmp;
@@ -408,7 +413,7 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         }
         else
         {
-            ib.SetImageData(bytes, ImageMime.Detect(bytes));
+            ib.SetImageData(bytes, mimeType ?? ImageMime.Detect(bytes));
         }
 
         if (pushUndo) PushUndo();

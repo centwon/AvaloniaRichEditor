@@ -331,7 +331,7 @@ public class CaretFormatReportTests
 
     // ---- ClearFormatting (reached through the context menu; private here) --------------------------
 
-    private static void ClearFormatting(RichEditor ed) => T.GetMethod("ClearFormatting", NP)!.Invoke(ed, null);
+    private static void ClearFormatting(RichEditor ed) => ed.ClearFormatting();
 
     [AvaloniaFact]
     public void ClearFormatting_KeepsAHeadingAtItsSize_AndClearsBodyTextToTheHostDefault()

@@ -7,3 +7,31 @@ AvaloniaRichEditor.Controls.RichEditor.SetHyperlink(string? url) -> void
 AvaloniaRichEditor.Controls.RichEditor.TrySetHyperlinkAt(Avalonia.Point point, string? url) -> bool
 AvaloniaRichEditor.Controls.RichEditor.IsDocumentEmpty.get -> bool
 static readonly AvaloniaRichEditor.Controls.RichEditor.IsDocumentEmptyProperty -> Avalonia.DirectProperty<AvaloniaRichEditor.Controls.RichEditor!, bool>!
+AvaloniaRichEditor.Controls.RichEditor.ClearFormatting() -> void
+AvaloniaRichEditor.Controls.RichEditor.CopyAsync() -> System.Threading.Tasks.Task!
+AvaloniaRichEditor.Controls.RichEditor.CutAsync() -> System.Threading.Tasks.Task!
+AvaloniaRichEditor.Controls.RichEditor.PasteAsync(bool plainOnly = false) -> System.Threading.Tasks.Task!
+AvaloniaRichEditor.Controls.RichEditor.EditHyperlinkAsync() -> System.Threading.Tasks.Task!
+AvaloniaRichEditor.Controls.RichEditor.CurrentLinkUri() -> string?
+AvaloniaRichEditor.Controls.RichEditor.OpenLinkAtCaretAsync() -> System.Threading.Tasks.Task!
+AvaloniaRichEditor.Controls.RichEditor.FocusEditor() -> bool
+AvaloniaRichEditor.Controls.RichEditor.HasBlockSelection.get -> bool
+AvaloniaRichEditor.Controls.RichEditor.InsertImageBlock(byte[]! bytes, string? mimeType = null) -> void
+AvaloniaRichEditor.Controls.RichEditor.InsertInlineImage(byte[]! bytes, string? mimeType = null) -> void
+AvaloniaRichEditor.Controls.RichEditor.CanvasBackground.get -> Avalonia.Media.IBrush?
+AvaloniaRichEditor.Controls.RichEditor.CanvasBackground.set -> void
+static readonly AvaloniaRichEditor.Controls.RichEditor.CanvasBackgroundProperty -> Avalonia.StyledProperty<Avalonia.Media.IBrush?>!
+AvaloniaRichEditor.Controls.RichEditor.ShowCaretWhenReadOnly.get -> bool
+AvaloniaRichEditor.Controls.RichEditor.ShowCaretWhenReadOnly.set -> void
+static readonly AvaloniaRichEditor.Controls.RichEditor.ShowCaretWhenReadOnlyProperty -> Avalonia.StyledProperty<bool>!
+AvaloniaRichEditor.Controls.RichEditorView.Document.get -> AvaloniaRichEditor.Documents.FlowDocument?
+AvaloniaRichEditor.Controls.RichEditorView.Document.set -> void
+AvaloniaRichEditor.Controls.RichEditorView.IsReadOnly.get -> bool
+AvaloniaRichEditor.Controls.RichEditorView.IsReadOnly.set -> void
+AvaloniaRichEditor.Controls.RichEditorView.ShowCaretWhenReadOnly.get -> bool
+AvaloniaRichEditor.Controls.RichEditorView.ShowCaretWhenReadOnly.set -> void
+static readonly AvaloniaRichEditor.Controls.RichEditorToolbar.ToolbarLevelProperty -> Avalonia.StyledProperty<AvaloniaRichEditor.Controls.ToolbarLevel>!
+static readonly AvaloniaRichEditor.Controls.RichEditorToolbar.ShowPageControlsProperty -> Avalonia.StyledProperty<bool>!
+static readonly AvaloniaRichEditor.Controls.RichEditorToolbar.ShowFileActionsProperty -> Avalonia.StyledProperty<bool>!
+AvaloniaRichEditor.Documents.Paragraph.CloneFormat() -> AvaloniaRichEditor.Documents.Paragraph!
+AvaloniaRichEditor.Documents.TableBlock.Extract(int r0, int c0, int r1, int c1) -> AvaloniaRichEditor.Documents.TableBlock!

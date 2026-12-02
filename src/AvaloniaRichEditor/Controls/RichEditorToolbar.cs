@@ -177,6 +177,12 @@ public partial class RichEditorToolbar : UserControl
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+        if (change.Property == ToolbarLevelProperty || change.Property == ShowPageControlsProperty
+            || change.Property == ShowFileActionsProperty)
+        {
+            Build();
+            Sync();
+        }
         if (change.Property == TargetProperty)
         {
             if (change.OldValue is RichEditor old)

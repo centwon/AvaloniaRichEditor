@@ -170,7 +170,7 @@ public partial class RichEditor
         if (contentChanged) ScheduleLayoutCachePrune(); // an edit may have dropped paragraphs (see there)
         // Transparent fill makes the whole control hit-testable (clicks on empty space below the
         // text must still reach OnPointerPressed). Must cover the full bounds, not a fixed height.
-        context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
+        context.FillRectangle(CanvasBackground ?? Brushes.Transparent, new Rect(Bounds.Size));
         if (Document == null) return;
 
         _trustLayoutCache = !contentChanged;
@@ -913,7 +913,7 @@ public partial class RichEditor
             // Blinking bar: "before" = top of the left edge, "after" = bottom of the RIGHT edge —
             // mirroring a text caret before/after a character. (Drawing both on the left read as
             // "in front of the table" even when the caret was logically after it.)
-            if (_isCaretVisible && IsFocused && !IsReadOnly)
+            if (_isCaretVisible && IsFocused && (!IsReadOnly || ShowCaretWhenReadOnly))
             {
                 var r = MapDocToView(blockCaretRect.Value);
                 double cx = _caretBlockAfter ? r.Right + 3 : r.X - 3;
@@ -926,7 +926,7 @@ public partial class RichEditor
         {
             _lastCaretPoint = caretPoint.Value;
             _lastCaretHeight = caretHeight;
-            if (_isCaretVisible && IsFocused && !IsReadOnly)
+            if (_isCaretVisible && IsFocused && (!IsReadOnly || ShowCaretWhenReadOnly))
             {
                 var cv = MapDocToView(caretPoint.Value);
                 context.DrawLine(_caretPen ??= new Pen(CaretBrush, 1.5), cv, new Point(cv.X, cv.Y + caretHeight));

@@ -1111,14 +1111,9 @@ public partial class RichEditor
             return;
         }
 
-        bool hasTextSel = HasTextOrCellSelection;
-
         if (e.Key == Key.C && ctrl)
         {
-            // No text selection but an image is selected (clicked block / inline / block caret)
-            // -> copy the image itself.
-            if (!hasTextSel && TryCopySelectedImage()) { e.Handled = true; return; }
-            CopySelectionToClipboard();
+            _ = CopyAsync();
             e.Handled = true;
             return;
         }
@@ -1127,37 +1122,7 @@ public partial class RichEditor
         // the Ctrl+Z branch above guards the same way for Ctrl+Shift+Z.
         if (e.Key == Key.X && ctrl && !shift)
         {
-            if (!hasTextSel && Document != null && !IsReadOnly)
-            {
-                // Cut a selected image as a unit: copy, then remove it.
-                if ((_selectedBlock as ImageBlock ?? _caretBlock as ImageBlock) is { } xb)
-                {
-                    _ = CopyImageToClipboardAsync(xb.RawBytes, xb.RawBytes == null ? xb.Image : null, inline: false, xb.Width, xb.Height);
-                    PushUndo();
-                    _selectedBlock = null; _caretBlock = null;
-                    RemoveBlockAnywhere(xb);
-                    UpdateParents(Document);
-                    InvalidateMeasure();
-                    ResetCaretBlink(); InvalidateVisual(); e.Handled = true; return;
-                }
-                if (_selectedInline is { } xi)
-                {
-                    _ = CopyImageToClipboardAsync(xi.img.RawBytes, xi.img.RawBytes == null ? xi.img.Image : null, inline: true, xi.img.Width, xi.img.Height);
-                    PushUndo();
-                    RemoveInlineImageCharacter(xi.p, xi.img); // pulls back a caret that sat after it
-                    _selectedInline = null;
-                    InvalidateMeasure();
-                    ResetCaretBlink(); InvalidateVisual(); e.Handled = true; return;
-                }
-            }
-            // Nothing to cut: no checkpoint. It used to push one anyway — an undo step that undid nothing, and a
-            // freshly loaded document marked modified by a bare Ctrl+X.
-            if (!hasTextSel && _caretBlock is not TableBlock && _selectedBlock == null && _selectedInlineTable == null) { e.Handled = true; return; }
-            if (Document != null) PushUndo();
-            CopySelectionToClipboard();
-            // A table held as an object goes whole; a cell block takes whole rows, columns or the table, else is emptied.
-            if (!RemoveSelectedTableObject() && !CutCellBlock()) DeleteSelection();
-            ResetCaretBlink(); // remeasure (page breaks, scroll extent) and report the caret, as Backspace does
+            _ = CutAsync();
             e.Handled = true;
             return;
         }

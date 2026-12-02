@@ -111,6 +111,15 @@ public class Paragraph : Block
         ListLevel = source.ListLevel;
     }
 
+    /// <summary>A new, EMPTY paragraph (no inlines) with all of this paragraph's paragraph-level formatting — see
+    /// <see cref="CopyFormatFrom"/>. The WinUI control's method of the same name.</summary>
+    public Paragraph CloneFormat()
+    {
+        var p = new Paragraph();
+        p.CopyFormatFrom(this);
+        return p;
+    }
+
     /// <inheritdoc/>
     /// <remarks>The format fields come from <see cref="CopyFormatFrom"/> — the ONE list — because this
     /// used to be a second hand-written copy of it. A paragraph property added without updating both

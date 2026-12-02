@@ -305,6 +305,45 @@ public class TableBlock : Block
         StampCovered(r, c, cs, rs);
     }
 
+    /// <summary>Copies the rectangle [<paramref name="r0"/>..<paramref name="r1"/>]×[<paramref name="c0"/>..
+    /// <paramref name="c1"/>] into a table of its own — what copying a block of cells puts on the clipboard: the cells
+    /// cloned with their column widths and row heights, and every merge whose anchor is inside, cut to the rectangle. A
+    /// covered cell whose merge reaches in from outside becomes a plain cell, so the result is a consistent grid. The
+    /// coordinates are clamped to the grid and may come in either order; this table is not changed. An empty grid gives
+    /// an empty table. The WinUI control's method of the same name.</summary>
+    public TableBlock Extract(int r0, int c0, int r1, int c1)
+    {
+        if (Rows <= 0 || Columns <= 0) return new TableBlock(0, 0);
+        r0 = System.Math.Clamp(r0, 0, Rows - 1); r1 = System.Math.Clamp(r1, 0, Rows - 1);
+        c0 = System.Math.Clamp(c0, 0, Columns - 1); c1 = System.Math.Clamp(c1, 0, Columns - 1);
+        if (r1 < r0) (r0, r1) = (r1, r0);
+        if (c1 < c0) (c0, c1) = (c1, c0);
+        int rows = r1 - r0 + 1, cols = c1 - c0 + 1;
+        var sub = new TableBlock(rows, cols);
+        for (int c = 0; c < cols; c++)
+            if (c0 + c < ColumnWidths.Count) sub.ColumnWidths[c] = ColumnWidths[c0 + c];
+        // Row heights only when one of these rows has one set; rows past the (sparse) list are 0 — as the port.
+        bool anyPositive = false;
+        for (int r = r0; r <= r1; r++) if (r < RowHeights.Count && RowHeights[r] > 0) { anyPositive = true; break; }
+        if (anyPositive)
+            for (int r = r0; r <= r1; r++) sub.RowHeights.Add(r < RowHeights.Count ? RowHeights[r] : 0);
+        for (int r = 0; r < rows; r++)
+            for (int c = 0; c < cols; c++)
+            {
+                var cell = (TableCell)Cells[r0 + r][c0 + c].Clone();
+                cell.Parent = sub;
+                sub.Cells[r][c] = cell;
+            }
+        for (int r = r0; r <= r1; r++)
+            for (int c = c0; c <= c1; c++)
+            {
+                if (IsCovered(r, c)) continue;
+                var (cs, rs) = SpanOf(r, c);
+                if (cs > 1 || rs > 1) sub.SetSpan(r - r0, c - c0, cs, rs); // clamped to the sub-grid
+            }
+        return sub;
+    }
+
     // ---- Merge / unmerge (driven by the editing UI) ------------------------
 
     /// Merges the rectangular block (r0..r1, c0..c1) into a single anchor at (r0,c0).

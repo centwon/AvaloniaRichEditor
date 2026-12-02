@@ -183,6 +183,33 @@ public partial class RichEditor : Control
         set => SetValue(CaretBrushProperty, value);
     }
 
+    /// <inheritdoc cref="CanvasBackground"/>
+    public static readonly StyledProperty<IBrush?> CanvasBackgroundProperty =
+        AvaloniaProperty.Register<RichEditor, IBrush?>(nameof(CanvasBackground));
+
+    /// <summary>Background of the editing canvas in continuous mode. Default <see langword="null"/> = transparent (the
+    /// host's background shows through). Where page view draws its grey desk and white paper, they cover it.</summary>
+    public IBrush? CanvasBackground
+    {
+        get => GetValue(CanvasBackgroundProperty);
+        set => SetValue(CanvasBackgroundProperty, value);
+    }
+
+    /// <inheritdoc cref="ShowCaretWhenReadOnly"/>
+    public static readonly StyledProperty<bool> ShowCaretWhenReadOnlyProperty =
+        AvaloniaProperty.Register<RichEditor, bool>(nameof(ShowCaretWhenReadOnly));
+
+    /// <summary>Whether a read-only editor still draws the caret. Default <see langword="false"/>.
+    /// <para>A viewer has no caret by default: a caret says "you can type here", and browsers and PDF readers show
+    /// none. Turn this on for a document reader whose users move by keyboard — arrows, Shift+arrows, Home/End,
+    /// PageUp/Down and Ctrl+F all work read-only, and without a caret there is no way to see where they land. The
+    /// read-only caret does not blink: a still line reads as a position, a blinking one as a field to type in.</para></summary>
+    public bool ShowCaretWhenReadOnly
+    {
+        get => GetValue(ShowCaretWhenReadOnlyProperty);
+        set => SetValue(ShowCaretWhenReadOnlyProperty, value);
+    }
+
     // The OS default UI font (Windows message font, e.g. "맑은 고딕" on Korean Windows) so
     // unstyled documents look native rather than using the app's Avalonia font (often Inter).
     // Platforms without the query keep Avalonia's default.
@@ -271,7 +298,8 @@ public partial class RichEditor : Control
 
     static RichEditor()
     {
-        AffectsRender<RichEditor>(DocumentProperty, SelectionBrushProperty, CaretBrushProperty, DefaultForegroundProperty);
+        AffectsRender<RichEditor>(DocumentProperty, SelectionBrushProperty, CaretBrushProperty, DefaultForegroundProperty,
+            CanvasBackgroundProperty);
         // ReadOnly drives the caret/IME/undo optimization. See RichEditor.Modes.cs.
         IsReadOnlyProperty.Changed.AddClassHandler<RichEditor>((x, e) => x.OnReadOnlyChanged(e.GetNewValue<bool>()));
     }
@@ -383,6 +411,12 @@ public partial class RichEditor : Control
         base.OnPropertyChanged(change);
         if (change.Property == CaretBrushProperty)
             _caretPen = null; // rebuild the cached caret pen with the new brush
+        if (change.Property == ShowCaretWhenReadOnlyProperty)
+        {
+            // Re-arm the caret's on-phase: switching to read-only cleared it, and in read-only no blink restarts it.
+            _isCaretVisible = true;
+            InvalidateVisual();
+        }
         if (change.Property == DocumentProperty)
         {
             ClearLayoutCaches();
@@ -2420,19 +2454,13 @@ public partial class RichEditor : Control
     // Copies the currently selected image, if any: right-click-selected block image, block caret
     // sitting on an image, or a selected inline image. Returns false when nothing image-like is
     // selected (the caller falls back to the text-selection copy).
-    private bool TryCopySelectedImage()
+    private Task? CopySelectedImage()
     {
         if ((_selectedBlock as ImageBlock ?? _caretBlock as ImageBlock) is { } ib)
-        {
-            _ = CopyImageToClipboardAsync(ib.RawBytes, ib.RawBytes == null ? ib.Image : null, inline: false, ib.Width, ib.Height);
-            return true;
-        }
+            return CopyImageToClipboardAsync(ib.RawBytes, ib.RawBytes == null ? ib.Image : null, inline: false, ib.Width, ib.Height);
         if (_selectedInline is { } si)
-        {
-            _ = CopyImageToClipboardAsync(si.img.RawBytes, si.img.RawBytes == null ? si.img.Image : null, inline: true, si.img.Width, si.img.Height);
-            return true;
-        }
-        return false;
+            return CopyImageToClipboardAsync(si.img.RawBytes, si.img.RawBytes == null ? si.img.Image : null, inline: true, si.img.Width, si.img.Height);
+        return null;
     }
 
     // Where an insert (a table, a picture, a divider; a table put in as a character) goes with something selected:
@@ -2465,7 +2493,7 @@ public partial class RichEditor : Control
 
     // Pastes an image as an inline (character-like) image at the caret, splitting the run under it
     // like text insertion. Used when the clipboard meta says the image was inline when copied.
-    private void InsertInlineImageAtCaret(byte[] bytes, double w, double h)
+    private void InsertInlineImageAtCaret(byte[] bytes, double w, double h, string? mimeType = null)
     {
         if (Document == null || IsReadOnly || !AllowImages) return;
         if (_selectionStart != _selectionEnd) DeleteSelection();
@@ -2473,7 +2501,7 @@ public partial class RichEditor : Control
         if (p == null) return;
 
         var im = new InlineImage { Width = w > 0 ? w : 16, Height = h > 0 ? h : 16 };
-        im.SetImageData(bytes, ImageMime.Detect(bytes));
+        im.SetImageData(bytes, mimeType ?? ImageMime.Detect(bytes));
         if (w <= 0 || h <= 0)
         {
             // No display size in the meta — fall back to the natural size when decodable.
@@ -2499,7 +2527,11 @@ public partial class RichEditor : Control
 
     // async void (the key and menu handlers fire and forget it): an exception anywhere in it — building the selection, the
     // HTML — would end the process, so all of it is guarded, not only the clipboard write. (Code review 2026-11-01.)
-    private async void CopySelectionToClipboard()
+    private async void CopySelectionToClipboard() => await CopySelectionAsync();
+
+    // The same, for a caller that waits for the clipboard (CopyAsync, CutAsync). What is copied is taken before the
+    // first await, so a cut may delete the selection as soon as this returns.
+    private async Task CopySelectionAsync()
     {
         try { await CopySelectionToClipboardCore(); }
         catch (Exception ex) { RichEditorDiagnostics.Report(ex); }
