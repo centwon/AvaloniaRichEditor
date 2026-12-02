@@ -520,8 +520,13 @@ public partial class RichEditor
                     DrawParagraphDecor(context, paragraph, px, yOffset, ParagraphWrapWidth(paragraph, maxWidth), beHeight, 0);
                     if (paragraph.ListType != ListKind.None)
                     {
-                        // On the baseline the first typed character will have: the empty layout's line.
-                        var el = BuildTextLayout(paragraph, ParagraphWrapWidth(paragraph, maxWidth));
+                        // On the baseline the first typed character will have. An empty layout has no line to read
+                        // one from (the marker went above the paragraph), so measure a copy holding one character in
+                        // the empty run's format — not cached: the copy is thrown away.
+                        var probe = (Paragraph)paragraph.Clone();
+                        if (probe.Inlines.FirstOrDefault() is Run pr) pr.Text = "X";
+                        else probe.Inlines.Add(new Run { Text = "X" });
+                        var el = CreateTextLayout(probe, ParagraphWrapWidth(paragraph, maxWidth));
                         DrawListMarker(context, paragraph, numbering.Next(paragraph), px, LineBaseline(el, 0, yOffset));
                     }
                     if (chrome && _caretPosition != null && _caretPosition.Paragraph == paragraph)
