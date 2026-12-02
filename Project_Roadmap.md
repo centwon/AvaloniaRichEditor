@@ -25,7 +25,8 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
   `1.`이던 것도 함께. 동작 변화: 하위 글머리표가 바깥 번호를 끊지 않음. ② 기호를 줄 상자 맨 위에서 그려 줄 간격만큼 글자보다
   높았음(100% 4 px·200% 8 px, 신고자 측정과 같음) → 첫 줄 기준선(`LineBaseline`)에 맞춤, 빈 항목·셀 포함.
   `ListNumberingTests` 4건·`ListMarkerBaselineRenderTests` 5건, 반증: 각 수정 빼면 4건·5건 빨강. unit **1562** · render **87** 그린(로컬 Windows).
-  ⚠ RTF 표지 글자가 바뀌어 **WinUIRichEditor 1.x에도 같은 수정이 필요**(바이트 계약). KanuDoc 두 컨트롤도 같은 카운터 코드.
+  포트 대조(같은 날): 포트는 이미 수준별·기준선 맞춤이었고, 다른 2건(같은 수준 글머리표가 번호를 이어 줌, RTF 셀 안 번호가 전부 `1.`)을
+  포트 PR #91로 맞춤. 수준 상한은 포트의 16으로 통일. KanuDoc 두 컨트롤은 아직 대조 안 함.
   테스트 없음: 빈 항목·셀 안 항목의 기호 높이(코드 경로는 같은 `LineBaseline`).
 - **`SavePdf` TTC 글꼴 수정**(2026-11-22, PR #101로 11-23 병합): TTC가 파일째 들어가고 뷰어가 0번 면으로 그리던 것 →
   FontName = PostScript 이름(ID 6)인 면이 하나면 그 면으로 추림, 못 정하면 그대로. 크기(바이트): 한글 세 문단 바탕 7,057,619 → 25,322 ·
