@@ -9,8 +9,8 @@ namespace AvaloniaRichEditor.Documents;
 // and the RTF writer share it so the screen and the file agree.
 internal sealed class ListNumbering
 {
-    // RTF's {\*\arlvl} carries levels 0..8; deeper ones count with the deepest.
-    private const int MaxLevel = 8;
+    // The WinUI control counts levels 0..16 (deeper ones count with the deepest); the same bound keeps RTF alike.
+    private const int MaxLevel = 16;
     private readonly int[] _counts = new int[MaxLevel + 1];
 
     public void Reset() => Array.Clear(_counts);
