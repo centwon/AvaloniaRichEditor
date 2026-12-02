@@ -19,6 +19,15 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
   이어서 #96(로드맵·CHANGELOG, 11-19) · #98(`IsDocumentEmpty`, 11-20) · #99(`SavePdf` 글꼴 크기, 11-22) ·
   #102(로드맵 문구, 11-23) · #101(`SavePdf` TTC 글꼴, 11-23).
   아래 항목은 전부 미릴리스(게시 여부·시점은 사용자 몫). 다음 판을 1.3.1로 적어 왔으나 #87이 공개 API를 더해 SemVer로는 1.4.0.
+- **1.4.0 두 컨트롤 맞추기**(2026-12-03, `feat/1.4-parity`, 사용자 결정 = 범위 B): 외부 교차 검증 보고서를 코드로 대조한 뒤 진행.
+  ① TSV: 새 표는 열 1,000 → 남은 칸만큼 행(포트 모양, 600×500이 600×416이던 것), 셀 채우기 행 추가도 칸 상한 안, 표 밖에서 걸친
+  선택은 지우고 새 표(KanuDoc S14). ② 셀 병합 한 줄 잇기 = 모든 셀이 한 문단일 때만(포트 조건). `TsvAndMergeParityTests` 6(수정 전
+  4 빨강), 옛 동작 고정 1건 고침(`AuditFixTests` 병합). ③ 포트가 1.0부터 공개한 멤버를 같은 이름으로: 편집·클립보드·링크 명령 11개,
+  `CanvasBackground`·`ShowCaretWhenReadOnly`, View 전달 3개, 툴바 3속성 StyledProperty화, `Paragraph.CloneFormat`·`TableBlock.Extract`.
+  Ctrl+C/X는 `CopyAsync`/`CutAsync`를 부름. `HostApiParityTests` 12 · `CanvasBackgroundRenderTests` 1, 반증(캐럿·배경·툴바 3건 되돌리면 빨강).
+  포트 쪽(같은 날, 포트 `feat/1.4-parity`): `IsDocumentEmpty` 이식, TSV 셀 채우기 S04/S06·S07·S11을 이쪽 규칙으로.
+  구분선 "여백 → 왼쪽" 메뉴(포트 백로그)는 두 컨트롤 모두 지금 코드에 그 경로가 없음(여백 메뉴는 문단·그림·표만).
+  **실기 확인 필요**: `ShowCaretWhenReadOnly`의 캐럿 표시(헤드리스는 상태만 검사), `CanvasBackground`의 다크 테마 모양.
 - **`SavePdf` TTC 글꼴 수정**(2026-11-22, PR #101로 11-23 병합): TTC가 파일째 들어가고 뷰어가 0번 면으로 그리던 것 →
   FontName = PostScript 이름(ID 6)인 면이 하나면 그 면으로 추림, 못 정하면 그대로. 크기(바이트): 한글 세 문단 바탕 7,057,619 → 25,322 ·
   굴림 5,192,554 → 15,797. 설치된 48면 전부 자기 면을 찾고, Nirmala UI·Text의 굵게·세미라이트 4면이 자기 윤곽으로 바로잡힘.
