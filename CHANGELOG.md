@@ -6,6 +6,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-05
+
+This release brings the two 1.x controls together: the members the WinUI control has had public since 1.0 are here
+under the same names, and where the two behaved differently — selection and editing rules, pasting spreadsheet cells,
+merging cells, links, line spacing — they now follow one rule. It also carries a link API and `IsDocumentEmpty` for
+hosts, built-in Spanish, moving text by dragging it, list numbering per level, much smaller PDFs, faster hit-testing,
+and the fixes of four reviews and an outside audit before release; each fix has a test that failed without it.
+
+**API**: additions only. Code written for 1.3 compiles unchanged.
+
+> ⚠️ **Behaviour changes — check these when you upgrade:**
+> - **Backspace / Delete next to a picture or table selects it first**, and deletes it on the second press.
+> - **Toggles on a mixed selection turn the format on for all** (lists and quotes); only a selection that has it
+>   everywhere turns it off. The caret's paragraph used to decide.
+> - **Inserting a table, picture or divider never removes the selection**; it goes in after it. Pasting several lines of
+>   plain text makes a paragraph per line.
+> - **Cutting a block of cells takes whole rows, columns or the table** when the block spans them; Delete empties it.
+> - **Nested lists are numbered per level**: a nested bullet no longer restarts the numbers around it.
+> - **Pasting spreadsheet cells** into a table fills it from the caret's cell; a grid is cut to 1,000 columns, then to
+>   250,000 cells. **Merging cells** joins them on one line only when every cell is one paragraph.
+> - **`AllowRichPaste = false` pastes plain text only** — no picture, no table from spreadsheet cells.
+> - **On paper, text with no colour of its own is black** whatever `DefaultForeground` is; **links are always drawn blue
+>   and underlined** unless coloured; `SetLineHeight` and `SetLineSpacing` clear each other; `RichEditorView` no longer
+>   turns `ShowPageBoundaries` off.
+> - **HTML export escapes `&`, `<` and `>` in text** (security: typed markup went out as live markup).
+
+Verified: build with no warnings, 1,587 unit and 93 render tests, CI on Windows, Linux and macOS.
+
 ### Fixed — the audit before 1.4.0 (2026-12-05)
 
 An outside review of everything since 1.3.0; each claim was reproduced before it was fixed, and each fix has a test that
@@ -3083,7 +3111,9 @@ editing on Windows; the public API may still change before `1.0`.
 - Word images exported as VML (not standard `<img>`) are not imported.
 - Precise pagination / PDF printing is not implemented (browser print fallback only).
 
-[Unreleased]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.3.0...v1.4.0
+[1.3.0]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.0.0...v1.1.0
