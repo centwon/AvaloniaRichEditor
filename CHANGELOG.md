@@ -6,6 +6,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-05
+
+This release brings the two 1.x controls together: the members the WinUI control has had public since 1.0 are here
+under the same names, and where the two behaved differently — selection and editing rules, pasting spreadsheet cells,
+merging cells, links, line spacing — they now follow one rule. It also carries a link API and `IsDocumentEmpty` for
+hosts, built-in Spanish, moving text by dragging it, list numbering per level, much smaller PDFs, faster hit-testing,
+and the fixes of four reviews and an outside audit before release; each fix has a test that failed without it.
+
+**API**: additions only. Code written for 1.3 compiles unchanged.
+
+> ⚠️ **Behaviour changes — check these when you upgrade:**
+> - **Backspace / Delete next to a picture or table selects it first**, and deletes it on the second press.
+> - **Toggles on a mixed selection turn the format on for all** (lists and quotes); only a selection that has it
+>   everywhere turns it off. The caret's paragraph used to decide.
+> - **Inserting a table, picture or divider never removes the selection**; it goes in after it. Pasting several lines of
+>   plain text makes a paragraph per line.
+> - **Cutting a block of cells takes whole rows, columns or the table** when the block spans them; Delete empties it.
+> - **Nested lists are numbered per level**: a nested bullet no longer restarts the numbers around it.
+> - **Pasting spreadsheet cells** into a table fills it from the caret's cell; a grid is cut to 1,000 columns, then to
+>   250,000 cells. **Merging cells** joins them on one line only when every cell is one paragraph.
+> - **`AllowRichPaste = false` pastes plain text only** — no picture, no table from spreadsheet cells.
+> - **On paper, text with no colour of its own is black** whatever `DefaultForeground` is; **links are always drawn blue
+>   and underlined** unless coloured; `SetLineHeight` and `SetLineSpacing` clear each other; `RichEditorView` no longer
+>   turns `ShowPageBoundaries` off.
+> - **HTML export escapes `&`, `<` and `>` in text** (security: typed markup went out as live markup).
+
+Verified: build with no warnings, 1,588 unit and 93 render tests, CI on Windows, Linux and macOS.
+
+### Fixed — the audit before 1.4.0 (2026-12-05)
+
+An outside review of everything since 1.3.0; each claim was reproduced before it was fixed, and each fix has a test that
+fails without it.
+
+- A focused read-only editor blinked its caret and repainted twice a second: focus started the blink whatever the mode.
+  A viewer's caret, with `ShowCaretWhenReadOnly`, stays still now, and with none shown nothing repaints.
+- Tab-separated text pasted over a selection from inside a table cell to past the table emptied the cell's unselected
+  text too: the paste filled the cell the caret was left in. The selection is replaced and the grid goes in as a new
+  table, as for a selection from before the table.
+- An empty list item in a table cell drew its bullet or number a line's spacing above the paragraph (the top-level fix of
+  2026-12-02 missed the cell walk).
+- Merging cells where one holds text and a picture: the next cell's text was joined onto the first line, ahead of the
+  picture. It goes in after the picture now.
+- ⚠ With `AllowRichPaste` off, a picture or spreadsheet cells on the clipboard no longer paste as a picture or a table —
+  paste is plain text, as the property says (the WinUI control's rule).
+- ⚠ `ToggleQuote` on a mixed selection quotes every paragraph, and clears only when all are quoted — the list toggle's
+  rule and the WinUI control's. The caret's paragraph decided, so a mixed selection ending in a quote was cleared.
+- `StartFormatPainter` does nothing in a read-only editor; a viewer armed it and showed its cursor.
+- A run of weight 600 (SemiBold) set by a host counts as bold everywhere, as HTML and RTF export already counted it and
+  as the WinUI control does: `.json` saved it as not bold (it came back Normal), `GetCaretFormat()` reported it not
+  bold, and Ctrl+B on it set Bold instead of clearing it.
+- HTML import checks whether an element holds a block or a picture once per element (it searched the whole subtree
+  again at every level, quadratic in deeply nested Word and Docs HTML) — the WinUI control's memo.
+- Tests: `Release14AuditTests`, `ListMarkerBaselineRenderTests` (empty item in a cell).
+
 ### Added — the WinUI control's host API, under the same names (2026-12-03)
 
 - `RichEditor`: `ClearFormatting()`, `CopyAsync()`, `CutAsync()`, `PasteAsync(bool plainOnly = false)` — the context
@@ -3062,7 +3116,9 @@ editing on Windows; the public API may still change before `1.0`.
 - Word images exported as VML (not standard `<img>`) are not imported.
 - Precise pagination / PDF printing is not implemented (browser print fallback only).
 
-[Unreleased]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.3.0...v1.4.0
+[1.3.0]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.0.0...v1.1.0

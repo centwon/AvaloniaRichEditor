@@ -477,7 +477,9 @@ public partial class RichEditor : Control
             if (IsFocused)
             {
                 _isCaretVisible = true;
-                _caretTimer.Start();
+                // A viewer's caret does not blink (ShowCaretWhenReadOnly), and with none drawn nothing need repaint —
+                // focus started the timer in either mode (1.4.0 audit). As ResetCaretBlink.
+                if (!IsReadOnly) _caretTimer.Start();
             }
             else
             {
@@ -1471,7 +1473,7 @@ public partial class RichEditor : Control
 
     // Whether a run is DRAWN bold — same pairing as DrawnRunSize: BuildTextLayout draws with it and
     // GetCaretFormat reports it. A heading's bold used to be forced; it is a run attribute now (HeadingStyle).
-    private static bool DrawnBold(Run r) => r.FontWeight == FontWeight.Bold;
+    private static bool DrawnBold(Run r) => (int)r.FontWeight >= 600; // SemiBold and up, as the exporters count it
 
     // Width reserved to the left of list-item text for its bullet/number marker.
     private const double ListMarkerWidth = 22;
@@ -1570,6 +1572,18 @@ public partial class RichEditor : Control
             FlowDirection.LeftToRight, new Typeface(family, FontStyle.Normal, weight), PtToPx(size), brush);
         const double gap = 6;
         context.DrawText(ft, new Point(textLeft - gap - ft.Width, baseline - ft.Baseline));
+    }
+
+    // An empty list item's marker sits on the baseline the first typed character will have. An empty layout has no
+    // line to read one from (the marker went above the paragraph), so measure a copy holding one character in the
+    // empty run's format — not cached: the copy is thrown away. Top level and table cells alike (the cell walk missed
+    // it, 1.4.0 audit).
+    private double EmptyItemBaseline(Paragraph p, double wrapWidth, double top)
+    {
+        var probe = (Paragraph)p.Clone();
+        if (probe.Inlines.FirstOrDefault() is Run pr) pr.Text = "X";
+        else probe.Inlines.Add(new Run { Text = "X" });
+        return LineBaseline(CreateTextLayout(probe, wrapWidth), 0, top);
     }
 
     // The baseline, in document coordinates, of the line holding `charIndex` in a layout drawn with its top at `top`.

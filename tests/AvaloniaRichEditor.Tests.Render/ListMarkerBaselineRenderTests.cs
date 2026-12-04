@@ -149,6 +149,36 @@ public class ListMarkerBaselineRenderTests
         Assert.InRange(emptyBottom - t.lBottom, -1, 1);
     }
 
+    // The same in a table cell: the cell walk measured the empty layout, whose only "line" is at the top, and the marker
+    // stood a line's spacing above the paragraph (1.4.0 audit).
+    [AvaloniaTheory]
+    [InlineData(ListKind.Bullet)]
+    [InlineData(ListKind.Ordered)]
+    public void AnEmptyItemsMarker_InATableCell_SitsWhereItWillOnceTextIsTyped(ListKind kind)
+    {
+        RichEditor InCell(string text)
+        {
+            var tb = new TableBlock(1, 1);
+            tb.Cells[0][0].Blocks.Clear();
+            tb.Cells[0][0].Blocks.Add(new Paragraph { ListType = kind, Inlines = { new Run { Text = text, FontSize = 24 } } });
+            var doc = new FlowDocument();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "" } } });
+            doc.Blocks.Add(tb);
+            doc.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "" } } });
+            return new RichEditor { Document = doc, PageSize = RichEditorPageSize.Continuous };
+        }
+
+        var empty = Bands(WithoutLines(Screen(InCell(""), 1.0)));
+        var typed = Bands(WithoutLines(Screen(InCell("W"), 1.0)));
+
+        int emptyTop = Math.Min(Assert.Single(empty).lTop, empty[0].rTop);
+        int emptyBottom = Math.Max(empty[0].lBottom, empty[0].rBottom);
+        var t = Assert.Single(typed);
+        Assert.InRange(emptyTop - t.lTop, -1, 1);
+        Assert.InRange(emptyBottom - t.lBottom, -1, 1);
+    }
+
     // Each hard line of a list paragraph is an item with its own marker — the second one on its own line's baseline.
     [AvaloniaFact]
     public void TheSecondLinesMarker_SitsOnItsOwnLine()

@@ -129,7 +129,9 @@ public partial class RichEditor  // doc comment lives on the primary declaration
 
         // 4. Bitmap image on the clipboard (e.g. a screenshot or copied picture). Images copied
         //    in-app carry a meta string restoring inline-ness and display size.
-        var (clipImage, clipBytes, clipMeta) = AllowImages
+        // 4 and 5 are rich pastes too: with AllowRichPaste off, a picture and spreadsheet cells went in as a picture and
+        // a table (1.4.0 audit; the WinUI control's rule).
+        var (clipImage, clipBytes, clipMeta) = AllowRichPaste && AllowImages
             ? await TryGetImageAsync(clipboard)
             : ((Avalonia.Media.Imaging.Bitmap?)null, (byte[]?)null, (string?)null);
         if (Stale()) return;
@@ -149,7 +151,7 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         }
 
         // 5. Tab-separated text (e.g. Excel/HWP cells copied without HTML) -> fill cells when inside a table, else rebuild as a table.
-        if (AllowTables && !string.IsNullOrEmpty(text) && LooksTabular(text))
+        if (AllowRichPaste && AllowTables && !string.IsNullOrEmpty(text) && LooksTabular(text))
         {
             PushUndo();
             InsertTableFromTsv(text);
@@ -266,11 +268,13 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         // A selection that reaches into the table from outside it is replaced, as any paste replaces the selection,
         // and the grid goes in as a new table (the WinUI control's rule, 2026-12-03). A selection inside the table
         // is not deleted: filling replaces the caret cell whole.
-        if (_selectionStart != _selectionEnd
+        // Either way across the table's edge: a selection from a cell to past the table left the caret in the cell once
+        // deleted, and filling that cell took its unselected text too (1.4.0 audit).
+        bool acrossTheTable = _selectionStart != _selectionEnd
             && !ReferenceEquals(_selectionStart.Paragraph is { } sp ? FindCell(sp)?.tb : null,
-                                _selectionEnd.Paragraph is { } ep ? FindCell(ep)?.tb : null))
-            DeleteSelection();
-        if (_caretPosition.Paragraph is { } cp && FindCell(cp) is { } loc)
+                                _selectionEnd.Paragraph is { } ep ? FindCell(ep)?.tb : null);
+        if (acrossTheTable) DeleteSelection();
+        if (!acrossTheTable && _caretPosition.Paragraph is { } cp && FindCell(cp) is { } loc)
         {
             FillTableCellsFromTsv(loc.tb, loc.r, loc.c, lines);
             return;

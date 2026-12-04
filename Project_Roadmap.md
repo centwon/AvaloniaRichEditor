@@ -10,8 +10,21 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
 
 ---
 
-## ✅ 현재 상태 (2026-11-23)
+## ✅ 현재 상태 (2026-12-05)
 
+- **1.4.0 게시 준비**(2026-12-05, `fix/1.4-audit`): 외부 감사(안티그래비티, `v1.3.0..HEAD` 두 레포)의 주장을 재현으로 가림 —
+  재현 4건(① 읽기 전용 포커스에서 깜박임 타이머 ② 셀→표 뒤 선택에 TSV를 붙이면 셀의 고르지 않은 글자 소실, 두 레포
+  ③ 셀 안 빈 목록 항목 기호가 줄 간격만큼 위 ⑤ 글자+그림 셀 병합에서 다음 셀 글자가 그림 앞으로, 두 레포), 확인된 작은 것
+  (`StartFormatPainter` 읽기 전용, cref 경고, 데모 여백 라벨, WinUI `DocumentChanged` 순서·AOT 경고·게시 게이트), 사용자 결정으로
+  넣은 동작 변경 2건(⚠ `AllowRichPaste=false`는 그림·TSV도 평문, ⚠ `ToggleQuote` 섞인 선택은 모두 켬 — 둘 다 WinUI 규칙).
+  과장·틀림으로 판정: SemiBold "데이터 손실"(에디터 경로로는 600 런이 안 생김), 링크 API가 `TextChanged`를 안 낸다(`PushUndo`가 냄),
+  폭 맞춤에 `PageMarginProperty` 누락(있음). 이어서 처리: SemiBold(600 이상)를 `.json`·캐럿 서식·Ctrl+B 모두 굵게로(WinUI `IsBold`와 같게),
+  HTML `HasBlockOrMedia` 메모(WinUI에서 이식), WinUI 빈 목록 항목 기호(최상위에서도 24pt 위 — 오프스크린 Win2D 렌더 테스트로 잡음).
+  그대로 둠: 열거형 숫자 값 차이(`RichEditorShortcutId` Find 33↔31·SelectCell 31↔34·InsertLink 32↔33, `RichEditorIcon` Find 47↔48·
+  PageMargin 48↔50 등 — 이미 게시라 1.x에선 못 바꿈, 두 컨트롤을 오가는 호스트는 숫자 말고 이름으로 쓸 것. KanuDoc에서 하나로). ⑤는 WinUI 기존 테스트(두 셀: 글자 한 줄 + 표 따라옴)가
+  첫 수정을 막아 "블록이 딸려온 뒤의 셀은 그 뒤 문단"으로 고침. 반증: 수정 빼면 Avalonia 9건·WinUI 3건 빨강.
+  unit **1588** · render **93**(로컬 Windows, Release), WinUI **1,204**. 버전 1.4.0·PublicAPI 이관·CHANGELOG [1.4.0] 마감.
+  남은 것: PR 병합 → 태그 push → 패키지 페이지 확인, GitHub Release는 수동(`gh release create`). 새 README는 별도 PR.
 - **게시**: `v1.3.0`(2026-10-17) — nuget.org. 이력: 0.9.0(07-12) → 1.0.0(07-31, API 동결) → 1.1.0(08-08) →
   1.2.0/1.2.1(09-08) → 1.3.0(10-17).
 - **main** = `26dd440`(#101, 2026-11-23). 열린 PR 없음. 1.3.0 뒤 병합: #85(블록 맵 히트테스트) · #87·#89(호스트 링크 API·주소 규칙) ·

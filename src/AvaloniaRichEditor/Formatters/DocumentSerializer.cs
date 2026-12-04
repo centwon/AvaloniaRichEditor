@@ -350,7 +350,7 @@ public static class DocumentSerializer
                 {
                     Type = null,
                     Text = r.Text,
-                    Bold = Unless(r.FontWeight == FontWeight.Bold, false),
+                    Bold = Unless((int)r.FontWeight >= 600, false),
                     Italic = Unless(r.FontStyle == FontStyle.Italic, false),
                     FontSize = Unless(r.FontSize, 10),
                     Foreground = BrushToString(r.Foreground),
