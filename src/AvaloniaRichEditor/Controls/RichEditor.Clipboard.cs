@@ -246,6 +246,15 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         lines.RemoveAll(l => l.Length == 0);
         if (lines.Count == 0) return;
 
+        // The bounds every other importer applies (round 35), cut as the WinUI control and KanuDoc cut them: columns to
+        // 1,000 first, then rows to what 250,000 cells leave (2026-12-03 — cutting the columns by the row count made a
+        // different shape, and filling cells added rows with no bound).
+        int cols = 1;
+        foreach (var l in lines) cols = Math.Max(cols, l.Split('\t').Length);
+        cols = Math.Min(cols, TableBlock.MaxImportColumns);
+        int rows = Math.Min(lines.Count, TableBlock.MaxImportCells / cols);
+        if (rows < lines.Count) lines.RemoveRange(rows, lines.Count - rows);
+
         // When pasting inside a table (either with a cell block selected or the caret in a cell), fill the
         // existing table's cells starting at the target anchor cell (growing rows at the bottom if needed)
         // rather than nesting a new table inside the cell.
@@ -254,6 +263,13 @@ public partial class RichEditor  // doc comment lives on the primary declaration
             FillTableCellsFromTsv(blockTb, rg.r0, rg.c0, lines);
             return;
         }
+        // A selection that reaches into the table from outside it is replaced, as any paste replaces the selection,
+        // and the grid goes in as a new table (the WinUI control's rule, 2026-12-03). A selection inside the table
+        // is not deleted: filling replaces the caret cell whole.
+        if (_selectionStart != _selectionEnd
+            && !ReferenceEquals(_selectionStart.Paragraph is { } sp ? FindCell(sp)?.tb : null,
+                                _selectionEnd.Paragraph is { } ep ? FindCell(ep)?.tb : null))
+            DeleteSelection();
         if (_caretPosition.Paragraph is { } cp && FindCell(cp) is { } loc)
         {
             FillTableCellsFromTsv(loc.tb, loc.r, loc.c, lines);
@@ -266,12 +282,6 @@ public partial class RichEditor  // doc comment lives on the primary declaration
             InsertPlainText(text);
             return;
         }
-
-        int cols = 1;
-        foreach (var l in lines) cols = Math.Max(cols, l.Split('\t').Length);
-        // The bounds every other importer applies (round 35): one line of tabs over many short lines made rows x
-        // widest-row cells — 4.5 KB of text was 451,500 of them, and the editor did not come back (1.3.0 audit).
-        cols = TableBlock.ImportColumns(lines.Count, cols);
 
         // The constructor builds Cells/ColumnWidths/span grids consistently; just fill the cells'
         // text in place (rebuilding Cells alone would desync the span grids).
@@ -290,7 +300,9 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         var (r0, c0) = tb.AnchorOf(startRow, startCol);
         Paragraph? lastPara = null;
         int r = r0;
-        for (int li = 0; li < lines.Count; li++)
+        // Rows are added within the cell bound only; the lines past it are dropped (as the WinUI control).
+        int maxRows = Math.Max(tb.Rows, TableBlock.MaxImportCells / Math.Max(1, tb.Columns));
+        for (int li = 0; li < lines.Count && r < maxRows; li++)
         {
             while (r >= tb.Rows) tb.InsertRow(tb.Rows);
             var parts = lines[li].Split('\t');
@@ -373,10 +385,15 @@ public partial class RichEditor  // doc comment lives on the primary declaration
     /// are downscaled once here (PNG); later drag-handle resizes only change Width/Height.</summary>
     public void InsertImageBytes(byte[] bytes) => InsertImageBytes(bytes, 0, 0);
 
+    /// <summary>Inserts an image as its own block at the caret, from its encoded bytes; the same as
+    /// <see cref="InsertImageBytes(byte[])"/>, with the image's MIME type when the host knows it (else it is read from
+    /// the bytes). The name and signature the WinUI control has.</summary>
+    public void InsertImageBlock(byte[] bytes, string? mimeType = null) => InsertImageBytes(bytes, 0, 0, mimeType: mimeType);
+
     // Core insert with an optional display size (used by paste to restore the copied image's size;
     // 0 = natural size). `pushUndo` false: the caller has taken the checkpoint (paste, which deletes the
     // selection in the same step).
-    private void InsertImageBytes(byte[] bytes, double displayW, double displayH, bool pushUndo = true)
+    private void InsertImageBytes(byte[] bytes, double displayW, double displayH, bool pushUndo = true, string? mimeType = null)
     {
         if (Document == null || IsReadOnly || !AllowImages) return;
         Avalonia.Media.Imaging.Bitmap bmp;
@@ -396,7 +413,7 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         }
         else
         {
-            ib.SetImageData(bytes, ImageMime.Detect(bytes));
+            ib.SetImageData(bytes, mimeType ?? ImageMime.Detect(bytes));
         }
 
         if (pushUndo) PushUndo();

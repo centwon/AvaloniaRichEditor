@@ -25,6 +25,29 @@ public partial class RichEditorView : UserControl
     /// <summary>The formatting toolbar, already targeting <see cref="Editor"/>.</summary>
     public RichEditorToolbar Toolbar { get; }
 
+    /// <summary>The document shown in the editor. Forwards to <see cref="RichEditor.Document"/>.</summary>
+    public Documents.FlowDocument? Document
+    {
+        get => Editor.Document;
+        set => Editor.Document = value;
+    }
+
+    /// <summary>When <see langword="true"/>, the editor is a viewer: selection and copy, no editing. Forwards to
+    /// <see cref="RichEditor.IsReadOnly"/>.</summary>
+    public bool IsReadOnly
+    {
+        get => Editor.IsReadOnly;
+        set => Editor.IsReadOnly = value;
+    }
+
+    /// <summary>Whether the read-only viewer still shows a (still) caret, so keyboard movement has a visible position.
+    /// Forwards to <see cref="RichEditor.ShowCaretWhenReadOnly"/>.</summary>
+    public bool ShowCaretWhenReadOnly
+    {
+        get => Editor.ShowCaretWhenReadOnly;
+        set => Editor.ShowCaretWhenReadOnly = value;
+    }
+
     /// <inheritdoc cref="ZoomFactor"/>
     public static readonly StyledProperty<double> ZoomFactorProperty =
         AvaloniaProperty.Register<RichEditorView, double>(nameof(ZoomFactor), 1.0, coerce: CoerceZoom);

@@ -525,7 +525,10 @@ public partial class RichEditor
         NotifyStatus();
     }
 
-    private void ClearFormatting()
+    /// <summary>Clears the character formatting of the selection (or, with no selection, of the caret's word) back to
+    /// the paragraph's own look: body text to the host defaults, heading text to the heading's preset; links are
+    /// removed too. The same command as the context menu's Clear Formatting. Does nothing in a read-only editor.</summary>
+    public void ClearFormatting()
     {
         ApplyStyleToSelection(r =>
         {

@@ -172,7 +172,7 @@ public partial class RichEditor
         if (readOnly)
         {
             _caretTimer.Stop();
-            _isCaretVisible = false;
+            _isCaretVisible = ShowCaretWhenReadOnly; // a viewer's caret, when asked for, stays on (no blink)
             _undoManager.Clear();
         }
         else if (IsFocused)

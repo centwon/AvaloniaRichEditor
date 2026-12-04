@@ -19,6 +19,16 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
   이어서 #96(로드맵·CHANGELOG, 11-19) · #98(`IsDocumentEmpty`, 11-20) · #99(`SavePdf` 글꼴 크기, 11-22) ·
   #102(로드맵 문구, 11-23) · #101(`SavePdf` TTC 글꼴, 11-23).
   아래 항목은 전부 미릴리스(게시 여부·시점은 사용자 몫). 다음 판을 1.3.1로 적어 왔으나 #87이 공개 API를 더해 SemVer로는 1.4.0.
+- **1.4.0 두 컨트롤 맞추기**(2026-12-03, `feat/1.4-parity`, 사용자 결정 = 범위 B): 외부 교차 검증 보고서를 코드로 대조한 뒤 진행.
+  ① TSV: 새 표는 열 1,000 → 남은 칸만큼 행(포트 모양, 600×500이 600×416이던 것), 셀 채우기 행 추가도 칸 상한 안, 표 밖에서 걸친
+  선택은 지우고 새 표(KanuDoc S14). ② 셀 병합 한 줄 잇기 = 모든 셀이 한 문단일 때만(포트 조건). `TsvAndMergeParityTests` 6(수정 전
+  4 빨강), 옛 동작 고정 1건 고침(`AuditFixTests` 병합). ③ 포트가 1.0부터 공개한 멤버를 같은 이름으로: 편집·클립보드·링크 명령 11개,
+  `CanvasBackground`·`ShowCaretWhenReadOnly`, View 전달 3개, 툴바 3속성 StyledProperty화, `Paragraph.CloneFormat`·`TableBlock.Extract`.
+  Ctrl+C/X는 `CopyAsync`/`CutAsync`를 부름. `HostApiParityTests` 12 · `CanvasBackgroundRenderTests` 1, 반증(캐럿·배경·툴바 3건 되돌리면 빨강).
+  포트 쪽(같은 날, 포트 `feat/1.4-parity`): `IsDocumentEmpty` 이식, TSV 셀 채우기 S04/S06·S07·S11을 이쪽 규칙으로.
+  구분선 "여백 → 왼쪽" 메뉴(포트 백로그)는 두 컨트롤 모두 지금 코드에 그 경로가 없음(여백 메뉴는 문단·그림·표만).
+  데모 실기 확인(2026-12-04, 데모에 두 속성 체크박스 추가): 읽기 전용 캐럿(깜박임 없음·이동·블록 캐럿), 어두운 캔버스(연속 보기,
+  쪽 보기는 용지가 덮음) 둘 다 정상.
 - **목록 번호·기호 위치**(2026-12-02, 이슈 #104·#105, `fix/list-markers-104-105`): ① 번호 카운터가 하나뿐이라 중첩 목록의 첫
   하위 항목이 `b)`, 다음 상위가 `3.` → 수준별 카운터 `ListNumbering`(번호 항목 = 제 수준 +1·더 깊은 수준 초기화, 글머리표 = 제
   수준부터 초기화, 목록 아닌 블록 = 전부 초기화)을 렌더(최상위·셀·화면 밖 건너뜀)와 RTF 쓰기가 같이 씀. RTF 셀 안 번호가 전부

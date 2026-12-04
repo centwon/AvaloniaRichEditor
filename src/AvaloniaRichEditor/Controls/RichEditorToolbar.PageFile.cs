@@ -35,19 +35,24 @@ public enum ToolbarLevel
 public partial class RichEditorToolbar
 {
     // ---- toolbar density level --------------------------------------------
-    private ToolbarLevel _level = ToolbarLevel.Auto;
+    // ToolbarLevel, ShowPageControls and ShowFileActions are styled properties so a host can bind them in XAML, as the
+    // WinUI control's dependency properties (1.4.0); a change rebuilds the toolbar (OnPropertyChanged).
+
+    /// <inheritdoc cref="ToolbarLevel"/>
+    public static readonly StyledProperty<ToolbarLevel> ToolbarLevelProperty =
+        AvaloniaProperty.Register<RichEditorToolbar, ToolbarLevel>(nameof(ToolbarLevel), ToolbarLevel.Auto);
 
     /// <summary>Toolbar density. <see cref="ToolbarLevel.Auto"/> (default) resolves to
     /// <see cref="ToolbarLevel.Normal"/> for an editable target; a read-only target always shows the view
     /// toolbar (page/zoom + Export/Print) regardless of this. Capability (Allow*) still vetoes buttons.</summary>
     public ToolbarLevel ToolbarLevel
     {
-        get => _level;
-        set { if (_level == value) return; _level = value; Build(); Sync(); }
+        get => GetValue(ToolbarLevelProperty);
+        set => SetValue(ToolbarLevelProperty, value);
     }
 
     // The concrete level to build (Auto → Normal). Read-only is handled separately in Build().
-    private ToolbarLevel EffectiveLevel() => _level == ToolbarLevel.Auto ? ToolbarLevel.Normal : _level;
+    private ToolbarLevel EffectiveLevel() => ToolbarLevel == ToolbarLevel.Auto ? ToolbarLevel.Normal : ToolbarLevel;
 
     // ---- zoom hooks (host-wired; zoom is view-level in this port) ----------
     /// <summary>Returns the current zoom factor (1.0 = 100%). Wired by <see cref="RichEditorView"/>.</summary>
@@ -73,13 +78,16 @@ public partial class RichEditorToolbar
         (RichEditorPageSize.Legal, "Legal"), (RichEditorPageSize.Tabloid, "Tabloid"),
     };
 
-    private bool _showPageControls = true;
+    /// <inheritdoc cref="ShowPageControls"/>
+    public static readonly StyledProperty<bool> ShowPageControlsProperty =
+        AvaloniaProperty.Register<RichEditorToolbar, bool>(nameof(ShowPageControls), true);
+
     /// <summary>Whether the built-in zoom / paper-size / orientation controls are shown (at
     /// <see cref="ToolbarLevel.Maximum"/> or in the read-only view toolbar). Default true.</summary>
     public bool ShowPageControls
     {
-        get => _showPageControls;
-        set { if (_showPageControls == value) return; _showPageControls = value; Build(); Sync(); }
+        get => GetValue(ShowPageControlsProperty);
+        set => SetValue(ShowPageControlsProperty, value);
     }
 
     private ComboBox PageCombo(double width, string tip)
@@ -306,14 +314,17 @@ public partial class RichEditorToolbar
     // ---- file actions -----------------------------------------------------
     private Button? _exportBtn, _importBtn, _printBtn;
 
-    private bool _showFileActions = true;
+    /// <inheritdoc cref="ShowFileActions"/>
+    public static readonly StyledProperty<bool> ShowFileActionsProperty =
+        AvaloniaProperty.Register<RichEditorToolbar, bool>(nameof(ShowFileActions), true);
+
     /// <summary>Whether the built-in Export / Import (and Print, once <see cref="PrintRequested"/> is
     /// handled) buttons are shown (at <see cref="ToolbarLevel.Maximum"/> or in the read-only view toolbar,
     /// where Import is dropped). Export/Import use the platform file picker. Default true.</summary>
     public bool ShowFileActions
     {
-        get => _showFileActions;
-        set { if (_showFileActions == value) return; _showFileActions = value; Build(); Sync(); }
+        get => GetValue(ShowFileActionsProperty);
+        set => SetValue(ShowFileActionsProperty, value);
     }
 
     private EventHandler? _printRequested;

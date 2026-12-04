@@ -6,6 +6,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — the WinUI control's host API, under the same names (2026-12-03)
+
+- `RichEditor`: `ClearFormatting()`, `CopyAsync()`, `CutAsync()`, `PasteAsync(bool plainOnly = false)` — the context
+  menu's and Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+Shift+V's commands, for a host's own toolbar (the keys now run these
+  methods; what they do is unchanged). `EditHyperlinkAsync()` (Ctrl+K's dialog), `CurrentLinkUri()`,
+  `OpenLinkAtCaretAsync()`, `FocusEditor()`, `HasBlockSelection` (a picture or table selected as an object).
+  `InsertImageBlock(byte[], string? mimeType = null)` and `InsertInlineImage(byte[], string? mimeType = null)` — an
+  inline picture is one character, its own size made smaller to fit the line and 240 wide at most.
+- `RichEditor.CanvasBackground` — the continuous canvas's background (default none, the host's shows through); page view
+  draws its desk and paper over it. `RichEditor.ShowCaretWhenReadOnly` — a viewer can show a still caret, for readers who
+  move by keyboard.
+- `RichEditorView.Document`, `IsReadOnly`, `ShowCaretWhenReadOnly` forward to the editor.
+- `RichEditorToolbar.ToolbarLevel`, `ShowPageControls` and `ShowFileActions` are styled properties now
+  (`ToolbarLevelProperty`, …), so XAML can bind them.
+- `Paragraph.CloneFormat()` (an empty paragraph with the same format) and `TableBlock.Extract(r0, c0, r1, c1)` (a block of
+  cells as a table of its own — what copying a cell block puts on the clipboard).
+- Tests: `HostApiParityTests`, `CanvasBackgroundRenderTests`.
+
+### Changed — pasting tab-separated text and merging cells, the same as the WinUI control (2026-12-03)
+
+- A grid pasted as a new table is cut to 1,000 columns first, then to the rows that 250,000 cells leave — the WinUI
+  control's shape (600 × 500 was 600 × 416 here). Filling a table's cells adds rows within the same bound; it added a row
+  for every line.
+- A selection from outside a table into one of its cells is replaced by the pasted grid as a new table, as every paste
+  replaces the selection. It filled the cell and left the selected text in place.
+- Merging cells joins them on one line only when every merged cell is a single paragraph. When only the first cell was,
+  a merged cell's first paragraph was pulled up onto that line and its others were not; its paragraphs stay paragraphs now.
+- Test: `TsvAndMergeParityTests`.
 ### Fixed — list numbering across nesting levels, and markers above their line (2026-12-02)
 
 - Nested ordered lists shared one count: the first child of "1." showed `b)` and the next parent `3.`, on screen and in
