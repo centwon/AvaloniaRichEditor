@@ -519,16 +519,8 @@ public partial class RichEditor
                     // returning before them broke the quote bar at every blank line.
                     DrawParagraphDecor(context, paragraph, px, yOffset, ParagraphWrapWidth(paragraph, maxWidth), beHeight, 0);
                     if (paragraph.ListType != ListKind.None)
-                    {
-                        // On the baseline the first typed character will have. An empty layout has no line to read
-                        // one from (the marker went above the paragraph), so measure a copy holding one character in
-                        // the empty run's format — not cached: the copy is thrown away.
-                        var probe = (Paragraph)paragraph.Clone();
-                        if (probe.Inlines.FirstOrDefault() is Run pr) pr.Text = "X";
-                        else probe.Inlines.Add(new Run { Text = "X" });
-                        var el = CreateTextLayout(probe, ParagraphWrapWidth(paragraph, maxWidth));
-                        DrawListMarker(context, paragraph, numbering.Next(paragraph), px, LineBaseline(el, 0, yOffset));
-                    }
+                        DrawListMarker(context, paragraph, numbering.Next(paragraph), px,
+                            EmptyItemBaseline(paragraph, ParagraphWrapWidth(paragraph, maxWidth), yOffset));
                     if (chrome && _caretPosition != null && _caretPosition.Paragraph == paragraph)
                     {
                         caretPoint = new Point(px, yOffset);
@@ -752,7 +744,9 @@ public partial class RichEditor
 
                 if (para.ListType == ListKind.None) numbering.Reset();
                 // One marker per hard line, exactly as the top-level walk numbers list items.
-                if (para.ListType != ListKind.None)
+                if (para.ListType != ListKind.None && !blkPreedit && GetParagraphLength(para) == 0)
+                    DrawListMarker(context, para, numbering.Next(para), px, EmptyItemBaseline(para, pw, blkY));
+                else if (para.ListType != ListKind.None)
                 {
                     string plain = BuildPlain(para);
                     int segStart = 0;

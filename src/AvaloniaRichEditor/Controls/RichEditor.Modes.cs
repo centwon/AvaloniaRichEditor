@@ -37,7 +37,8 @@ public partial class RichEditor
     public static readonly StyledProperty<bool> AllowRichPasteProperty =
         AvaloniaProperty.Register<RichEditor, bool>(nameof(AllowRichPaste), true);
 
-    /// <summary>When false, paste falls back to plain text (no internal rich/HTML structure).</summary>
+    /// <summary>When false, paste falls back to plain text: no internal rich structure, HTML, RTF, picture, or
+    /// spreadsheet cells as a table.</summary>
     public bool AllowRichPaste
     {
         get => GetValue(AllowRichPasteProperty);

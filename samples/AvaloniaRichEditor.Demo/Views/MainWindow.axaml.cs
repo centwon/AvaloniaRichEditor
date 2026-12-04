@@ -59,7 +59,7 @@ public partial class MainWindow : Window
     // do not: a band too thin for the header, and an asymmetric one (which tells "four sides" from "two").
     private static readonly System.Collections.Generic.List<(string Label, AvaloniaRichEditor.Documents.PageMargins Margin)> MarginPresets =
     [
-        ("기본 12.7 / 10.6mm", AvaloniaRichEditor.Documents.PageSetup.DefaultMargin),
+        ("기본 15mm", AvaloniaRichEditor.Documents.PageSetup.DefaultMargin),
         ("아주 좁게 4 / 3mm", new AvaloniaRichEditor.Documents.PageMargins(4, 3, 4, 3)),
         ("아주 넓게 40 / 30mm", new AvaloniaRichEditor.Documents.PageMargins(40, 30, 40, 30)),
         ("비대칭 좌42 상6 우8 하31mm", new AvaloniaRichEditor.Documents.PageMargins(42, 6, 8, 31)),

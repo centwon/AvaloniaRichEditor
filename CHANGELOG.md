@@ -6,6 +6,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — the audit before 1.4.0 (2026-12-05)
+
+An outside review of everything since 1.3.0; each claim was reproduced before it was fixed, and each fix has a test that
+fails without it.
+
+- A focused read-only editor blinked its caret and repainted twice a second: focus started the blink whatever the mode.
+  A viewer's caret, with `ShowCaretWhenReadOnly`, stays still now, and with none shown nothing repaints.
+- Tab-separated text pasted over a selection from inside a table cell to past the table emptied the cell's unselected
+  text too: the paste filled the cell the caret was left in. The selection is replaced and the grid goes in as a new
+  table, as for a selection from before the table.
+- An empty list item in a table cell drew its bullet or number a line's spacing above the paragraph (the top-level fix of
+  2026-12-02 missed the cell walk).
+- Merging cells where one holds text and a picture: the next cell's text was joined onto the first line, ahead of the
+  picture. It goes in after the picture now.
+- ⚠ With `AllowRichPaste` off, a picture or spreadsheet cells on the clipboard no longer paste as a picture or a table —
+  paste is plain text, as the property says (the WinUI control's rule).
+- ⚠ `ToggleQuote` on a mixed selection quotes every paragraph, and clears only when all are quoted — the list toggle's
+  rule and the WinUI control's. The caret's paragraph decided, so a mixed selection ending in a quote was cleared.
+- `StartFormatPainter` does nothing in a read-only editor; a viewer armed it and showed its cursor.
+- Tests: `Release14AuditTests`, `ListMarkerBaselineRenderTests` (empty item in a cell).
+
 ### Added — the WinUI control's host API, under the same names (2026-12-03)
 
 - `RichEditor`: `ClearFormatting()`, `CopyAsync()`, `CutAsync()`, `PasteAsync(bool plainOnly = false)` — the context

@@ -98,7 +98,7 @@ public class ParagraphCommandScopeTests
         Assert.Equal(20, c.Indent);
     }
 
-    // A mixed selection ends up uniform: the caret paragraph decides the direction for all of them.
+    // A mixed selection ends up uniform: all quoted (cleared only when every one is quoted, 1.4.0).
     [AvaloniaFact]
     public void ToggleQuote_AppliesTheCaretsDirectionToTheWholeSelection()
     {

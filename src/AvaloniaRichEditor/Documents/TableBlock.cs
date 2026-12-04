@@ -442,6 +442,9 @@ public class TableBlock : Block
                         b.Parent = anchorCell;
                         anchorCell.Blocks.Add(b);
                     }
+                    // A block came along (a cell of text and a picture): the cells after it go in after it, as
+                    // paragraphs — joined onto the first line, their text went ahead of the picture (1.4.0 audit).
+                    if (anchorCell.Blocks.Count > 1) singleParaJoin = false;
                 }
                 else
                 {

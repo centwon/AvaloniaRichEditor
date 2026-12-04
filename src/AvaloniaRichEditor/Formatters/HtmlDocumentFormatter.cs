@@ -59,7 +59,7 @@ namespace AvaloniaRichEditor.Formatters
         /// just wrote there, and refusing them drops every image pasted from those applications. (The editor's own
         /// <see cref="Controls.RichEditor.LoadHtml"/> and <see cref="Controls.RichEditor.InsertHtml"/> do not take this exemption.)
         /// Remote (<c>http</c>) images are <b>not</b> loaded: this overload never performs network I/O,
-        /// so it cannot stall the calling thread. Use <see cref="ParseHtmlAsync"/> to fetch them.</summary>
+        /// so it cannot stall the calling thread. Use <see cref="ParseHtmlAsync(string, bool, bool)"/> to fetch them.</summary>
         public static FlowDocument ParseHtml(string html, bool allowLocalFileImages = true, bool allowRemoteImages = true)
             => ParseHtml(html, allowLocalFileImages, allowRemoteImages, allowTempFileImages: true);
 
@@ -75,7 +75,7 @@ namespace AvaloniaRichEditor.Formatters
             return BuildDocument(doc, html);
         }
 
-        /// <summary>Same as <see cref="ParseHtml"/> but downloads remote (<c>http</c>) images
+        /// <summary>Same as <see cref="ParseHtml(string, bool, bool)"/> but downloads remote (<c>http</c>) images
         /// concurrently off the UI thread first, so a slow network can't freeze the UI while pasting
         /// web content. The document model is still built on the calling thread (Avalonia model
         /// objects are thread-affine), so await this from the UI thread.</summary>

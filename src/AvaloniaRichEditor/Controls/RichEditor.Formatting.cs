@@ -24,10 +24,11 @@ public partial class RichEditor
     /// <summary>
     /// Captures character formatting from the current caret/selection and arms the format painter: the
     /// next selection the user makes will receive that formatting. Calling again re-captures; if already
-    /// armed, cancels. Bind to a toolbar toggle.
+    /// armed, cancels. Bind to a toolbar toggle. Does nothing in a read-only editor.
     /// </summary>
     public void StartFormatPainter()
     {
+        if (IsReadOnly) return; // a viewer applies no formatting (as the WinUI control)
         if (_painterFmt != null) { CancelFormatPainter(); return; } // toggle off
         var p = _selectionStart.Paragraph ?? _caretPosition.Paragraph;
         if (p == null) return;
@@ -444,13 +445,15 @@ public partial class RichEditor
         }, p => level == 0 && p.HeadingLevel == 0); // body to body touches nothing: no undo step that undoes nothing
 
     /// <summary>Toggles blockquote styling (indented, with a quote bar) on every selected paragraph
-    /// (the caret paragraph when nothing is selected).</summary>
+    /// (the caret paragraph when nothing is selected). When the selection mixes quoted and unquoted paragraphs, all of
+    /// them are quoted; it clears only when every paragraph is quoted already.</summary>
     public void ToggleQuote()
     {
-        // The caret paragraph decides the direction and every selected paragraph follows it, so a mixed
-        // selection ends up uniform rather than inverted item by item (same rule as the list toggle).
+        // A mixed selection is quoted whole; it is cleared only when every paragraph is quoted already — the WinUI
+        // control's rule (1.4.0). The caret paragraph decided before, so a mixed selection ending in a quote was cleared.
         if (_caretPosition.Paragraph is not { } cp) return;
-        bool on = !cp.IsQuote;
+        var targets = SelectedParagraphsInOrder();
+        bool on = targets.Count == 0 ? !cp.IsQuote : !targets.All(p => p.IsQuote);
         ApplyToSelectedParagraphs(p => p.IsQuote = on);
     }
 
