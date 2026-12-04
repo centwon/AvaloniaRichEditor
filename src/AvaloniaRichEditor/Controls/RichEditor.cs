@@ -1546,7 +1546,9 @@ public partial class RichEditor : Control
     // paragraphs it culls, and nothing else observable says which number a visible item got.
     internal List<(Paragraph p, int num)>? DrawnListMarkers;
 
-    private void DrawListMarker(DrawingContext context, Paragraph p, int num, double textLeft, double y)
+    // `baseline` is the baseline of the item's first line (LineBaseline), and the marker sits on it (#105): it was
+    // drawn from the line's top, so with any line spacing above the text it stood higher than the text beside it.
+    private void DrawListMarker(DrawingContext context, Paragraph p, int num, double textLeft, double baseline)
     {
         if (p.ListType == ListKind.None) return;
         DrawnListMarkers?.Add((p, num));
@@ -1567,7 +1569,18 @@ public partial class RichEditor : Control
         var ft = new FormattedText(m, System.Globalization.CultureInfo.CurrentCulture,
             FlowDirection.LeftToRight, new Typeface(family, FontStyle.Normal, weight), PtToPx(size), brush);
         const double gap = 6;
-        context.DrawText(ft, new Point(textLeft - gap - ft.Width, y));
+        context.DrawText(ft, new Point(textLeft - gap - ft.Width, baseline - ft.Baseline));
+    }
+
+    // The baseline, in document coordinates, of the line holding `charIndex` in a layout drawn with its top at `top`.
+    private static double LineBaseline(Avalonia.Media.TextFormatting.TextLayout layout, int charIndex, double top)
+    {
+        var lines = layout.TextLines;
+        if (lines.Count == 0) return top;
+        int li = Math.Clamp(layout.GetLineIndexFromCharacterIndex(charIndex, false), 0, lines.Count - 1);
+        double lineTop = 0;
+        for (int i = 0; i < li; i++) lineTop += lines[i].Height;
+        return top + lineTop + lines[li].Baseline;
     }
 
     // A cheap content+formatting fingerprint of a paragraph; when it (and the wrap width) are unchanged

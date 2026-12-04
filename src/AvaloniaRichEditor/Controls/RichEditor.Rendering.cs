@@ -410,7 +410,7 @@ public partial class RichEditor
         // instead of a fixed-height bar floating at the line top far above the text.
         double caretHeight = 20;
         Rect? blockCaretRect = null; // when a block caret is active, the image/table it sits in front of
-        int orderedIndex = 0; // running counter for consecutive ordered-list paragraphs
+        var numbering = new ListNumbering(); // ordered numbering, one count per list level (#104)
 
         foreach (var block in Document!.Blocks)
         {
@@ -422,7 +422,7 @@ public partial class RichEditor
             double beHeight = BlockExtent(block, maxWidth, yOffset, out var beTableLayout);
             if (block is TableBlock tb)
             {
-                orderedIndex = 0;
+                numbering.Reset();
                 double startX = 10 + tb.Indent;
                 double tableTop = yOffset;
                 var tl = beTableLayout!.Value; // == LayoutTable(tb, 10 + tb.Indent, tableTop) from BlockExtent
@@ -510,8 +510,8 @@ public partial class RichEditor
 
                 double px = ParaLeft(paragraph);
 
-                // Ordered numbering runs continuously across consecutive ordered paragraphs; reset otherwise.
-                if (paragraph.ListType != ListKind.Ordered) orderedIndex = 0;
+                // Ordered numbering runs on across list items, per level; a paragraph that is no list item resets it.
+                if (paragraph.ListType == ListKind.None) numbering.Reset();
 
                 if (isEmpty && !hasPreedit)
                 {
@@ -519,7 +519,16 @@ public partial class RichEditor
                     // returning before them broke the quote bar at every blank line.
                     DrawParagraphDecor(context, paragraph, px, yOffset, ParagraphWrapWidth(paragraph, maxWidth), beHeight, 0);
                     if (paragraph.ListType != ListKind.None)
-                        DrawListMarker(context, paragraph, paragraph.ListType == ListKind.Ordered ? ++orderedIndex : 0, px, yOffset);
+                    {
+                        // On the baseline the first typed character will have. An empty layout has no line to read
+                        // one from (the marker went above the paragraph), so measure a copy holding one character in
+                        // the empty run's format — not cached: the copy is thrown away.
+                        var probe = (Paragraph)paragraph.Clone();
+                        if (probe.Inlines.FirstOrDefault() is Run pr) pr.Text = "X";
+                        else probe.Inlines.Add(new Run { Text = "X" });
+                        var el = CreateTextLayout(probe, ParagraphWrapWidth(paragraph, maxWidth));
+                        DrawListMarker(context, paragraph, numbering.Next(paragraph), px, LineBaseline(el, 0, yOffset));
+                    }
                     if (chrome && _caretPosition != null && _caretPosition.Paragraph == paragraph)
                     {
                         caretPoint = new Point(px, yOffset);
@@ -541,8 +550,10 @@ public partial class RichEditor
                     || (_caretPosition != null && _caretPosition.Paragraph == paragraph);
                 if (!pVisible)
                 {
-                    // The ordered counter still advances, one number per hard line, so visible numbering holds.
-                    if (paragraph.ListType == ListKind.Ordered) orderedIndex += HardLineBreaks(paragraph) + 1;
+                    // The numbering still advances, one item per hard line, so visible numbering holds — bullets too:
+                    // a bullet clears its level's count.
+                    if (paragraph.ListType != ListKind.None)
+                        for (int n = HardLineBreaks(paragraph) + 1; n > 0; n--) numbering.Next(paragraph);
                     yOffset += beHeight + paragraph.MarginBottom;
                     continue;
                 }
@@ -565,9 +576,8 @@ public partial class RichEditor
                     {
                         if (i == fullText.Length || fullText[i] == '\n')
                         {
-                            int marker = paragraph.ListType == ListKind.Ordered ? ++orderedIndex : 0;
-                            var lcr = layout.HitTestTextPosition(Math.Min(segStart, fullText.Length));
-                            DrawListMarker(context, paragraph, marker, px, yOffset + lcr.Y);
+                            int marker = numbering.Next(paragraph);
+                            DrawListMarker(context, paragraph, marker, px, LineBaseline(layout, Math.Min(segStart, fullText.Length), yOffset));
                             segStart = i + 1;
                         }
                     }
@@ -599,7 +609,7 @@ public partial class RichEditor
             }
             else if (block is ImageBlock img)
             {
-                orderedIndex = 0;
+                numbering.Reset();
                 double cullHeight = beHeight; // == img.Height (or 200 fallback), from BlockExtent
                 // Cull check before resolving the picture: that decodes it (N6-2), so skipping it means
                 // off-screen images are never decoded at all. yOffset advances by the
@@ -660,7 +670,7 @@ public partial class RichEditor
             }
             else if (block is DividerBlock dv)
             {
-                orderedIndex = 0;
+                numbering.Reset();
                 if (yOffset + beHeight >= visTop && yOffset <= visBottom && !OnOtherPage(yOffset, yOffset + beHeight))
                 {
                     double y = yOffset + beHeight / 2; // beHeight == DividerHeight, from BlockExtent
@@ -725,7 +735,7 @@ public partial class RichEditor
         ref Point? caretPoint, ref double caretHeight)
     {
         double by = 0;
-        int orderedIndex = 0; // ordered numbering restarts per cell (this block list)
+        var numbering = new ListNumbering(); // ordered numbering restarts per cell (this block list)
         foreach (var cb2 in blocks)
         {
             double blkY = oy + by;
@@ -740,7 +750,7 @@ public partial class RichEditor
                     ? BuildTextLayout(para, pw, _caretPosition!.Offset, _preeditText)
                     : BuildTextLayout(para, pw);
 
-                if (para.ListType != ListKind.Ordered) orderedIndex = 0;
+                if (para.ListType == ListKind.None) numbering.Reset();
                 // One marker per hard line, exactly as the top-level walk numbers list items.
                 if (para.ListType != ListKind.None)
                 {
@@ -749,9 +759,8 @@ public partial class RichEditor
                     for (int i = 0; i <= plain.Length; i++)
                         if (i == plain.Length || plain[i] == '\n')
                         {
-                            int marker = para.ListType == ListKind.Ordered ? ++orderedIndex : 0;
-                            var lcr = layout.HitTestTextPosition(Math.Min(segStart, plain.Length));
-                            DrawListMarker(context, para, marker, px, blkY + lcr.Y);
+                            int marker = numbering.Next(para);
+                            DrawListMarker(context, para, marker, px, LineBaseline(layout, Math.Min(segStart, plain.Length), blkY));
                             segStart = i + 1;
                         }
                 }
@@ -784,7 +793,7 @@ public partial class RichEditor
             }
             else if (cb2 is ImageBlock cimg)
             {
-                orderedIndex = 0;
+                numbering.Reset();
                 // A block image inside a cell, scaled to fit the cell width. With chrome on, it gets the
                 // same selection overlay + resize handle as a top-level block image, registered in
                 // document coordinates so the shared resize/hit-test paths work unchanged.
@@ -819,14 +828,14 @@ public partial class RichEditor
             }
             else if (cb2 is DividerBlock)
             {
-                orderedIndex = 0;
+                numbering.Reset();
                 double y = blkY + DividerHeight / 2;
                 context.DrawLine(GrayBorderPen, new Point(ox, y), new Point(ox + innerW, y));
                 by += DividerHeight;
             }
             else if (cb2 is TableBlock nt)
             {
-                orderedIndex = 0;
+                numbering.Reset();
                 // P4-2b: a nested table. Draws the grid + recurses into each nested cell, registering
                 // row/column resize handles like a top-level table (no selected-table affordance yet).
                 DrawNestedTable(context, nt, ox, blkY, chrome, selectedParagraphs, selStart, selEnd, ref caretPoint, ref caretHeight);
