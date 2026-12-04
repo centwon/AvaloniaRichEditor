@@ -61,7 +61,7 @@ public partial class RichEditor
 
     /// <summary>Toggles bold on the current selection (or the caret run).</summary>
     public void ToggleBold() => ToggleCharacterFormat(
-        r => r.FontWeight == FontWeight.Bold, (r, on) => r.FontWeight = on ? FontWeight.Bold : FontWeight.Normal);
+        r => (int)r.FontWeight >= 600, (r, on) => r.FontWeight = on ? FontWeight.Bold : FontWeight.Normal);
     /// <summary>Toggles italic on the current selection (or the caret run).</summary>
     public void ToggleItalic() => ToggleCharacterFormat(
         r => r.FontStyle == FontStyle.Italic, (r, on) => r.FontStyle = on ? FontStyle.Italic : FontStyle.Normal);

@@ -1473,7 +1473,7 @@ public partial class RichEditor : Control
 
     // Whether a run is DRAWN bold — same pairing as DrawnRunSize: BuildTextLayout draws with it and
     // GetCaretFormat reports it. A heading's bold used to be forced; it is a run attribute now (HeadingStyle).
-    private static bool DrawnBold(Run r) => r.FontWeight == FontWeight.Bold;
+    private static bool DrawnBold(Run r) => (int)r.FontWeight >= 600; // SemiBold and up, as the exporters count it
 
     // Width reserved to the left of list-item text for its bullet/number marker.
     private const double ListMarkerWidth = 22;

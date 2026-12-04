@@ -7,6 +7,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using AvaloniaRichEditor.Controls;
 using AvaloniaRichEditor.Documents;
+using AvaloniaRichEditor.Formatters;
 using Xunit;
 
 namespace AvaloniaRichEditor.Tests;
@@ -137,5 +138,23 @@ public class Release14AuditTests
         ed.StartFormatPainter();
 
         Assert.False(ed.IsFormatPainterActive);
+    }
+
+    // A run of weight 600 (SemiBold, set by a host) counts as bold everywhere, as it already did for HTML and RTF
+    // export (>= 600) and as it does in the WinUI port: it was saved to .json as not bold (and came back Normal),
+    // reported not bold at the caret, and Ctrl+B on it set Bold instead of clearing it.
+    [AvaloniaFact]
+    public void ASemiBoldRun_CountsAsBold_InTheSavedFile_AtTheCaret_AndForCtrlB()
+    {
+        var p = new Paragraph { Inlines = { new Run { Text = "semi", FontWeight = Avalonia.Media.FontWeight.SemiBold } } };
+        var back = DocumentSerializer.Deserialize(DocumentSerializer.Serialize(new FlowDocument { Blocks = { p } }));
+        Assert.Equal(Avalonia.Media.FontWeight.Bold, ((Run)((Paragraph)back.Blocks[0]).Inlines[0]).FontWeight);
+
+        var ed = new RichEditor { Document = new FlowDocument { Blocks = { p } } };
+        Select(ed, p, 0, p, 4);
+        Assert.True(ed.GetCaretFormat().Bold);
+
+        ed.ToggleBold();
+        Assert.Equal(Avalonia.Media.FontWeight.Normal, ((Run)p.Inlines[0]).FontWeight);
     }
 }

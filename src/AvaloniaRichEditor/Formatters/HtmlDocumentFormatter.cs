@@ -51,6 +51,9 @@ namespace AvaloniaRichEditor.Formatters
         // When set (by ParseHtmlAsync), remote <img> bytes have already been fetched off the UI
         // thread; LoadImage reads them from here instead of blocking on a synchronous download.
         [ThreadStatic] private static System.Collections.Generic.Dictionary<string, byte[]?>? _prefetchedRemoteImages;
+        // Per-parse memo for HasBlockOrMedia: Descendants().Any() per node is O(n²) on deep documents (Word/Docs
+        // HTML nests hard); the memoized child recursion is O(n) total. As the WinUI control's.
+        [ThreadStatic] private static System.Collections.Generic.Dictionary<HtmlNode, bool>? _blockOrMediaMemo;
 
         /// <summary>Parses an HTML string into a <see cref="FlowDocument"/>.
         /// When <paramref name="allowLocalFileImages"/> is false, <c>file://</c> image sources are
@@ -71,8 +74,10 @@ namespace AvaloniaRichEditor.Formatters
             _allowTempFileImages = allowTempFileImages;
             _blockRemoteImages = !allowRemoteImages;
             _prefetchedRemoteImages = null; // no prefetch => remote images are skipped, never fetched here
+            _blockOrMediaMemo = null; // fresh memo per parse
             var doc = LoadHtmlDoc(ref html);
-            return BuildDocument(doc, html);
+            try { return BuildDocument(doc, html); }
+            finally { _blockOrMediaMemo = null; } // don't retain the DOM past the parse
         }
 
         /// <summary>Same as <see cref="ParseHtml(string, bool, bool)"/> but downloads remote (<c>http</c>) images
@@ -96,8 +101,9 @@ namespace AvaloniaRichEditor.Formatters
             _allowTempFileImages = allowTempFileImages;
             _blockRemoteImages = !allowRemoteImages;
             _prefetchedRemoteImages = prefetched;
+            _blockOrMediaMemo = null; // fresh memo per parse
             try { return BuildDocument(doc, html); }
-            finally { _prefetchedRemoteImages = null; }
+            finally { _prefetchedRemoteImages = null; _blockOrMediaMemo = null; }
         }
 
         // Excel's CF_HTML fragment markers can sit *inside* the <table>, so the extracted fragment
@@ -595,7 +601,16 @@ namespace AvaloniaRichEditor.Formatters
             }
         }
 
-        private static bool HasBlockOrMedia(HtmlNode n) => n.Descendants().Any(d => BlockOrMedia.Contains(d.Name));
+        private static bool HasBlockOrMedia(HtmlNode n)
+        {
+            var memo = _blockOrMediaMemo ??= new System.Collections.Generic.Dictionary<HtmlNode, bool>();
+            if (memo.TryGetValue(n, out var known)) return known;
+            bool result = false;
+            foreach (var c in n.ChildNodes)
+                if (BlockOrMedia.Contains(c.Name) || HasBlockOrMedia(c)) { result = true; break; }
+            memo[n] = result;
+            return result;
+        }
 
         // Block-level content only — BlockOrMedia without <img>. The distinction is what separates "this
         // element is a container of paragraphs" from "this element IS a paragraph that happens to hold a

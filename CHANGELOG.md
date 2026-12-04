@@ -32,7 +32,7 @@ and the fixes of four reviews and an outside audit before release; each fix has 
 >   turns `ShowPageBoundaries` off.
 > - **HTML export escapes `&`, `<` and `>` in text** (security: typed markup went out as live markup).
 
-Verified: build with no warnings, 1,587 unit and 93 render tests, CI on Windows, Linux and macOS.
+Verified: build with no warnings, 1,588 unit and 93 render tests, CI on Windows, Linux and macOS.
 
 ### Fixed — the audit before 1.4.0 (2026-12-05)
 
@@ -53,6 +53,11 @@ fails without it.
 - ⚠ `ToggleQuote` on a mixed selection quotes every paragraph, and clears only when all are quoted — the list toggle's
   rule and the WinUI control's. The caret's paragraph decided, so a mixed selection ending in a quote was cleared.
 - `StartFormatPainter` does nothing in a read-only editor; a viewer armed it and showed its cursor.
+- A run of weight 600 (SemiBold) set by a host counts as bold everywhere, as HTML and RTF export already counted it and
+  as the WinUI control does: `.json` saved it as not bold (it came back Normal), `GetCaretFormat()` reported it not
+  bold, and Ctrl+B on it set Bold instead of clearing it.
+- HTML import checks whether an element holds a block or a picture once per element (it searched the whole subtree
+  again at every level, quadratic in deeply nested Word and Docs HTML) — the WinUI control's memo.
 - Tests: `Release14AuditTests`, `ListMarkerBaselineRenderTests` (empty item in a cell).
 
 ### Added — the WinUI control's host API, under the same names (2026-12-03)
