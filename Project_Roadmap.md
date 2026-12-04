@@ -27,7 +27,8 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
   Ctrl+C/X는 `CopyAsync`/`CutAsync`를 부름. `HostApiParityTests` 12 · `CanvasBackgroundRenderTests` 1, 반증(캐럿·배경·툴바 3건 되돌리면 빨강).
   포트 쪽(같은 날, 포트 `feat/1.4-parity`): `IsDocumentEmpty` 이식, TSV 셀 채우기 S04/S06·S07·S11을 이쪽 규칙으로.
   구분선 "여백 → 왼쪽" 메뉴(포트 백로그)는 두 컨트롤 모두 지금 코드에 그 경로가 없음(여백 메뉴는 문단·그림·표만).
-  **실기 확인 필요**: `ShowCaretWhenReadOnly`의 캐럿 표시(헤드리스는 상태만 검사), `CanvasBackground`의 다크 테마 모양.
+  데모 실기 확인(2026-12-04, 데모에 두 속성 체크박스 추가): 읽기 전용 캐럿(깜박임 없음·이동·블록 캐럿), 어두운 캔버스(연속 보기,
+  쪽 보기는 용지가 덮음) 둘 다 정상.
 - **`SavePdf` TTC 글꼴 수정**(2026-11-22, PR #101로 11-23 병합): TTC가 파일째 들어가고 뷰어가 0번 면으로 그리던 것 →
   FontName = PostScript 이름(ID 6)인 면이 하나면 그 면으로 추림, 못 정하면 그대로. 크기(바이트): 한글 세 문단 바탕 7,057,619 → 25,322 ·
   굴림 5,192,554 → 15,797. 설치된 48면 전부 자기 면을 찾고, Nirmala UI·Text의 굵게·세미라이트 4면이 자기 윤곽으로 바로잡힘.

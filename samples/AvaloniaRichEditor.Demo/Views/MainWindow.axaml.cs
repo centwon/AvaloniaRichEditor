@@ -33,6 +33,16 @@ public partial class MainWindow : Window
             Editor.ShowFormattingMenu = !Editor.IsReadOnly;
         };
 
+        ReadOnlyCaretToggle.IsCheckedChanged += (_, _) => Editor.ShowCaretWhenReadOnly = ReadOnlyCaretToggle.IsChecked == true;
+        // Dark canvas with light automatic text, as a dark-theme host would set them.
+        CanvasBackgroundToggle.IsCheckedChanged += (_, _) =>
+        {
+            bool dark = CanvasBackgroundToggle.IsChecked == true;
+            Editor.CanvasBackground = dark ? new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Avalonia.Media.Color.FromRgb(0x1E, 0x1E, 0x1E)) : null;
+            Editor.DefaultForeground = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(dark ? Avalonia.Media.Color.FromRgb(0xE6, 0xE6, 0xE6) : Avalonia.Media.Colors.Black);
+            Editor.CaretBrush = dark ? Avalonia.Media.Brushes.White : Avalonia.Media.Brushes.Black;
+        };
+
         // Page margins (1.3.0). The view's toolbar has paper and orientation but no margins, and the
         // margin band is where the header, the footer and the page number are drawn — the asymmetric
         // preset is the one that tells "four sides" apart from "two", on screen and in print.
