@@ -12,6 +12,14 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
 
 ## ✅ 현재 상태 (2026-12-05)
 
+- **목록 켜기 뒤 삽입이 문서 밖으로**(2026-12-05, 미릴리스, `fix/inline-table-caret-detached`, PR #111 — #110 머지 뒤
+  main 위로 옮김): 구조 불변식 퍼즈 2000시드의 6 실패(473·484·578·1193·1438·1735) 원인. 끌어 놓은(또는 클릭한) 인라인 표·그림이 선택된 채
+  목록을 켜면 `SetListType`이 호스트 문단을 `SplitByNewlines` 사본으로 바꾸는데(객체는 같은 인스턴스로 옮겨감)
+  `_selectedInlineTable`/`_selectedInline`은 버려진 호스트를 계속 가리킴 — 버려진 호스트의 `Inlines`에도 객체가 남아 있어
+  `MoveCaretToInsertionPoint`의 `Contains` 검사를 통과, 다음 삽입(인라인 표·그림·구분선 등)이 문서 밖 문단에 들어가 사라짐(데이터 손실).
+  수정: 분할 뒤 선택의 호스트를 객체의 새 `Parent`로 다시 지정. 단위 테스트 2(표·그림, 수정 빼면 2 빨강 + 6시드 빨강).
+  WinUI 포트: `SetListType`·`MoveCaretToInsertionPoint`가 같은 구조라 같은 결함 경로 — 코드 대조만, 포트 수정은 별도.
+
 - **빈 문단 서식 소실**(2026-12-05, 미릴리스, `fix/emptied-paragraph-format`, WinUI 이슈 #92·포트 PR #96 대조): 굵은 26pt 문단을
   Backspace·Delete·선택 삭제로 비운 뒤 치면 보통 10pt. 두 경로 모두 문단이 비면 서식 없는 `new Run`으로 채움 — 선택 삭제는
   `TextRange.DeleteInParagraph`, Backspace/Delete는 `RichEditor.DeleteLocalText`(포트와 달리 `TextRange`를 안 거치는 자체 순회).
@@ -20,7 +28,7 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
   결함 경로는 없음. 캐럿 Y 문제는 Win2D 고유라 대상 아님. `EmptiedParagraphFormatTests` 4(수정 빼면 4 빨강), unit **1592** ·
   render **93**, 형식 왕복 퍼즈 2000시드 통과. 구조 불변식 퍼즈 2000시드는 1994 통과·**6 실패(473·484·578·1193·1438·1735)** —
   main 소스에서도 같은 단계·같은 메시지라 기존 결함: `drop-move → toggle-bullet → insert-inline-table` 뒤 캐럿이 문서에 없는
-  문단을 가리킴. 미해결, 별도 작업.
+  문단을 가리킴. → 아래 항목에서 해결.
 
 - **1.4.0 게시 준비**(2026-12-05, `fix/1.4-audit`): 외부 감사(안티그래비티, `v1.3.0..HEAD` 두 레포)의 주장을 재현으로 가림 —
   재현 4건(① 읽기 전용 포커스에서 깜박임 타이머 ② 셀→표 뒤 선택에 TSV를 붙이면 셀의 고르지 않은 글자 소실, 두 레포
