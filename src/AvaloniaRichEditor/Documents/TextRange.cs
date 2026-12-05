@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using Avalonia.Media;
 
@@ -368,12 +369,25 @@ public class TextRange
             currentLeft += len;
         }
         foreach (var item in toRemove) p.Inlines.Remove(item);
+        KeepEmptiedFormat(p, toRemove.OfType<Run>().FirstOrDefault());
         // A paragraph always holds at least one Run — the whole offset model (BuildPlain, caret placement,
         // formatting at an empty caret) assumes it. The editor's own delete paths restore it afterwards,
         // but TextRange.Delete() is public API: called directly on a range covering everything, it left a
         // paragraph with no inlines at all.
         if (p.Inlines.Count == 0) p.Inlines.Add(new Run { Text = "", Parent = p });
         CoalesceRuns(p); // removing a run can leave its former neighbours adjacent with equal formatting
+    }
+
+    // Deleting ALL of a paragraph's text keeps the character format it had (Word's paragraph mark): the first
+    // deleted run stays behind, empty, so the next character typed takes its format. The emptied paragraph used
+    // to be refilled with a plain new Run, so a bold 26pt line Backspaced or select-deleted to empty took plain
+    // 10pt text (WinUIRichEditor issue #92). Removing only pictures leaves no run to keep: the plain refill stays.
+    internal static void KeepEmptiedFormat(Paragraph p, Run? firstRemoved)
+    {
+        if (firstRemoved == null || p.Inlines.OfType<Run>().Any()) return;
+        firstRemoved.Text = "";
+        firstRemoved.NavigateUri = null; // the link went with its text
+        p.Inlines.Insert(0, firstRemoved);
     }
 
     // Joins `source` into `target` — both siblings of `container` — and drops it from that list.
