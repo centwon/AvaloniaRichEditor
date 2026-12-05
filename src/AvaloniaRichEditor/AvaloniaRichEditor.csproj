@@ -14,14 +14,14 @@
   <!-- NuGet package metadata (roadmap N1, target 0.1.0-alpha) -->
   <PropertyGroup>
     <PackageId>AvaloniaRichEditor</PackageId>
-    <Version>1.4.0</Version>
+    <Version>1.4.1</Version>
     <Authors>centwon</Authors>
     <Description>A from-scratch rich text editor control for Avalonia, built purely on the TextLayout engine. Supports inline formatting, paragraphs, lists, tables (cell merge, nested tables, and HWP-style inline "treat as character" tables), images, hyperlinks, HTML/JSON/RTF round-trip, find/replace, undo/redo, CJK IME, a Word-style page view (continuous or fixed paper), and print/PDF page rendering.</Description>
     <PackageTags>avalonia;richtextbox;editor;wysiwyg;rich-text;flowdocument;text</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <!-- Shown on the package page: the dependency floor moved, and a consumer pinned to Avalonia 12.0.x
          will see a restore error rather than a silent problem. Say why in the place they look first. -->
-    <PackageReleaseNotes>Additions only: the WinUI control's host API under the same names (CopyAsync, CutAsync, PasteAsync, CanvasBackground, ShowCaretWhenReadOnly, ...), a link API, IsDocumentEmpty, built-in Spanish, drag to move text. ⚠ Behaviour now matches the WinUI control: toggles on a mixed selection turn the format on, Backspace/Delete beside a picture or table selects it first, nested lists number per level, AllowRichPaste = false pastes plain text only. Full notes: https://github.com/centwon/AvaloniaRichEditor/blob/main/CHANGELOG.md</PackageReleaseNotes>
+    <PackageReleaseNotes>Fixes only, no API change: emptying a paragraph (Backspace, Delete or deleting a selection) keeps its format for the next character typed; a table, picture or divider inserted just after turning a list on with an inline table or picture selected is no longer lost. Full notes: https://github.com/centwon/AvaloniaRichEditor/blob/main/CHANGELOG.md</PackageReleaseNotes>
     <Copyright>Copyright (c) 2026 centwon</Copyright>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>

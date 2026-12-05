@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-05
+
+Two fixes, both found by checking the WinUI control's issue #92 against this one. No API change: the library is 1.4.0
+with these fixes.
+
 ### Fixed
 
 - **Emptying a paragraph no longer drops its format.** Backspacing, deleting or select-deleting all of a bold 26pt
@@ -3127,7 +3132,8 @@ editing on Windows; the public API may still change before `1.0`.
 - Word images exported as VML (not standard `<img>`) are not imported.
 - Precise pagination / PDF printing is not implemented (browser print fallback only).
 
-[Unreleased]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.2.0...v1.2.1
