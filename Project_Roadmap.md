@@ -12,6 +12,16 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
 
 ## ✅ 현재 상태 (2026-12-05)
 
+- **빈 문단 서식 소실**(2026-12-05, 미릴리스, `fix/emptied-paragraph-format`, WinUI 이슈 #92·포트 PR #96 대조): 굵은 26pt 문단을
+  Backspace·Delete·선택 삭제로 비운 뒤 치면 보통 10pt. 두 경로 모두 문단이 비면 서식 없는 `new Run`으로 채움 — 선택 삭제는
+  `TextRange.DeleteInParagraph`, Backspace/Delete는 `RichEditor.DeleteLocalText`(포트와 달리 `TextRange`를 안 거치는 자체 순회).
+  지운 첫 run을 빈 채로 남김(`TextRange.KeepEmptiedFormat`, 링크는 뗌, 그림만 지운 경우는 기존 채움) — 포트 조건과 같게.
+  IME: 상류는 조합을 preedit 오버레이로만 그리고 모델은 확정(`OnTextInput`) 때 한 번 바뀌므로 포트의 "갱신마다 지우고 다시 넣기"
+  결함 경로는 없음. 캐럿 Y 문제는 Win2D 고유라 대상 아님. `EmptiedParagraphFormatTests` 4(수정 빼면 4 빨강), unit **1592** ·
+  render **93**, 형식 왕복 퍼즈 2000시드 통과. 구조 불변식 퍼즈 2000시드는 1994 통과·**6 실패(473·484·578·1193·1438·1735)** —
+  main 소스에서도 같은 단계·같은 메시지라 기존 결함: `drop-move → toggle-bullet → insert-inline-table` 뒤 캐럿이 문서에 없는
+  문단을 가리킴. 미해결, 별도 작업.
+
 - **1.4.0 게시 준비**(2026-12-05, `fix/1.4-audit`): 외부 감사(안티그래비티, `v1.3.0..HEAD` 두 레포)의 주장을 재현으로 가림 —
   재현 4건(① 읽기 전용 포커스에서 깜박임 타이머 ② 셀→표 뒤 선택에 TSV를 붙이면 셀의 고르지 않은 글자 소실, 두 레포
   ③ 셀 안 빈 목록 항목 기호가 줄 간격만큼 위 ⑤ 글자+그림 셀 병합에서 다음 셀 글자가 그림 앞으로, 두 레포), 확인된 작은 것

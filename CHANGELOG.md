@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Emptying a paragraph no longer drops its format.** Backspacing, deleting or select-deleting all of a bold 26pt
+  line left a plain run behind, so the next character typed came out plain 10pt. The paragraph now keeps an empty run
+  in the format of the text deleted from it, as Word keeps the paragraph mark's format (a link is not kept). Same defect
+  as the WinUI control's issue #92.
+
 ## [1.4.0] - 2026-12-05
 
 This release brings the two 1.x controls together: the members the WinUI control has had public since 1.0 are here

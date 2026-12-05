@@ -1264,6 +1264,7 @@ public partial class RichEditor : Control
         if (p == null || length <= 0) return;
         int end = index + length;
         int pos = 0;
+        Run? firstRemoved = null;
         for (int i = 0; i < p.Inlines.Count && pos < end; )
         {
             var inl = p.Inlines[i];
@@ -1275,7 +1276,7 @@ public partial class RichEditor : Control
                 int from = Math.Max(index, segStart) - segStart;
                 int to = Math.Min(end, segEnd) - segStart;
                 run.Text = run.Text!.Remove(from, to - from);
-                if (run.Text.Length == 0) p.Inlines.RemoveAt(i); else i++;
+                if (run.Text.Length == 0) { firstRemoved ??= run; p.Inlines.RemoveAt(i); } else i++;
             }
             else
             {
@@ -1285,6 +1286,7 @@ public partial class RichEditor : Control
             }
             pos = segEnd;
         }
+        TextRange.KeepEmptiedFormat(p, firstRemoved); // all the text gone -> keep its format (issue #92)
         if (p.Inlines.Count == 0) p.Inlines.Add(new Run { Text = "", Parent = p });
         TextRange.CoalesceRuns(p); // a removed run can leave equal-format neighbours adjacent
     }
