@@ -339,6 +339,10 @@ public partial class RichEditor
         if (nSe != null) _selectionEnd = nSe;
         if (nCp != null) _caretPosition = nCp;
         UpdateParents(Document);
+        // A selected inline object moved with its line into a split item (the same instance), but the selection still
+        // named the discarded host, which still lists it: the next insert went "just after" it, outside the document.
+        if (_selectedInlineTable is { } st && st.it.Parent is Paragraph th) _selectedInlineTable = (th, st.it);
+        if (_selectedInline is { } si && si.img.Parent is Paragraph ih) _selectedInline = (ih, si.img);
         InvalidateMeasure(); // the list gutter moves the wrap width, and so the height
         InvalidateVisual();
     }

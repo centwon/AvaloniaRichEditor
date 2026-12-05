@@ -187,6 +187,46 @@ public class DocumentInvariantFuzzTests
         Assert.Contains(cellPara, AllParagraphs(ed.Document.Blocks));
     }
 
+    // Seeds 473/484/578/1193/1438/1735, reduced (2026-12-05): a dropped inline table is left selected, and turning a
+    // list on swaps its host paragraph for a split copy. The selection still named the discarded host — which still
+    // listed the table — so the next insert put the caret "just after the selected table" in a paragraph the document
+    // no longer holds, and the new table went there: typed and inserted content vanished.
+    [AvaloniaFact]
+    public void TogglingAListUnderADroppedInlineTable_KeepsTheNextInsertInTheDocument()
+    {
+        var ed = new RichEditor { Document = new FlowDocument(), PageSize = RichEditorPageSize.Continuous };
+        ed.FocusDocumentEnd();
+        Type(ed, "ab");
+        ed.InsertInlineTable(1, 2);
+        var host = ed.Document!.Blocks.OfType<Paragraph>().Single(p => p.Inlines.OfType<InlineTable>().Any());
+        var it = host.Inlines.OfType<InlineTable>().Single();
+        Assert.True((bool)typeof(RichEditor).GetMethod("DropObject", NP)!.Invoke(ed, new object[] { it, new TextPointer(host, 0), false })!);
+
+        ed.ToggleBullet();
+        ed.InsertInlineTable(1, 1);
+
+        AssertCaretReachable(ed, "after the insert");
+        Assert.Equal(2, ed.Document.Blocks.OfType<Paragraph>().SelectMany(p => p.Inlines.OfType<InlineTable>()).Count());
+    }
+
+    [AvaloniaFact]
+    public void TogglingAListUnderASelectedInlineImage_KeepsTheNextInsertInTheDocument()
+    {
+        var ed = new RichEditor { Document = new FlowDocument(), PageSize = RichEditorPageSize.Continuous };
+        ed.FocusDocumentEnd();
+        Type(ed, "ab");
+        var host = ed.Document!.Blocks.OfType<Paragraph>().First();
+        var img = new InlineImage { Width = 16, Height = 16, Parent = host };
+        host.Inlines.Add(img);
+        Assert.True((bool)typeof(RichEditor).GetMethod("DropObject", NP)!.Invoke(ed, new object[] { img, new TextPointer(host, 0), false })!);
+
+        ed.ToggleBullet();
+        ed.InsertInlineTable(1, 1);
+
+        AssertCaretReachable(ed, "after the insert");
+        Assert.Single(ed.Document.Blocks.OfType<Paragraph>().SelectMany(p => p.Inlines.OfType<InlineTable>()));
+    }
+
     // Same for an inline image: the selection chrome and resize handles track the instance.
     [AvaloniaFact]
     public void TogglingAListOnAHostParagraph_KeepsTheSameInlineImageInstance()

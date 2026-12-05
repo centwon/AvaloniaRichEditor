@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   line left a plain run behind, so the next character typed came out plain 10pt. The paragraph now keeps an empty run
   in the format of the text deleted from it, as Word keeps the paragraph mark's format (a link is not kept). Same defect
   as the WinUI control's issue #92.
+- **An insert after turning a list on no longer disappears.** With an inline table or inline picture selected (a click
+  on it, or just after dragging it), turning a bullet or numbered list on replaced its paragraph but left the selection
+  naming the old one, so the next table, picture or divider inserted went into a paragraph that was no longer in the
+  document and was lost.
 
 ## [1.4.0] - 2026-12-05
 
