@@ -581,7 +581,7 @@ internal class BenchWindow : Window
     // Photo-ish PNG: smooth gradient (compresses) + noise speckle (keeps size honest, ~photo scale).
     private static byte[] MakePng(int w, int h, int seed)
     {
-        var wb = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormats.Bgra8888, AlphaFormat.Premul);
+        using var wb = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormats.Bgra8888, AlphaFormat.Premul);
         var rnd = new Random(seed);
         using (var fb = wb.Lock())
         {

@@ -34,7 +34,7 @@
   접근성 `RichEditorAutomationPeer`(IValueProvider). 아이콘 훅 `RichEditorIcons`(전역 Provider)·`ToolbarIcons`.
 - 툴바 `RichEditorToolbar`(+`.PageFile`: `ToolbarLevel` 밀도·쪽/확대·Export/Import/Print, 확대는 호스트 훅).
   드롭인 `RichEditorView`(+`.FindBar`) — 툴바+찾기 막대+스크롤+상태 표시줄, 쪽 보기로 연다.
-- `Formatters/` — `DocumentSerializer`(JSON), `HtmlDocumentFormatter`(HTML 입출력), `RtfDocumentFormatter`(RTF),
+- `Formatters/` — `DocumentSerializer`(JSON), `HtmlDocumentFormatter`(+`.Writer`: HTML 입출력), `RtfDocumentFormatter`(+`.Writer`: RTF),
   `DocumentPackage`(`.flow` zip), `PdfFontSubsetter`(벡터 PDF용 HarfBuzz `hb_subset`), `PdfWriter`(래스터 PDF — 벡터가 안 될 때).
 
 ## 데모 `samples/AvaloniaRichEditor.Demo/`

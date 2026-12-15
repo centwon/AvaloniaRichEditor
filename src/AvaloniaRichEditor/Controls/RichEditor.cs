@@ -496,6 +496,22 @@ public partial class RichEditor : Control
     // which both keeps that whole tree alive for as long as the editor lives, and leaves commands
     // acting on blocks that are no longer in the tree (Delete pushed an undo checkpoint and flipped
     // IsModified for a block it could not find).
+    // Cancels every in-flight modal/drag/resize/menu interaction. Shared by ResetInteractionState (document
+    // swap) and OnReadOnlyChanged(true) so all interactive flags stay in one place and cannot drift apart.
+    private void CancelAllInteractiveModes()
+    {
+        CancelTableDraw();
+        CancelFormatPainter();
+        CancelObjectDrag();
+        CancelTextDrag();
+        _isResizingColumn = false; _resizingTable = null;
+        _isResizingRow = false; _resizingRowTable = null;
+        _isResizingImage = false; _resizingImage = null;
+        _isResizingInline = false; _resizingInline = null;
+        _dragUndoPending = false;
+        CloseOpenContextMenu();
+    }
+
     private void ResetInteractionState()
     {
         _selectedBlock = null;
@@ -504,23 +520,9 @@ public partial class RichEditor : Control
         _selectedInline = null;
         _selectedInlineTable = null;
         _cellBlockMark = null; // it holds a cell of the document being replaced
-        CancelTableDraw();     // an armed "draw table" pick: its first click would insert into the new document
         _pendingCaretStyles = null;
-        // An armed format painter belongs to the document it was armed in: carried across a swap it would
-        // paint the NEW document's next selection with the OLD one's format. (Backported 2026-09-12 from
-        // the WinUI port.)
-        CancelFormatPainter();
-        CloseOpenContextMenu();
-
-        // A drag can only be in flight for a block of the old document.
-        _isResizingColumn = false; _resizingTable = null;
-        _isResizingRow = false; _resizingRowTable = null;
-        _isResizingImage = false; _resizingImage = null;
-        _isResizingInline = false; _resizingInline = null;
-        _dragUndoPending = false;
         _isSelecting = false;
-        CancelObjectDrag(); // a release would drop the old document's object into the new one
-        CancelTextDrag();
+        CancelAllInteractiveModes();
 
         // Registries rebuilt on the next render; clearing them now releases the old blocks immediately.
         _columnBoundaries.Clear();

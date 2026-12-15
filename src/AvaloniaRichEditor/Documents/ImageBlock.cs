@@ -53,6 +53,7 @@ public class ImageBlock : Block
     /// when a bitmap is already in hand to seed the render cache and avoid a second decode.</summary>
     public void SetImageData(byte[] bytes, string? mimeType, Bitmap? decoded = null)
     {
+        System.ArgumentNullException.ThrowIfNull(bytes);
         RawBytes = bytes;
         MimeType = mimeType ?? "image/png";
         _cachedBitmap = decoded;
@@ -84,6 +85,7 @@ public class ImageBlock : Block
         c.RawBytes = RawBytes;
         c.MimeType = MimeType;
         c._cachedBitmap = _cachedBitmap;
+        c._decodeFailed = _decodeFailed;
         return c;
     }
 }

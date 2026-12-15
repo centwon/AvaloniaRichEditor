@@ -12,6 +12,10 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
 
 ## ✅ 현재 상태 (2026-12-15)
 
+- **전수조사 P2 테스트 위생·구조 리팩토링·데모 정리**(2026-12-15, 미릴리스 — API 변경 없음):
+  ① 테스트: `LinkLookTests`/`SelectionEditRulesTests` nullable 경고 3건 제거(전체 솔루션 경고 0), `ImageDisplayDecodeRenderTests` `window.Close()` 제거(Headless 수명주기 통일), `UndoBudgetProbeTests` `RICHEDITOR_PERF=1` 환경변수 가드, `InteractionHost` 이전 미해제 호스트 자동 정리 + `Release13AuditTests` `using var` 전환.
+  ② 구조·모델·코어: `RtfDocumentFormatter.Writer.cs`·`HtmlDocumentFormatter.Writer.cs` 출력기 분리, `RichEditor.CancelAllInteractiveModes()` 통합, `RichEditor.Formatting.cs` 미사용 `SelectedTopLevelParagraphs` 제거, `ImageBlock`/`InlineImage` `SetImageData` null 가드·`Clone()` `_decodeFailed` 보존, `TableBlock.Extract()` `Skeleton` 전환 및 `Clone()` 중복 `Clear()` 정리, `TableCell` 미사용 `using` 제거.
+  ③ 데모: AOT 비호환 템플릿 잔여물(`ViewLocator`, `MainWindowViewModel`, `ViewModelBase`, 미사용 `CommunityToolkit.Mvvm` 참조) 제거, `SampleDocument.RenderPng`·`BenchHarness.MakePng` 비트맵 `using` 해제.
 - **전수조사 P1 성능·모델/포매터 정확성·UX/다크테마/접근성·데모·문서 보완**(2026-12-15, 미릴리스 — API 변경 없음):
   ① 성능·메모리: `PagedChrome` `ComputePageBreaks`에서 `_blockStarts` 구축, `ParagraphTextSource.GetTextRun` O(1) 커서+이진 탐색화, `ReplaceAll` 단일 패스화, `RenderPrintPage`/`SavePdf` 후 `TrimLayoutCache`, `RtfWriter` `RawBytes` 우선(즉시 디코드 제거).
   ② 정확성: `TextPointer.CompareTo` 반대칭성 보장, `TextRange.MergeParagraphs` 좀비 빈 런 차단·null/음수 오프셋 가드, `DividerBlock.Indent` JSON 왕복, `MajorVersion` 오버플로 거부, `FromDto` `TableNesting.Flatten`, `MapViewToDoc` 음수 슬라이스 가드, 서식/인쇄/클립보드 API 비유한(`NaN`/`Infinity`) 입력 방어.
@@ -230,8 +234,8 @@ G2(문단 순회 워커 재귀화) · 1.0 준비 P1~P5(상호작용 테스트 �
 ## 🎯 남은 일
 
 **0. 지금 열린 것 (2026-12-15)**
-- **할 일(이슈 #114)**: 다음 마이너 릴리스 시점에 `feat/issue-114-host-api` PR 정리 및 이슈 #114 답변 코멘트 게시("queued for the next minor release" 버전 번호 미지정 문구 확정).
-- **할 일(감사 후속 P2 중기 리팩토링)**: `RichEditor` 상호작용 상태 머신 분리, `RtfDocumentFormatter`/`HtmlDocumentFormatter` Reader·Writer 분할, 테스트 `BindingFlags.NonPublic`→`internal` 정리 및 `InteractionHost.Dispose` 일괄 적용.
+- **할 일(이슈 #114 답변 보류)**: 코드는 `main` 병합 완료(다음 마이너 릴리스 대상). 이슈 #114 답변 코멘트 게시만 보류 중(버전 번호 미지정 문구 확정: `"are now implemented and queued for the next minor release:"`).
+- **할 일(감사 후속 중기 리팩토링 잔여)**: `RichEditor` 상호작용 상태 머신 분리, 테스트 `BindingFlags.NonPublic`→`internal` 전환(`RtfDocumentFormatter`/`HtmlDocumentFormatter` Writer 분할·`InteractionHost` 자동 정리는 P2에서 완료).
 - 실기 확인 대기(헤드리스 테스트 없음): 쪽 보기 세 항목·셀 안 표 클릭 화면 튐(11-09), 인라인·셀 안 표 테두리 클릭의 파란 틀과
   그 뒤 키·셀 블록 Ctrl+X·여러 문단 Tab(11-09), 선택 텍스트 끌어 옮기기/복사(#92).
 - 정리: 병합 끝난 로컬 브랜치 다수, 원격 `fix/save-failures-2026-11-08`·`fix/backport-1x-2026-11-09`(자동 모드에서 삭제 막힘).

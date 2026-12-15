@@ -299,7 +299,7 @@ internal static class SampleDocument
 
     private static byte[] RenderPng(int w, int h, System.Action<DrawingContext> draw)
     {
-        var rtb = new RenderTargetBitmap(new PixelSize(w, h), new Vector(96, 96));
+        using var rtb = new RenderTargetBitmap(new PixelSize(w, h), new Vector(96, 96));
         using (var ctx = rtb.CreateDrawingContext()) draw(ctx);
         using var ms = new MemoryStream();
         rtb.Save(ms, Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);

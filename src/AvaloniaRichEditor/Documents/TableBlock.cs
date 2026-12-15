@@ -321,21 +321,31 @@ public class TableBlock : Block
         if (r1 < r0) (r0, r1) = (r1, r0);
         if (c1 < c0) (c0, c1) = (c1, c0);
         int rows = r1 - r0 + 1, cols = c1 - c0 + 1;
-        var sub = new TableBlock(rows, cols);
+        var sub = Skeleton(rows, cols);
         for (int c = 0; c < cols; c++)
-            if (c0 + c < ColumnWidths.Count) sub.ColumnWidths[c] = ColumnWidths[c0 + c];
+            sub.ColumnWidths.Add(c0 + c < ColumnWidths.Count ? ColumnWidths[c0 + c] : 100);
         // Row heights only when one of these rows has one set; rows past the (sparse) list are 0 — as the port.
         bool anyPositive = false;
         for (int r = r0; r <= r1; r++) if (r < RowHeights.Count && RowHeights[r] > 0) { anyPositive = true; break; }
         if (anyPositive)
             for (int r = r0; r <= r1; r++) sub.RowHeights.Add(r < RowHeights.Count ? RowHeights[r] : 0);
         for (int r = 0; r < rows; r++)
+        {
+            var row = new List<TableCell>(cols);
+            var csRow = new List<int>(cols);
+            var rsRow = new List<int>(cols);
             for (int c = 0; c < cols; c++)
             {
                 var cell = (TableCell)Cells[r0 + r][c0 + c].Clone();
                 cell.Parent = sub;
-                sub.Cells[r][c] = cell;
+                row.Add(cell);
+                csRow.Add(1);
+                rsRow.Add(1);
             }
+            sub.Cells.Add(row);
+            sub.ColSpans.Add(csRow);
+            sub.RowSpans.Add(rsRow);
+        }
         for (int r = r0; r <= r1; r++)
             for (int c = c0; c <= c1; c++)
             {
@@ -602,10 +612,6 @@ public class TableBlock : Block
         tb.Indent = Indent;
         tb.MarginTop = MarginTop;
         tb.MarginBottom = MarginBottom;
-        tb.Cells.Clear();
-        tb.ColSpans.Clear();
-        tb.RowSpans.Clear();
-        tb.ColumnWidths.Clear();
         foreach (var w in ColumnWidths) tb.ColumnWidths.Add(w);
         foreach (var h in RowHeights) tb.RowHeights.Add(h);
 

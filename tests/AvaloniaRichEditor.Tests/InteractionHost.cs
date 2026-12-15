@@ -56,11 +56,17 @@ internal sealed class InteractionHost : IDisposable
     public static InteractionHost CreateWithView(RichEditorView view, double width = 1200, double height = 700)
         => Show(view, view.Editor, width, height);
 
+    private static InteractionHost? _lastActive;
+
     private static InteractionHost Show(Control content, RichEditor editor, double width, double height)
     {
+        // Tests run sequentially in this assembly; detach any prior host whose test forgot `using`
+        // so stale 2 Hz caret timers and static LanguageChanged subscriptions never accumulate across tests.
+        _lastActive?.Dispose();
         var window = new Window { Width = width, Height = height, Content = content };
         window.Show();
         var host = new InteractionHost(window, editor);
+        _lastActive = host;
         host.Pump();
         editor.Focus();
         host.Pump();
@@ -71,6 +77,8 @@ internal sealed class InteractionHost : IDisposable
     // window itself has to stay open (see the note above).
     public void Dispose()
     {
+        if (ReferenceEquals(_lastActive, this)) _lastActive = null;
+        if (Window.Content == null) return;
         Window.Content = null;
         Pump();
     }

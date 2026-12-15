@@ -381,16 +381,6 @@ public partial class RichEditor
         return result;
     }
 
-    // Top-level paragraphs touched by the current selection (or just the caret's when collapsed).
-    private List<Paragraph> SelectedTopLevelParagraphs()
-    {
-        var result = new List<Paragraph>();
-        if (Document == null) return result;
-        foreach (var p in SelectedParagraphsInOrder())
-            if (Document.Blocks.Contains(p)) result.Add(p);
-        return result;
-    }
-
     // Splits a paragraph into one paragraph per hard line (\n), preserving inline formatting and the
     // paragraph's list/indent/alignment/background. Newlines are dropped (each becomes a paragraph break).
     private List<Paragraph> SplitByNewlines(Paragraph p)

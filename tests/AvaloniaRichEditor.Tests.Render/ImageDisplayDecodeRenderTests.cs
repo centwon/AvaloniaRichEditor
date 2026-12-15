@@ -108,7 +108,9 @@ public class ImageDisplayDecodeRenderTests
             var after = DisplayBitmapSize(ed, raw)!.Value;
             Assert.True(after.Width >= 600 && after.Height >= 450, $"at 3x zoom: {after.Width}x{after.Height}");
         }
-        finally { window.Close(); }
+        // Detach content instead of calling window.Close(): closing a headless window tears down the
+        // headless dispatcher and breaks later tests (same rule as InteractionHost.Dispose).
+        finally { window.Content = null; Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
     }
 
     // A picture resized out of its source's proportions (an <img width height>, the edge handles) is drawn

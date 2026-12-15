@@ -34,7 +34,7 @@ public class Release13AuditTests
         cell.Inlines.Add(new Run { Text = "cellText" });
         var doc = new FlowDocument();
         doc.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "abc" }, new InlineTable { Table = t }, new Run { Text = "def" } } });
-        var host = InteractionHost.Create(new RichEditor { Document = doc });
+        using var host = InteractionHost.Create(new RichEditor { Document = doc });
         var ed = host.Editor;
         var line = (Paragraph)ed.Document!.Blocks[0];
         SetCaret(ed, new TextPointer(line, 1));
@@ -62,12 +62,11 @@ public class Release13AuditTests
     [InlineData("{\"Blocks\":[{\"Inlines\":[{\"Text\":\"a\",\"FontSize\":1e308}]}]}")]
     public void HugeButFiniteSizesInAFile_DoNotBreakTheLayoutPass(string json)
     {
-        var host = InteractionHost.CreateWithView(new RichEditorView()); // in a ScrollViewer, as hosts have it
+        using var host = InteractionHost.CreateWithView(new RichEditorView()); // in a ScrollViewer, as hosts have it
         host.Editor.LoadJson(json);
         host.Pump();
         host.Render();
         Assert.True(double.IsFinite(host.Editor.DesiredSize.Height));
-        host.Dispose();
     }
 
     // Pasted HTML reaches the same sizes without any file: double.TryParse reads "Infinity" and "1e308", and every
@@ -83,7 +82,7 @@ public class Release13AuditTests
     [InlineData("<p data-are-m=\"1e308,1e308,0\">a</p><p data-are-m=\"1e308,1e308,0\">b</p>", false)]
     public void HugeOrInfiniteSizesInHtml_DoNotBreakLayoutOrRendering(string html, bool paste)
     {
-        var host = InteractionHost.CreateWithView(new RichEditorView());
+        using var host = InteractionHost.CreateWithView(new RichEditorView());
         if (paste)
         {
             host.Editor.Clear(); // a document to insert into: a new editor has none, and InsertHtml then does nothing
@@ -94,7 +93,6 @@ public class Release13AuditTests
         host.Pump();
         host.Render();
         Assert.True(double.IsFinite(host.Editor.DesiredSize.Height));
-        host.Dispose();
     }
 
     // ---- ←/→ inside a table nested in an inline table's cell -------------------------------------------------
@@ -118,7 +116,7 @@ public class Release13AuditTests
         cell.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "after" } } });
         var doc = new FlowDocument();
         doc.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "ab" }, new InlineTable { Table = outer }, new Run { Text = "cd" } } });
-        var host = InteractionHost.Create(new RichEditor { Document = doc });
+        using var host = InteractionHost.Create(new RichEditor { Document = doc });
         SetCaret(host.Editor, new TextPointer(inner, right ? 1 : 0));
 
         host.Key(right ? Key.Right : Key.Left);
@@ -135,7 +133,7 @@ public class Release13AuditTests
     [AvaloniaFact]
     public async System.Threading.Tasks.Task TabSeparatedPaste_IsBoundLikeEveryOtherImportedTable()
     {
-        var host = InteractionHost.Create(new RichEditor { Document = new FlowDocument() });
+        using var host = InteractionHost.Create(new RichEditor { Document = new FlowDocument() });
         var clipboard = Avalonia.Controls.TopLevel.GetTopLevel(host.Editor)!.Clipboard!;
         var text = new System.Text.StringBuilder();
         text.Append(string.Join('\t', Enumerable.Range(0, TableBlock.MaxImportColumns + 500).Select(i => "c")));
@@ -164,11 +162,10 @@ public class Release13AuditTests
         var doc = new FlowDocument();
         doc.Blocks.Add(tb);
         var sw = System.Diagnostics.Stopwatch.StartNew(); // before Create: showing the window is the first render
-        var host = InteractionHost.Create(new RichEditor { Document = doc });
+        using var host = InteractionHost.Create(new RichEditor { Document = doc });
         host.Render();
         Assert.True(host.Editor.LayoutCacheCount > 10_000); // precondition: the render really built a layout per cell
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(20), $"{sw.Elapsed.TotalSeconds:0.0} s");
-        host.Dispose();
     }
 
     // ---- a .flow whose document.json inflates without bound -----------------------------------------------------
