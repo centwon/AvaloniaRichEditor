@@ -4,8 +4,9 @@ namespace AvaloniaRichEditor.Documents;
 // Covers the formats Avalonia's Bitmap can decode; anything unrecognized falls back to image/png.
 internal static class ImageMime
 {
-    public static string Detect(byte[] b)
+    public static string Detect(byte[]? b)
     {
+        if (b == null) return "image/png";
         if (b.Length >= 4 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47) return "image/png";
         if (b.Length >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) return "image/jpeg";
         if (b.Length >= 3 && b[0] == (byte)'G' && b[1] == (byte)'I' && b[2] == (byte)'F') return "image/gif";
@@ -15,18 +16,16 @@ internal static class ImageMime
         return "image/png";
     }
 
-    // `mime` when it is a plain image type, else what the bytes say. (An ABSENT type is the caller's to default:
-    // legacy JSON without one means PNG, a package entry without one means "sniff it".) A picture's type is written verbatim into
-    // exported and clipboard HTML (the data: URI of its <img src>), and a JSON or .flow file states it — so
-    // "image/png\" onerror=\"…" in a file came out as an attribute of that <img> (round 35).
-    public static string Safe(string? mime, byte[] bytes) => mime != null && IsPlainImageType(mime) ? mime : Detect(bytes);
+    // `mime` when it is an allowed raster image type, else what the bytes say. Restricting to the raster formats
+    // Avalonia decodes prevents untrusted JSON/.flow files from smuggling active types like image/svg+xml into
+    // exported/clipboard HTML data: URIs.
+    public static string Safe(string? mime, byte[]? bytes) => mime != null && IsPlainImageType(mime) ? mime : Detect(bytes);
 
     private static bool IsPlainImageType(string m)
-    {
-        const string prefix = "image/";
-        if (m.Length <= prefix.Length || m.Length > 64 || !m.StartsWith(prefix, System.StringComparison.OrdinalIgnoreCase)) return false;
-        for (int i = prefix.Length; i < m.Length; i++)
-            if (!(char.IsAsciiLetterOrDigit(m[i]) || m[i] is '.' or '+' or '-')) return false;
-        return true;
-    }
+        => m.Equals("image/png", System.StringComparison.OrdinalIgnoreCase)
+        || m.Equals("image/jpeg", System.StringComparison.OrdinalIgnoreCase)
+        || m.Equals("image/jpg", System.StringComparison.OrdinalIgnoreCase)
+        || m.Equals("image/gif", System.StringComparison.OrdinalIgnoreCase)
+        || m.Equals("image/bmp", System.StringComparison.OrdinalIgnoreCase)
+        || m.Equals("image/webp", System.StringComparison.OrdinalIgnoreCase);
 }

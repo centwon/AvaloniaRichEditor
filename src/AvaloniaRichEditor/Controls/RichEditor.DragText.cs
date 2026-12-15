@@ -85,7 +85,7 @@ public partial class RichEditor
             CollapseSelectionToCaret();
             ResetCaretBlink();
             InvalidateVisual();
-            if (GetLinkRunAtPoint(docPt) is { NavigateUri: { Length: > 0 } link }) OpenUrl(link);
+            if (GetLinkRunAtPoint(docPt) is { NavigateUri: { Length: > 0 } link }) ActivateLink(link);
             return false;
         }
         if (drop == null) return false;

@@ -12,6 +12,10 @@ public class InlineTable : Inline
     public TableBlock Table { get; set; } = new();
 
     /// <inheritdoc/>
-    public override TextElement Clone() =>
-        new InlineTable { Table = (TableBlock)Table.Clone() };
+    public override TextElement Clone()
+    {
+        var clone = new InlineTable { Table = (TableBlock)Table.Clone() };
+        clone.Table.Parent = clone;
+        return clone;
+    }
 }

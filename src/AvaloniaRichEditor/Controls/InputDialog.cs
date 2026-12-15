@@ -1,5 +1,6 @@
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 
@@ -8,9 +9,10 @@ namespace AvaloniaRichEditor.Controls;
 // Minimal modal text-input dialog (OK/Cancel). Returns the entered text, or null on cancel.
 internal static class InputDialog
 {
-    public static async Task<string?> ShowAsync(Window owner, string title, string initial)
+    public static async Task<string?> ShowAsync(Window owner, string title, string initial, string? placeholder = null)
     {
-        var box = new TextBox { Text = initial, PlaceholderText = "https://...", Width = 320 };
+        var box = new TextBox { Text = initial, PlaceholderText = placeholder ?? "", Width = 320 };
+        AutomationProperties.SetName(box, title);
         string? result = null;
 
         var ok = new Button { Content = RichEditorLocalization.GetString("OK"), IsDefault = true };

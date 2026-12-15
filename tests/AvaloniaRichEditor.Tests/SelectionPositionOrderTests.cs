@@ -234,7 +234,7 @@ public class SelectionPositionOrderTests(ITestOutputHelper output)
                     SetSelection(ed, a, b);
                     var copied = CopiedLetters(ed, new TextRange(a, b));
                     var before = Letters(ed.Document!.Blocks);
-                    Ed.GetMethod("DeleteSelection", NP)!.Invoke(ed, null);
+                    ed.DeleteSelection();
                     var after = Letters(ed.Document!.Blocks);
                     var removed = new Dictionary<char, int>();
                     foreach (var (c, n) in before) if (n - after.GetValueOrDefault(c) is int k && k != 0) removed[c] = k;

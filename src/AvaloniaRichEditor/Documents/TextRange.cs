@@ -21,6 +21,8 @@ public class TextRange
     /// <summary>Creates a range from two positions (order does not matter; the earlier becomes <see cref="Start"/>).</summary>
     public TextRange(TextPointer position1, TextPointer position2)
     {
+        ArgumentNullException.ThrowIfNull(position1);
+        ArgumentNullException.ThrowIfNull(position2);
         if (position1.CompareTo(position2) <= 0)
         {
             _start = position1;
@@ -343,6 +345,7 @@ public class TextRange
         }
         string fullText = sb.ToString();
 
+        if (startOffset < 0) startOffset = 0;
         if (startOffset >= fullText.Length) return "";
         int len = Math.Min(endOffset - startOffset, fullText.Length - startOffset);
         if (len <= 0) return "";
@@ -393,8 +396,12 @@ public class TextRange
     // Joins `source` into `target` — both siblings of `container` — and drops it from that list.
     private void MergeParagraphs(Paragraph target, Paragraph source, IList<Block> container)
     {
+        bool targetHasContent = target.Inlines.Any(i => i is not Run || !string.IsNullOrEmpty(((Run)i).Text));
         foreach (var inline in source.Inlines)
         {
+            // An emptied second paragraph keeps a zero-length format run (KeepEmptiedFormat); don't append
+            // that zombie run onto a non-empty target, where it would hijack target's format if emptied later.
+            if (targetHasContent && inline is Run er && string.IsNullOrEmpty(er.Text)) continue;
             inline.Parent = target;
             target.Inlines.Add(inline);
         }
@@ -449,7 +456,8 @@ public class TextRange
         && a.NavigateUri == b.NavigateUri
         && BrushEquals(a.Foreground, b.Foreground)
         && BrushEquals(a.Background, b.Background)
-        && DecorationEquals(a.TextDecorations, b.TextDecorations);
+        && DecorationEquals(a.TextDecorations, b.TextDecorations)
+        && string.Equals(a.Tag, b.Tag, StringComparison.Ordinal);
 
     // Equal brushes (so re-instantiated same-colour brushes still coalesce) without forcing every
     // brush type to be value-comparable: same reference, or two solid brushes of the same colour.

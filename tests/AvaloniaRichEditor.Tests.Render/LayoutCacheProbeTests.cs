@@ -172,7 +172,7 @@ public class LayoutCacheProbeTests(ITestOutputHelper output)
         Log($"  graveyard: {n} paras, each cycle = select all + type 'x' (same document instance) + insert {n} new paras");
         for (int c = 0; c < cycles; c++)
         {
-            Invoke(ed, "SelectAll");
+            ed.SelectAll();
             ed.InsertText("x");
             Settle(ed);
             ed.InsertHtml(BigHtml(n, (c + 1) * n));
@@ -208,7 +208,7 @@ public class LayoutCacheProbeTests(ITestOutputHelper output)
         var weakBytes = WeakPictureBytes(ed, 10);
         long loaded = Managed();
 
-        Invoke(ed, "SelectAll");
+        ed.SelectAll();
         ed.InsertText("x");
         Settle(ed);
         ed.RunScheduledLayoutCachePrune(); // the pause after the edit

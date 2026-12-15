@@ -150,7 +150,7 @@ public class SelectionEditRulesTests
         ed.InsertInlineTable(1, 1);
         Assert.Equal("hello world", p.Text());
         int off = 0;
-        foreach (var inl in p.Inlines) { if (inl is InlineTable) break; off += inl is Run r ? r.Text.Length : 1; }
+        foreach (var inl in p.Inlines) { if (inl is InlineTable) break; off += inl is Run r ? (r.Text?.Length ?? 0) : 1; }
         Assert.Equal(8, off);
         Assert.False(ed.HasSelection);
     }

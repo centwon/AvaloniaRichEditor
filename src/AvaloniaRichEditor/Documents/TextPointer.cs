@@ -48,8 +48,26 @@ public class TextPointer : IComparable<TextPointer>
         // offset and the next in its host paragraph. Where that is not enough it asks for the paragraphs' place in the
         // document order, and only about the few paragraphs that can matter, so one walk locating those ends it. A
         // paragraph not found keeps index -1, so it sorts before any present one (unchanged from the prior behaviour).
-        var doc = GetFlowDocument(this.Paragraph);
-        if (doc == null || this.Paragraph == null || other.Paragraph == null) return 0; // cannot compare without document
+        var docA = GetFlowDocument(this.Paragraph);
+        var docB = GetFlowDocument(other.Paragraph);
+        if (docA == null || docB == null || !ReferenceEquals(docA, docB))
+        {
+            // Keep CompareTo strictly antisymmetric even for detached or cross-document pointers:
+            // detached sorts before attached; distinct documents order deterministically by identity.
+            if (docA == null && docB != null) return -1;
+            if (docA != null && docB == null) return 1;
+            if (docA != null && docB != null)
+            {
+                int docCmp = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(docA)
+                    .CompareTo(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(docB));
+                if (docCmp != 0) return docCmp;
+            }
+            int pCmp = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this.Paragraph)
+                .CompareTo(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(other.Paragraph));
+            return pCmp != 0 ? pCmp : Offset.CompareTo(other.Offset);
+        }
+        var doc = docA;
+        if (this.Paragraph == null || other.Paragraph == null) return 0;
 
         var wanted = new HashSet<Paragraph>();
         PositionOrder.IndexedParagraphs(this.Paragraph, other.Paragraph, wanted);

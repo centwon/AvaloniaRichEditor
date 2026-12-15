@@ -496,6 +496,22 @@ public partial class RichEditor : Control
     // which both keeps that whole tree alive for as long as the editor lives, and leaves commands
     // acting on blocks that are no longer in the tree (Delete pushed an undo checkpoint and flipped
     // IsModified for a block it could not find).
+    // Cancels every in-flight modal/drag/resize/menu interaction. Shared by ResetInteractionState (document
+    // swap) and OnReadOnlyChanged(true) so all interactive flags stay in one place and cannot drift apart.
+    private void CancelAllInteractiveModes()
+    {
+        CancelTableDraw();
+        CancelFormatPainter();
+        CancelObjectDrag();
+        CancelTextDrag();
+        _isResizingColumn = false; _resizingTable = null;
+        _isResizingRow = false; _resizingRowTable = null;
+        _isResizingImage = false; _resizingImage = null;
+        _isResizingInline = false; _resizingInline = null;
+        _dragUndoPending = false;
+        CloseOpenContextMenu();
+    }
+
     private void ResetInteractionState()
     {
         _selectedBlock = null;
@@ -504,22 +520,9 @@ public partial class RichEditor : Control
         _selectedInline = null;
         _selectedInlineTable = null;
         _cellBlockMark = null; // it holds a cell of the document being replaced
-        CancelTableDraw();     // an armed "draw table" pick: its first click would insert into the new document
         _pendingCaretStyles = null;
-        // An armed format painter belongs to the document it was armed in: carried across a swap it would
-        // paint the NEW document's next selection with the OLD one's format. (Backported 2026-09-12 from
-        // the WinUI port.)
-        _painterFmt = null;
-
-        // A drag can only be in flight for a block of the old document.
-        _isResizingColumn = false; _resizingTable = null;
-        _isResizingRow = false; _resizingRowTable = null;
-        _isResizingImage = false; _resizingImage = null;
-        _isResizingInline = false; _resizingInline = null;
-        _dragUndoPending = false;
         _isSelecting = false;
-        CancelObjectDrag(); // a release would drop the old document's object into the new one
-        CancelTextDrag();
+        CancelAllInteractiveModes();
 
         // Registries rebuilt on the next render; clearing them now releases the old blocks immediately.
         _columnBoundaries.Clear();
@@ -1104,7 +1107,7 @@ public partial class RichEditor : Control
         // editor renders multi-line runs). Without this, CRLF leaves a stray '\r' in the run. The
         // Contains check keeps the common single-char typing path allocation-free.
         if (text.Contains('\r')) text = text.Replace("\r\n", "\n").Replace('\r', '\n');
-        if (_selectionStart != _selectionEnd) DeleteSelection();
+        if (_selectionStart != _selectionEnd) DeleteSelectionCore();
 
         // Smart list: typing the space after "-"/"*" or "N." at a paragraph start turns it into a list.
         if (text == " " && TryAutoList()) return;
@@ -1236,7 +1239,7 @@ public partial class RichEditor : Control
             .ApplyPropertyValue(r => r.NavigateUri = url);
     }
 
-    private void DeleteSelection()
+    private void DeleteSelectionCore()
     {
         // A cell block clears the selected cells and leaves the grid standing (Excel/HWP). The linear
         // range would instead delete from the drag's offset in the first cell through its offset in the
@@ -1425,28 +1428,61 @@ public partial class RichEditor : Control
     private sealed class ParagraphTextSource : Avalonia.Media.TextFormatting.ITextSource
     {
         private readonly List<LayoutSeg> _segs;
-        public ParagraphTextSource(List<LayoutSeg> segs) => _segs = segs;
+        private readonly int[] _starts;
+        private readonly int _totalLength;
+        private int _lastIdx;
+
+        public ParagraphTextSource(List<LayoutSeg> segs)
+        {
+            _segs = segs;
+            _starts = new int[segs.Count];
+            int pos = 0;
+            for (int i = 0; i < segs.Count; i++)
+            {
+                _starts[i] = pos;
+                pos += segs[i].Text != null ? segs[i].Text!.Length : 1;
+            }
+            _totalLength = pos;
+        }
 
         public Avalonia.Media.TextFormatting.TextRun? GetTextRun(int textSourceIndex)
         {
-            int pos = 0;
-            foreach (var seg in _segs)
+            if (textSourceIndex < 0 || textSourceIndex >= _totalLength || _segs.Count == 0) return null;
+
+            // Fast path: sequential queries during shaping hit _lastIdx or _lastIdx + 1 in O(1);
+            // random jumps fall back to O(log R) binary search instead of O(R) linear scans.
+            int idx = _lastIdx;
+            if (idx >= _segs.Count || textSourceIndex < _starts[idx]
+                || (idx + 1 < _segs.Count && textSourceIndex >= _starts[idx + 1]))
             {
-                int len = seg.Text != null ? seg.Text.Length : 1;
-                if (textSourceIndex < pos + len)
+                if (idx + 1 < _segs.Count && textSourceIndex >= _starts[idx + 1]
+                    && (idx + 2 >= _segs.Count || textSourceIndex < _starts[idx + 2]))
                 {
-                    if (seg.Text != null)
-                    {
-                        int start = textSourceIndex - pos;
-                        return new Avalonia.Media.TextFormatting.TextCharacters(seg.Text.AsMemory(start), seg.Props);
-                    }
-                    if (seg.DrawTable != null)
-                        return new TableTextRun(seg.TableSize, seg.Props, seg.DrawTable);
-                    return new ImageTextRun(seg.Picture, seg.ImageSize, seg.Props);
+                    idx++;
                 }
-                pos += len;
+                else
+                {
+                    int lo = 0, hi = _segs.Count - 1;
+                    while (lo < hi)
+                    {
+                        int mid = (lo + hi + 1) >> 1;
+                        if (_starts[mid] <= textSourceIndex) lo = mid;
+                        else hi = mid - 1;
+                    }
+                    idx = lo;
+                }
             }
-            return null;
+            _lastIdx = idx;
+
+            var seg = _segs[idx];
+            if (seg.Text != null)
+            {
+                int start = textSourceIndex - _starts[idx];
+                return new Avalonia.Media.TextFormatting.TextCharacters(seg.Text.AsMemory(start), seg.Props);
+            }
+            if (seg.DrawTable != null)
+                return new TableTextRun(seg.TableSize, seg.Props, seg.DrawTable);
+            return new ImageTextRun(seg.Picture, seg.ImageSize, seg.Props);
         }
     }
 
@@ -2104,7 +2140,7 @@ public partial class RichEditor : Control
     private void InsertBlocksAtCaret(System.Collections.Generic.IReadOnlyList<Block> blocks)
     {
         if (Document == null || blocks.Count == 0) return;
-        if (_selectionStart != _selectionEnd) DeleteSelection();
+        if (_selectionStart != _selectionEnd) DeleteSelectionCore();
 
         var p = _caretPosition.Paragraph;
         System.Collections.Generic.IList<Block>? container = p?.Parent switch
@@ -2157,6 +2193,24 @@ public partial class RichEditor : Control
             foreach (var inl in fp.Inlines.ToList()) { fp.Inlines.Remove(inl); inl.Parent = p; p.Inlines.Add(inl); }
             src.RemoveAt(0);
             TidyPasted(p);
+            // Single-paragraph block paste: splice inline into `p` and keep the caret right after the pasted
+            // content instead of dropping an empty tail and falling back to container[0].
+            if (src.Count == 0)
+            {
+                int caretOffInP = p.Inlines.Sum(InlineLen);
+                if (!tailEmpty)
+                {
+                    foreach (var inl in tail.Inlines.ToList()) { tail.Inlines.Remove(inl); inl.Parent = p; p.Inlines.Add(inl); }
+                    TidyPasted(p);
+                }
+                if (p.Inlines.Count == 0) p.Inlines.Add(new Run { Text = "", Parent = p });
+                UpdateParents(Document);
+                if (inCell) InvalidateMeasure();
+                _caretPosition = new TextPointer(p, caretOffInP);
+                _selectionStart = new TextPointer(p, caretOffInP);
+                _selectionEnd = new TextPointer(p, caretOffInP);
+                return;
+            }
         }
         // Merge the last pasted paragraph into the tail (prepended before the original tail text). The
         // caret lands right after that pasted text; otherwise at the start of the tail.
@@ -2465,21 +2519,6 @@ public partial class RichEditor : Control
         }
     }
 
-    // Inside a table, Ctrl+A selects in stages (HWP/Excel): the cell's own contents, then the whole
-    // table — climbing one nesting level per press — then the document. Outside a table it selects
-    // the document straight away, as before.
-    private void SelectAll()
-    {
-        if (TrySelectAllStage()) return;
-        var allParas = GetAllParagraphsInOrder();
-        if (allParas.Count == 0) return;
-        _selectionStart = new TextPointer(allParas[0], 0);
-        var lastPara = allParas[allParas.Count - 1];
-        _selectionEnd = new TextPointer(lastPara, GetParagraphLength(lastPara));
-        _caretPosition = new TextPointer(_selectionEnd.Paragraph, _selectionEnd.Offset);
-        InvalidateVisual();
-    }
-
     // Copies the currently selected image, if any: right-click-selected block image, block caret
     // sitting on an image, or a selected inline image. Returns false when nothing image-like is
     // selected (the caller falls back to the text-selection copy).
@@ -2525,7 +2564,7 @@ public partial class RichEditor : Control
     private void InsertInlineImageAtCaret(byte[] bytes, double w, double h, string? mimeType = null)
     {
         if (Document == null || IsReadOnly || !AllowImages) return;
-        if (_selectionStart != _selectionEnd) DeleteSelection();
+        if (_selectionStart != _selectionEnd) DeleteSelectionCore();
         var p = _caretPosition.Paragraph;
         if (p == null) return;
 
@@ -2796,7 +2835,7 @@ public partial class RichEditor : Control
     private void InsertInlines(List<Inline> inlines)
     {
         if (Document == null || _caretPosition.Paragraph == null || inlines.Count == 0) return;
-        if (_selectionStart != _selectionEnd) DeleteSelection();
+        if (_selectionStart != _selectionEnd) DeleteSelectionCore();
 
         var p = _caretPosition.Paragraph;
         int insertAt = SplitInlinesAt(p, _caretPosition.Offset);
@@ -2804,11 +2843,14 @@ public partial class RichEditor : Control
         foreach (var inl in inlines)
         {
             if (inl is InlineImage && !AllowImages) continue; // honor the image feature flag on paste
+            if (inl is InlineTable && (!AllowTables || !TableNesting.Fits(p, inl))) continue;
             var clone = (Inline)inl.Clone();
             clone.Parent = p;
             p.Inlines.Insert(insertAt++, clone);
             added += InlineLen(clone);
         }
+        TextRange.CoalesceRuns(p);
+        UpdateParents(Document);
         _caretPosition.Offset += added;
         _selectionStart = new TextPointer(_caretPosition.Paragraph, _caretPosition.Offset);
         _selectionEnd = new TextPointer(_caretPosition.Paragraph, _caretPosition.Offset);

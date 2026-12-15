@@ -317,10 +317,19 @@ public partial class RichEditor
         InvalidateVisual();
 
         if (items.Count == 0) return;
+        CloseOpenContextMenu();
         var menu = NewContextMenu();
         menu.ItemsSource = items;
+        menu.Closed += (_, _) => { if (ReferenceEquals(_openContextMenu, menu)) _openContextMenu = null; };
         _openContextMenu = menu;
         menu.Open(this);
+    }
+
+    private void CloseOpenContextMenu()
+    {
+        var menu = _openContextMenu;
+        _openContextMenu = null;
+        menu?.Close();
     }
 
     // The block image inside a table cell whose rendered rect contains p (P4-2b), or null. Mirrors the
@@ -386,17 +395,12 @@ public partial class RichEditor
         {
             if (Document != null) PushUndo();
             CopySelectionToClipboard();
-            if (!RemoveSelectedTableObject() && !CutCellBlock()) DeleteSelection(); // as Ctrl+X
+            if (!RemoveSelectedTableObject() && !CutCellBlock()) DeleteSelectionCore(); // as Ctrl+X
             ResetCaretBlink(); // remeasure and report the caret, as the keyboard's delete does
         }, hasSelection || canCopy, RichEditorIcon.Cut, RichEditorShortcuts.Gesture(RichEditorShortcutId.Cut)));
         items.Add(Mi(Loc("Copy"), CopySelectionToClipboard, hasSelection || canCopy, RichEditorIcon.Copy, RichEditorShortcuts.Gesture(RichEditorShortcutId.Copy)));
         items.Add(Mi(Loc("Paste"), () => { _ = PasteFromClipboardAsync(); }, icon: RichEditorIcon.Paste, gesture: RichEditorShortcuts.Gesture(RichEditorShortcutId.Paste)));
-        items.Add(Mi(Loc("Delete"), () =>
-        {
-            if (Document != null) PushUndo();
-            if (!RemoveSelectedTableObject()) DeleteSelection(); // an object goes; a cell block is emptied
-            ResetCaretBlink();
-        }, hasSelection || canCopy, RichEditorIcon.Delete));
+        items.Add(Mi(Loc("Delete"), DeleteSelection, hasSelection || canCopy, RichEditorIcon.Delete));
     }
 
     // ── 글자 모양 (character shape) ── quick toggles (checked) + font larger/smaller + clear. The precise
@@ -512,7 +516,7 @@ public partial class RichEditor
         items.Add(new Separator());
         if (link != null && !string.IsNullOrEmpty(link.NavigateUri))
         {
-            items.Add(Mi(Loc("OpenLink"), () => OpenUrl(link.NavigateUri!), IsOpenableUrl(link.NavigateUri), RichEditorIcon.OpenLink));
+            items.Add(Mi(Loc("OpenLink"), () => ActivateLink(link.NavigateUri!), CanActivateLink(link.NavigateUri), RichEditorIcon.OpenLink));
             items.Add(Mi(Loc("EditLink"), () => { _ = EditHyperlinkAsync(link.NavigateUri, link); }, icon: RichEditorIcon.EditLink));
             items.Add(Mi(Loc("RemoveLink"), () => SetHyperlink(null, link), icon: RichEditorIcon.RemoveLink));
         }
@@ -579,7 +583,7 @@ public partial class RichEditor
     // Concise menu shown when right-clicking a hyperlink: link actions + copy, no formatting clutter.
     private void BuildLinkMenu(List<Control> items, bool hasSelection, Run link)
     {
-        items.Add(Mi(Loc("OpenLink"), () => OpenUrl(link.NavigateUri!), IsOpenableUrl(link.NavigateUri), RichEditorIcon.OpenLink));
+        items.Add(Mi(Loc("OpenLink"), () => ActivateLink(link.NavigateUri!), CanActivateLink(link.NavigateUri), RichEditorIcon.OpenLink));
         items.Add(Mi(Loc("EditLink"), () => { _ = EditHyperlinkAsync(link.NavigateUri, link); }, icon: RichEditorIcon.EditLink));
         items.Add(Mi(Loc("RemoveLink"), () => SetHyperlink(null, link), icon: RichEditorIcon.RemoveLink));
         items.Add(Mi(Loc("CopyLink"), () =>

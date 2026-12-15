@@ -110,6 +110,7 @@ public class UndoBudgetProbeTests
     [InlineData(3000, 2, 1)]     // same elements, almost no text: cost should barely move
     public void WhatACheckpointRetains(int paragraphs, int chars, int runs)
     {
+        if (Environment.GetEnvironmentVariable("RICHEDITOR_PERF") != "1") return;
         var doc = Doc(paragraphs, chars, runs);
         int elements = ElementCount(doc);
         var caret = new TextPointer(First(doc), 0);

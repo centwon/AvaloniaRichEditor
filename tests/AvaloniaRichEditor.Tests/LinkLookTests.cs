@@ -64,7 +64,7 @@ public class LinkLookTests
         var p = (Paragraph)ed.Document!.Blocks[0];
         var layout = (Avalonia.Media.TextFormatting.TextLayout)typeof(RichEditor).GetMethod("BuildTextLayout", NP, null,
             new[] { typeof(Paragraph), typeof(double), typeof(int), typeof(string) }, null)!.Invoke(ed, new object?[] { p, 400.0, -1, null })!;
-        var props = layout.TextLines.SelectMany(l => l.TextRuns).Select(t => t.Properties).First(x => x != null)!;
+        var props = layout.TextLines.SelectMany(l => l.TextRuns).Select(t => t.Properties).First(x => x is not null)!;
         Assert.Equal(Color.FromRgb(0, 0, 255), ColorOf(props.ForegroundBrush));
         Assert.NotNull(props.TextDecorations);
         Assert.Contains(props.TextDecorations!, d => d.Location == TextDecorationLocation.Underline);

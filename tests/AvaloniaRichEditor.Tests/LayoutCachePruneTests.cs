@@ -32,7 +32,7 @@ public class LayoutCachePruneTests
     }
 
     private static IDictionary Cache(RichEditor ed) => (IDictionary)typeof(RichEditor).GetField("_layoutCache", NP)!.GetValue(ed)!;
-    private static void SelectAll(RichEditor ed) => typeof(RichEditor).GetMethod("SelectAll", NP, Type.EmptyTypes)!.Invoke(ed, null);
+    private static void SelectAll(RichEditor ed) => ed.SelectAll();
 
     private static RichEditor Editor(int paragraphs, bool withPicture = false)
     {

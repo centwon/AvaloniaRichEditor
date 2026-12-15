@@ -176,19 +176,62 @@ internal static class PdfFontSubsetter
         var m = Regex.Match(text.Substring(o.Start, Math.Min(32, o.End - o.Start)), @"^(\d+)\s+0\s+obj\s*");
         if (!m.Success || int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) != o.Number) return false;
         int bodyStart = o.Start + m.Length;
-        int streamKw = text.IndexOf("stream", bodyStart, o.End - bodyStart, StringComparison.Ordinal);
         int endobj = text.IndexOf("endobj", bodyStart, o.End - bodyStart, StringComparison.Ordinal);
         if (endobj < 0) return false;
-        bool isStream = streamKw >= 0 && streamKw < endobj;
+        int dictEnd = FindDictionaryEnd(text, bodyStart, endobj);
+        int searchFrom = dictEnd >= 0 ? dictEnd : bodyStart;
+        int streamKw = FindStreamKeyword(text, searchFrom, endobj);
+        bool isStream = streamKw >= 0;
         o.Dict = text.Substring(bodyStart, (isStream ? streamKw : endobj) - bodyStart).Trim();
         if (!isStream) return true;
         if (Regex.Match(o.Dict, @"/Length\s+(\d+)(?!\s+\d+\s+R)") is not { Success: true } len) return false;
+        if (!int.TryParse(len.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int dataLen)) return false;
         int data = streamKw + 6;
-        if (text[data] == '\r') data++;
-        if (text[data] == '\n') data++;
+        if (data < o.End && text[data] == '\r') data++;
+        if (data < o.End && text[data] == '\n') data++;
         o.DataStart = data;
-        o.DataLength = int.Parse(len.Groups[1].Value, CultureInfo.InvariantCulture);
-        return o.DataStart + o.DataLength <= o.End;
+        o.DataLength = dataLen;
+        return (long)o.DataStart + o.DataLength <= o.End;
+    }
+
+    // Index just past the closing ">>" of the object's top-level dictionary, skipping nested <<...>> and PDF
+    // literal strings (...). Avoids mistaking "stream" inside a font name like /BitstreamVeraSans for a stream.
+    private static int FindDictionaryEnd(string text, int start, int end)
+    {
+        int i = start;
+        while (i < end && char.IsWhiteSpace(text[i])) i++;
+        if (i + 1 >= end || text[i] != '<' || text[i + 1] != '<') return -1;
+        int depth = 0, paren = 0;
+        for (; i < end; i++)
+        {
+            char c = text[i];
+            if (paren > 0)
+            {
+                if (c == '\\' && i + 1 < end) { i++; continue; }
+                if (c == '(') paren++;
+                else if (c == ')') paren--;
+                continue;
+            }
+            if (c == '(') { paren = 1; continue; }
+            if (c == '<' && i + 1 < end && text[i + 1] == '<') { depth++; i++; continue; }
+            if (c == '>' && i + 1 < end && text[i + 1] == '>')
+            {
+                depth--;
+                i++;
+                if (depth == 0) return i + 1;
+            }
+        }
+        return -1;
+    }
+
+    private static int FindStreamKeyword(string text, int start, int end)
+    {
+        int i = start;
+        while (i < end && char.IsWhiteSpace(text[i])) i++;
+        if (i + 6 < end && string.CompareOrdinal(text, i, "stream", 0, 6) == 0
+            && (text[i + 6] == '\n' || text[i + 6] == '\r'))
+            return i;
+        return -1;
     }
 
     private static bool Has(string dict, string pattern) => Regex.IsMatch(dict, pattern);
@@ -360,19 +403,23 @@ internal static class PdfFontSubsetter
             try
             {
                 blob = hb_blob_create(pin.AddrOfPinnedObject(), (uint)font.Length, MemoryModeDuplicate, IntPtr.Zero, IntPtr.Zero);
+                if (blob == IntPtr.Zero) return null;
                 face = hb_face_create(blob, (uint)index);
                 input = hb_subset_input_create_or_fail();
                 if (face == IntPtr.Zero || input == IntPtr.Zero) return null;
                 hb_subset_input_set_flags(input, RetainGids);
                 var set = hb_subset_input_glyph_set(input);
+                if (set == IntPtr.Zero) return null;
                 foreach (int g in glyphs) hb_set_add(set, (uint)g);
                 var dropped = hb_subset_input_set(input, DropTableTagSet);
+                if (dropped == IntPtr.Zero) return null;
                 foreach (uint tag in UnusedTables) hb_set_add(dropped, tag);
                 sub = hb_subset_or_fail(face, input);
                 if (sub == IntPtr.Zero) return null;
                 outBlob = hb_face_reference_blob(sub);
+                if (outBlob == IntPtr.Zero) return null;
                 IntPtr data = hb_blob_get_data(outBlob, out uint length);
-                if (data == IntPtr.Zero || length == 0) return null;
+                if (data == IntPtr.Zero || length == 0 || length > int.MaxValue) return null;
                 var result = new byte[length];
                 Marshal.Copy(data, result, 0, (int)length);
                 return result;
@@ -388,18 +435,18 @@ internal static class PdfFontSubsetter
             }
         }
 
-        [DllImport(Lib)] private static extern IntPtr hb_blob_create(IntPtr data, uint length, int mode, IntPtr userData, IntPtr destroy);
-        [DllImport(Lib)] private static extern IntPtr hb_face_create(IntPtr blob, uint index);
-        [DllImport(Lib)] private static extern IntPtr hb_subset_input_create_or_fail();
-        [DllImport(Lib)] private static extern void hb_subset_input_set_flags(IntPtr input, uint flags);
-        [DllImport(Lib)] private static extern IntPtr hb_subset_input_glyph_set(IntPtr input);
-        [DllImport(Lib)] private static extern IntPtr hb_subset_input_set(IntPtr input, int setType);
-        [DllImport(Lib)] private static extern void hb_set_add(IntPtr set, uint codepoint);
-        [DllImport(Lib)] private static extern IntPtr hb_subset_or_fail(IntPtr face, IntPtr input);
-        [DllImport(Lib)] private static extern IntPtr hb_face_reference_blob(IntPtr face);
-        [DllImport(Lib)] private static extern IntPtr hb_blob_get_data(IntPtr blob, out uint length);
-        [DllImport(Lib)] private static extern void hb_blob_destroy(IntPtr blob);
-        [DllImport(Lib)] private static extern void hb_face_destroy(IntPtr face);
-        [DllImport(Lib)] private static extern void hb_subset_input_destroy(IntPtr input);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern IntPtr hb_blob_create(IntPtr data, uint length, int mode, IntPtr userData, IntPtr destroy);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern IntPtr hb_face_create(IntPtr blob, uint index);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern IntPtr hb_subset_input_create_or_fail();
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern void hb_subset_input_set_flags(IntPtr input, uint flags);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern IntPtr hb_subset_input_glyph_set(IntPtr input);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern IntPtr hb_subset_input_set(IntPtr input, int setType);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern void hb_set_add(IntPtr set, uint codepoint);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern IntPtr hb_subset_or_fail(IntPtr face, IntPtr input);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern IntPtr hb_face_reference_blob(IntPtr face);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern IntPtr hb_blob_get_data(IntPtr blob, out uint length);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern void hb_blob_destroy(IntPtr blob);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern void hb_face_destroy(IntPtr face);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern void hb_subset_input_destroy(IntPtr input);
     }
 }

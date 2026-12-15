@@ -22,9 +22,10 @@
   | `DocumentApi` | HTML/JSON/RTF/`.flow` 입출력, `NotifyDocumentChanged` |
   | `Tables` | 셀 탐색·Tab·행/열 연산 |
   | `Images` | 크기/교체/블록↔인라인 변환 |
-  | `DragBlock` | 표·그림 끌어 옮기기 |
+  | `DragBlock` · `DragText` | 표·그림 끌어 옮기기, 선택 텍스트 드래그 이동·복사 |
   | `Clipboard` · `IncomingContent` | 붙여넣기·드래그드롭, 들어오는 내용 정리 |
   | `FindReplace` · `ContextMenu` | 찾기/바꾸기, 우클릭 메뉴 |
+  | `HostCommands` · `HyperlinkApi` | 호스트 툴바/메뉴용 공개 명령·선택/링크 API·`HyperlinkClicked` |
   | `Modes` | `IsReadOnly`·`Allow*` 기능 플래그·그림 소프트 제한 |
   | `Pagination` | 쪽 나눔·용지·`ViewMode`·`FlowDocument.PageSetup` 동기화·인쇄·벡터 PDF(`SKDocument`) |
 
@@ -33,14 +34,14 @@
   접근성 `RichEditorAutomationPeer`(IValueProvider). 아이콘 훅 `RichEditorIcons`(전역 Provider)·`ToolbarIcons`.
 - 툴바 `RichEditorToolbar`(+`.PageFile`: `ToolbarLevel` 밀도·쪽/확대·Export/Import/Print, 확대는 호스트 훅).
   드롭인 `RichEditorView`(+`.FindBar`) — 툴바+찾기 막대+스크롤+상태 표시줄, 쪽 보기로 연다.
-- `Formatters/` — `DocumentSerializer`(JSON), `HtmlDocumentFormatter`(HTML 입출력), `RtfDocumentFormatter`(RTF),
+- `Formatters/` — `DocumentSerializer`(JSON), `HtmlDocumentFormatter`(+`.Writer`: HTML 입출력), `RtfDocumentFormatter`(+`.Writer`: RTF),
   `DocumentPackage`(`.flow` zip), `PdfFontSubsetter`(벡터 PDF용 HarfBuzz `hb_subset`), `PdfWriter`(래스터 PDF — 벡터가 안 될 때).
 
 ## 데모 `samples/AvaloniaRichEditor.Demo/`
 
 네임스페이스 `AvaloniaRichEditor.Demo.*`. 창은 `RichEditorView` 하나(`Views/MainWindow`).
 `RoundTripHarness`(`--roundtrip` HTML 왕복)·`BenchHarness`(`--bench`/`--bench-text`/`--bench-table` 성능 실측)는 개발 도구라
-라이브러리가 아니라 여기 있다. `NativeEditor`(웹 에디터 호환 래퍼)는 데모 전용.
+라이브러리가 아니라 여기 있다.
 
 ## 테스트
 
