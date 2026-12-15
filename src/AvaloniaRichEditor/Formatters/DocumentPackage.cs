@@ -125,22 +125,23 @@ public static class DocumentPackage
             // needs no more than that.
             var used = DocumentSerializer.ImageRefs(dto);
             long total = 0;
+            var imgChunk = new byte[81920];
             foreach (var entry in zip.Entries)
             {
                 if (!entry.FullName.StartsWith("images/", StringComparison.Ordinal)) continue;
                 string key = entry.FullName.Substring("images/".Length);
-                if (key.Length == 0 || !used.Contains(key)) continue;
+                if (key.Length == 0 || !used.Contains(key) || pool.ContainsKey(key)) continue;
                 using var es = entry.Open();
                 using var ms = new MemoryStream();
-                var chunk = new byte[81920];
                 int n;
-                while ((n = es.Read(chunk, 0, chunk.Length)) > 0 && ms.Length <= MaxPictureBytes)
+                while ((n = es.Read(imgChunk, 0, imgChunk.Length)) > 0 && ms.Length <= MaxPictureBytes)
                 {
-                    ms.Write(chunk, 0, n);
+                    ms.Write(imgChunk, 0, n);
                     if (total + ms.Length > maxPictureTotal) throw new InvalidDataException("The package's pictures are too large.");
                 }
-                if (ms.Length > MaxPictureBytes) continue; // not a picture anyone took; the reference stays unresolved
                 total += ms.Length;
+                if (total > maxPictureTotal) throw new InvalidDataException("The package's pictures are too large.");
+                if (ms.Length > MaxPictureBytes) continue; // not a picture anyone took; still counted against total
                 var bytes = ms.ToArray();
                 // A null pool entry ("k": null) threw NullReferenceException out of the load.
                 string mime = ImageMime.Safe(dto?.Images != null && dto.Images.TryGetValue(key, out var meta) ? meta?.MimeType : null, bytes);

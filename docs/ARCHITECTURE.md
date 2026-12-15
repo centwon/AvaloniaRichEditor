@@ -22,9 +22,10 @@
   | `DocumentApi` | HTML/JSON/RTF/`.flow` 입출력, `NotifyDocumentChanged` |
   | `Tables` | 셀 탐색·Tab·행/열 연산 |
   | `Images` | 크기/교체/블록↔인라인 변환 |
-  | `DragBlock` | 표·그림 끌어 옮기기 |
+  | `DragBlock` · `DragText` | 표·그림 끌어 옮기기, 선택 텍스트 드래그 이동·복사 |
   | `Clipboard` · `IncomingContent` | 붙여넣기·드래그드롭, 들어오는 내용 정리 |
   | `FindReplace` · `ContextMenu` | 찾기/바꾸기, 우클릭 메뉴 |
+  | `HostCommands` · `HyperlinkApi` | 호스트 툴바/메뉴용 공개 명령·선택/링크 API·`HyperlinkClicked` |
   | `Modes` | `IsReadOnly`·`Allow*` 기능 플래그·그림 소프트 제한 |
   | `Pagination` | 쪽 나눔·용지·`ViewMode`·`FlowDocument.PageSetup` 동기화·인쇄·벡터 PDF(`SKDocument`) |
 
@@ -40,7 +41,7 @@
 
 네임스페이스 `AvaloniaRichEditor.Demo.*`. 창은 `RichEditorView` 하나(`Views/MainWindow`).
 `RoundTripHarness`(`--roundtrip` HTML 왕복)·`BenchHarness`(`--bench`/`--bench-text`/`--bench-table` 성능 실측)는 개발 도구라
-라이브러리가 아니라 여기 있다. `NativeEditor`(웹 에디터 호환 래퍼)는 데모 전용.
+라이브러리가 아니라 여기 있다.
 
 ## 테스트
 

@@ -194,16 +194,19 @@ public partial class RichEditorView : UserControl
             if (e.Property == RichEditor.PageSizeProperty
                 || e.Property == RichEditor.ViewModeProperty
                 || e.Property == RichEditor.ShowPageBoundariesProperty
-                || e.Property == RichEditor.PageOrientationProperty)
+                || e.Property == RichEditor.PageOrientationProperty
+                || e.Property == RichEditor.PageMarginProperty)
             {
                 UpdateHorizontalScroll();
-                ApplyFitWidth(); // paper/orientation/outline change the fit target
-                // The toolbar syncs its own paper/orientation combos off the editor's property change.
+                ApplyFitWidth(); // paper/orientation/outline/margin change the fit target
+                // The toolbar syncs its own paper/orientation/margin combos off the editor's property change.
             }
             // The page count follows the paper: it stayed at the old paper's count until the next edit.
             if (e.Property == RichEditor.PageSizeProperty || e.Property == RichEditor.ViewModeProperty
                 || e.Property == RichEditor.PageOrientationProperty || e.Property == RichEditor.PageMarginProperty)
                 UpdateStatus();
+            if (e.Property == RichEditor.IsReadOnlyProperty || e.Property == RichEditor.AllowFindReplaceProperty)
+                SyncFindBarState();
         };
         // Re-fit whenever the viewport width changes.
         SizeChanged += (_, _) => ApplyFitWidth();
@@ -226,9 +229,10 @@ public partial class RichEditorView : UserControl
         // Keep the status bar live. Counts follow any caret move; the page count and image-limit
         // warning ride the content-only signal (they need O(blocks) walks).
         Editor.SelectionChanged += (_, _) => UpdateCounts();
-        Editor.TextChanged += (_, _) => UpdateStatus();
+        Editor.TextChanged += (_, _) => { UpdateStatus(); if (_findBarHost.IsVisible) UpdateMatchLabel(); };
         Editor.RecommendedImageLimitExceeded += (_, _) => UpdateImageWarning();
         UpdateStatus();
+        RelocalizeFindBar();
     }
 
     // A horizontal scrollbar only makes sense for a fixed-width paged column that overflows the
@@ -267,7 +271,7 @@ public partial class RichEditorView : UserControl
         else
         {
             double paperW = Editor.GetPaperPixelSize().Width; // accounts for size + orientation
-            target = Editor.ShowPageBoundaries ? paperW + 2 * deskGap : paperW - 96;
+            target = Editor.ShowPageBoundaries ? paperW + 2 * deskGap : Editor.ContentLayoutWidth;
         }
         double z = target > 0 ? Math.Clamp((vw - pad) / target, 0.2, 5.0) : 1.0;
         _settingZoomInternally = true;
@@ -282,6 +286,7 @@ public partial class RichEditorView : UserControl
         if (change.Property == ZoomFactorProperty)
         {
             _zoomHost.LayoutTransform = new ScaleTransform(ZoomFactor, ZoomFactor);
+            UpdateEditorFillHeight(); // MinHeight is pre-zoom px = viewport / ZoomFactor
             // An explicit zoom (not our own fit write) cancels fit-to-width.
             if (!_settingZoomInternally) SetCurrentValue(FitToWidthProperty, false);
             Toolbar.RefreshPageControls(); // zoom is view-level, so push it onto the toolbar's zoom combo
@@ -323,7 +328,8 @@ public partial class RichEditorView : UserControl
     /// <inheritdoc/>
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        // Exclude Alt so European AltGr chords (reported as Ctrl+Alt on Windows, e.g. AltGr+0 = '}') are not swallowed.
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && !e.KeyModifiers.HasFlag(KeyModifiers.Alt))
         {
             if (e.Key is Key.D0 or Key.NumPad0) { SetCurrentValue(FitToWidthProperty, true); e.Handled = true; return; }
             if (e.Key is Key.OemPlus or Key.Add) { ZoomToPercent(ZoomFactor + 0.1); e.Handled = true; return; }
@@ -373,6 +379,7 @@ public partial class RichEditorView : UserControl
         // The status bar is text in the UI language: re-drawn when it changes, as the toolbar is (and the WinUI port's view).
         RichEditorLocalization.LanguageChanged += OnLanguageChanged;
         UpdateStatus();
+        RelocalizeFindBar();
     }
 
     /// <inheritdoc/>
@@ -382,7 +389,17 @@ public partial class RichEditorView : UserControl
         RichEditorLocalization.LanguageChanged -= OnLanguageChanged;
     }
 
-    private void OnLanguageChanged(object? sender, EventArgs e) => UpdateStatus();
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        // LanguageChanged fires on whatever thread switched the language; hop to the UI thread before touching TextBlocks.
+        if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => OnLanguageChanged(sender, e));
+            return;
+        }
+        UpdateStatus();
+        RelocalizeFindBar();
+    }
 
     private void UpdateStatus()
     {

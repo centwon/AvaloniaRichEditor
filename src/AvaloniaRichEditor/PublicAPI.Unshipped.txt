@@ -1,1 +1,11 @@
 ﻿#nullable enable
+AvaloniaRichEditor.Controls.HyperlinkClickedEventArgs
+AvaloniaRichEditor.Controls.HyperlinkClickedEventArgs.Handled.get -> bool
+AvaloniaRichEditor.Controls.HyperlinkClickedEventArgs.Handled.set -> void
+AvaloniaRichEditor.Controls.HyperlinkClickedEventArgs.HyperlinkClickedEventArgs(string! uri) -> void
+AvaloniaRichEditor.Controls.HyperlinkClickedEventArgs.Uri.get -> string!
+AvaloniaRichEditor.Controls.RichEditor.DeleteSelection() -> void
+AvaloniaRichEditor.Controls.RichEditor.HyperlinkClicked -> System.EventHandler<AvaloniaRichEditor.Controls.HyperlinkClickedEventArgs!>?
+AvaloniaRichEditor.Controls.RichEditor.SelectAll() -> void
+AvaloniaRichEditor.Documents.Run.Tag.get -> string?
+AvaloniaRichEditor.Documents.Run.Tag.set -> void

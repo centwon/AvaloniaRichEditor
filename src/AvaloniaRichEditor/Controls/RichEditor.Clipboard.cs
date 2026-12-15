@@ -134,18 +134,30 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         var (clipImage, clipBytes, clipMeta) = AllowRichPaste && AllowImages
             ? await TryGetImageAsync(clipboard)
             : ((Avalonia.Media.Imaging.Bitmap?)null, (byte[]?)null, (string?)null);
-        if (Stale()) return;
+        if (Stale()) { clipImage?.Dispose(); return; }
         // Like every other paste, 4 and 5 REPLACE a selection — in the same undo step as the insert. They went in
         // beside it and the selected text stayed (round 34).
         if (clipImage != null)
         {
             var meta = ParseImageMeta(clipMeta);
             PushUndo();
-            if (_selectionStart != _selectionEnd) DeleteSelection();
+            if (_selectionStart != _selectionEnd) DeleteSelectionCore();
             if (meta is { Inline: true } im && clipBytes != null)
+            {
+                clipImage.Dispose();
                 InsertInlineImageAtCaret(clipBytes, im.W, im.H);
-            else if (clipBytes != null) InsertImageBytes(clipBytes, meta?.W ?? 0, meta?.H ?? 0, pushUndo: false); // keep the original encoding
-            else InsertBitmapBlock(Downscale(clipImage), pushUndo: false); // raw Bitmap object: no bytes to keep
+            }
+            else if (clipBytes != null)
+            {
+                clipImage.Dispose();
+                InsertImageBytes(clipBytes, meta?.W ?? 0, meta?.H ?? 0, pushUndo: false); // keep the original encoding
+            }
+            else
+            {
+                var scaled = Downscale(clipImage);
+                if (!ReferenceEquals(scaled, clipImage)) clipImage.Dispose();
+                InsertBitmapBlock(scaled, pushUndo: false); // raw Bitmap object: no bytes to keep
+            }
             ResetCaretBlink(); // image lands just after the caret block — scroll there
             return;
         }
@@ -176,7 +188,7 @@ public partial class RichEditor  // doc comment lives on the primary declaration
     {
         if (text.Contains('\r')) text = text.Replace("\r\n", "\n").Replace('\r', '\n');
         if (!text.Contains('\n') || Document == null || IsReadOnly) { TypeText(text); return; }
-        if (_selectionStart != _selectionEnd) DeleteSelection();
+        if (_selectionStart != _selectionEnd) DeleteSelectionCore();
         if (_caretPosition.Paragraph is not { } p) return;
         InsertBlocksAtCaret(PlainLineParagraphs(text, p, _caretPosition.Offset));
     }
@@ -273,14 +285,14 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         bool acrossTheTable = _selectionStart != _selectionEnd
             && !ReferenceEquals(_selectionStart.Paragraph is { } sp ? FindCell(sp)?.tb : null,
                                 _selectionEnd.Paragraph is { } ep ? FindCell(ep)?.tb : null);
-        if (acrossTheTable) DeleteSelection();
+        if (acrossTheTable) DeleteSelectionCore();
         if (!acrossTheTable && _caretPosition.Paragraph is { } cp && FindCell(cp) is { } loc)
         {
             FillTableCellsFromTsv(loc.tb, loc.r, loc.c, lines);
             return;
         }
 
-        if (_selectionStart != _selectionEnd) DeleteSelection();
+        if (_selectionStart != _selectionEnd) DeleteSelectionCore();
         if (!TableNesting.CanInsertAt(_caretPosition.Paragraph))
         {
             InsertPlainText(text);
@@ -404,20 +416,30 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         try { bmp = ImageInfo.Decode(bytes); } // bounded: see ImageInfo.MaxDecodePixels
         catch (Exception ex) { RichEditorDiagnostics.Report(ex); return; }
 
-        var scaled = Downscale(bmp);
-        var (w, h) = CapToContentWidth(
-            displayW > 0 ? displayW : scaled.Size.Width,
-            displayH > 0 ? displayH : scaled.Size.Height);
-        var ib = new ImageBlock { Width = w, Height = h };
-        if (!ReferenceEquals(scaled, bmp))
+        Avalonia.Media.Imaging.Bitmap? scaled = null;
+        ImageBlock ib;
+        try
         {
-            using var ms = new System.IO.MemoryStream();
-            scaled.Save(ms, Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
-            ib.SetImageData(ms.ToArray(), "image/png"); // not seeded: drawn from ImageDisplayCache
+            scaled = Downscale(bmp);
+            var (w, h) = CapToContentWidth(
+                displayW > 0 ? displayW : scaled.Size.Width,
+                displayH > 0 ? displayH : scaled.Size.Height);
+            ib = new ImageBlock { Width = w, Height = h };
+            if (!ReferenceEquals(scaled, bmp))
+            {
+                using var ms = new System.IO.MemoryStream();
+                scaled.Save(ms, Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+                ib.SetImageData(ms.ToArray(), "image/png"); // not seeded: drawn from ImageDisplayCache
+            }
+            else
+            {
+                ib.SetImageData(bytes, mimeType ?? ImageMime.Detect(bytes));
+            }
         }
-        else
+        finally
         {
-            ib.SetImageData(bytes, mimeType ?? ImageMime.Detect(bytes));
+            if (scaled != null && !ReferenceEquals(scaled, bmp)) scaled.Dispose();
+            bmp.Dispose();
         }
 
         if (pushUndo) PushUndo();
@@ -626,7 +648,8 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         if (parts.Length != 3
             || !int.TryParse(parts[0], out int inl)
             || !double.TryParse(parts[1], System.Globalization.NumberStyles.Float, inv, out double w)
-            || !double.TryParse(parts[2], System.Globalization.NumberStyles.Float, inv, out double h))
+            || !double.TryParse(parts[2], System.Globalization.NumberStyles.Float, inv, out double h)
+            || !double.IsFinite(w) || !double.IsFinite(h) || w < 0 || h < 0)
             return null;
         return (inl == 1, w, h);
     }

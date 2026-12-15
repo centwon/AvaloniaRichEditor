@@ -35,7 +35,7 @@ internal sealed class RichEditorAutomationPeer : ControlAutomationPeer, IValuePr
 
     public void SetValue(string? value)
     {
-        if (_owner.IsReadOnly) return;
+        if (_owner.IsReadOnly || !_owner.IsEnabled) return;
         // One <p> per line so a multi-line value keeps its breaks (HtmlEncode alone collapses '\n' into
         // a single paragraph); each line is encoded so '<'/'&' stay literal. Mirrors GetPlainText, which
         // joins paragraphs with '\n', so the value round-trips.

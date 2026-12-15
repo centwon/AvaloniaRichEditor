@@ -153,7 +153,7 @@ public class LayoutCacheBoundTests
         var size = new Size(300, double.PositiveInfinity);
         ed.Measure(size);
         double plain = ed.DesiredSize.Height;
-        T.GetMethod("SelectAll", NP, Type.EmptyTypes)!.Invoke(ed, null);
+        ed.SelectAll();
 
         ed.ToggleBullet();
         ed.Measure(size);

@@ -10,8 +10,22 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
 
 ---
 
-## ✅ 현재 상태 (2026-12-05)
+## ✅ 현재 상태 (2026-12-15)
 
+- **전수조사 P1 성능·모델/포매터 정확성·UX/다크테마/접근성·데모·문서 보완**(2026-12-15, 미릴리스 — API 변경 없음):
+  ① 성능·메모리: `PagedChrome` `ComputePageBreaks`에서 `_blockStarts` 구축, `ParagraphTextSource.GetTextRun` O(1) 커서+이진 탐색화, `ReplaceAll` 단일 패스화, `RenderPrintPage`/`SavePdf` 후 `TrimLayoutCache`, `RtfWriter` `RawBytes` 우선(즉시 디코드 제거).
+  ② 정확성: `TextPointer.CompareTo` 반대칭성 보장, `TextRange.MergeParagraphs` 좀비 빈 런 차단·null/음수 오프셋 가드, `DividerBlock.Indent` JSON 왕복, `MajorVersion` 오버플로 거부, `FromDto` `TableNesting.Flatten`, `MapViewToDoc` 음수 슬라이스 가드, 서식/인쇄/클립보드 API 비유한(`NaN`/`Infinity`) 입력 방어.
+  ③ UX·테마·접근성·데모·문서: 다크 테마 툴바 대비 수정, `_spacingBox` 무변경 이탈 시 빈 Undo 차단, `_sizeCombo` 목록 외 크기 해제, 툴바·찾기 막대·`InputDialog` `AutomationProperties.Name` 및 `RichEditorAutomationPeer.SetValue` `IsEnabled` 가드, `InputDialog` placeholder 문맥화, `RichEditorView` `ZoomFactor`→`MinHeight`·`PageMargin`→`ApplyFitWidth`·FindBar 재현지화/읽기전용 동기화, 데모 `PrintPreviewWindow` 미등록 키·용지 크기·`Bitmap`/`PrintDocument` 해제, `TableBlock` 7개 XML `<summary>` 보완·`docs/ARCHITECTURE.md`·`.gitignore` 정리.
+  `AuditP1FixesTests` 11건 추가.
+- **전수조사 P0 보안·네이티브·에디터·수명주기·RTF 보완**(2026-12-15, 미릴리스 — API 변경 없음):
+  ① 보안·네이티브: `PdfFontSubsetter` HarfBuzz `CallingConvention.Cdecl`·NULL 검사·사전 `>>` 뒤 `stream` 판별(`Bitstream*` 폰트 보호), `ColorUtil` ReDoS 제거·앵커·`double` 클램프, `DocumentPackage` 초과/중복 엔트리 총량 상한 강제, JSON/HTML/RTF 25만 셀 행 수 상한(`TableBlock.ImportRows`), `HtmlDocumentFormatter` `FontFamily` 이스케이프 순서·`font-size` `TryFinite`·`SafeHref` 상대경로/위험 스킴·이미지 바이트 상한, `ImageMime` 래스터 6종 허용 목록(`image/svg+xml` 차단).
+  ② 에디터·수명주기·상호운용: 인라인 그림 리사이즈 2번째 이동 캐시 무효화, `InlineTable.Clone()`/`InsertInlines` `Table.Parent`·중첩 상한, 읽기 전용 `_caretBlock` 고착 방지, `InsertBlocksAtCaret` 단일 문단 캐럿 유지, 클립보드 임시 `Bitmap` `Dispose`, `_openContextMenu` 닫힘/분리 정리 및 `IsReadOnly` 전환 시 진행 중 드래그 취소, `RichEditorView` 오프스레드 `OnLanguageChanged` 마샬링·`AltGr` 통과, `RichEditorLocalization` 스레드 동기화·null 가드, `RichEditorToolbar` 분리 시 `Target` 구독 해제·`PageMarginProperty` 구독·`_suppress` `try/finally`, RTF `\pict`/`\shppict`/`\shptxt`/`\pard`/`\sl` 목적지 가드 및 가로+세로 병합 `ApplyMerges` 그리드 투영.
+  `AuditP0FixesTests` 15건 추가.
+- **이슈 #114 호스트 API 3종 + HTML 공백 서식 수정**(2026-12-15, 미릴리스 — 다음 마이너 릴리스 대상):
+  ① `RichEditor.SelectAll()` · `RichEditor.DeleteSelection()` 공개(`RichEditor.HostCommands.cs`, 기존 내부 헬퍼는 `DeleteSelectionCore()`로 분리).
+  ② `RichEditor.HyperlinkClicked` (`HyperlinkClickedEventArgs`: `Uri`, `Handled`) 추가 — 좌클릭·우클릭 "링크 열기"·`OpenLinkAtCaretAsync()` 단일 경로(`ActivateLink`), 구독 시 우클릭 메뉴에서 커스텀 스킴(`entry:...`)도 활성화. `Alt+클릭`은 링크 안 캐럿 배치, `Shift+클릭`은 선택 확장(링크 실행 억제).
+  ③ `Run.Tag` (`string?`) 추가 — 분할·병합(`RunFormatEquals`)·타이핑·Undo/Redo·내부 복사/붙여넣기·JSON/`.flow`(`"Tag"`, null 생략)·HTML(`data-are-tag`) 왕복에서 보존, `ClearFormatting()`과 포맷 페인터는 건드리지 않음. 함께 `HtmlDocumentFormatter.ParseInline`의 공백 전용 `#text` 노드가 감싸는 인라인 서식(배경·링크·`data-are-tag` 등)을 유지하도록 수정.
+  `Issue114ApiTests` 16건 추가(반증 5건 빨강 확인), `PublicAPI.Unshipped.txt`·`docs/DOCUMENT_FORMAT.md`·`CHANGELOG.md` 갱신.
 - **1.4.1 게시 준비**(2026-12-05, `release/1.4.1`): 고침만 — #110(빈 문단 서식)·#111(목록 켠 뒤 삽입 소실). 버전 1.4.1, 패키지 릴리스 노트,
   CHANGELOG [1.4.1] 마감, PublicAPI 변화 없음(Unshipped 비어 있음), README는 버전 무관. 포트도 같은 판(포트 `release/1.4.1`).
   남은 것: PR 병합 → 태그 `v1.4.1` push → 패키지 페이지 확인 → `gh release create`(수동).
@@ -215,8 +229,9 @@ G2(문단 순회 워커 재귀화) · 1.0 준비 P1~P5(상호작용 테스트 �
 
 ## 🎯 남은 일
 
-**0. 지금 열린 것 (2026-11-18)**
-- `CHANGELOG.md` `[Unreleased]`: #87·#89·#92·#95 항목 채움(2026-11-18). #87 API는 `PublicAPI.Unshipped.txt`에 있음.
+**0. 지금 열린 것 (2026-12-15)**
+- **할 일(이슈 #114)**: 다음 마이너 릴리스 시점에 `feat/issue-114-host-api` PR 정리 및 이슈 #114 답변 코멘트 게시("queued for the next minor release" 버전 번호 미지정 문구 확정).
+- **할 일(감사 후속 P2 중기 리팩토링)**: `RichEditor` 상호작용 상태 머신 분리, `RtfDocumentFormatter`/`HtmlDocumentFormatter` Reader·Writer 분할, 테스트 `BindingFlags.NonPublic`→`internal` 정리 및 `InteractionHost.Dispose` 일괄 적용.
 - 실기 확인 대기(헤드리스 테스트 없음): 쪽 보기 세 항목·셀 안 표 클릭 화면 튐(11-09), 인라인·셀 안 표 테두리 클릭의 파란 틀과
   그 뒤 키·셀 블록 Ctrl+X·여러 문단 Tab(11-09), 선택 텍스트 끌어 옮기기/복사(#92).
 - 정리: 병합 끝난 로컬 브랜치 다수, 원격 `fix/save-failures-2026-11-08`·`fix/backport-1x-2026-11-09`(자동 모드에서 삭제 막힘).

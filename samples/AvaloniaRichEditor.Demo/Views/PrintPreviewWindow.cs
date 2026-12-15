@@ -19,14 +19,16 @@ internal class PrintPreviewWindow : Window
     private readonly RichEditor _editor;
     private readonly ComboBox _printerCombo;
     private readonly TextBlock _status;
+    private readonly System.Collections.Generic.List<Avalonia.Media.Imaging.Bitmap> _renderedPages = new();
 
     private static string Loc(string key) => RichEditorLocalization.GetString(key);
+    private static bool IsKorean => string.Equals(RichEditorLocalization.Language, "ko", StringComparison.OrdinalIgnoreCase);
 
     public PrintPreviewWindow(RichEditor editor)
     {
         _editor = editor;
         int pages = editor.GetPrintPageCount();
-        Title = $"{Loc("Demo.PrintPreview")} — {pages}p";
+        Title = $"{(IsKorean ? "인쇄 미리 보기" : "Print Preview")} — {pages}p";
         Width = 900;
         Height = 1000;
 
@@ -45,12 +47,12 @@ internal class PrintPreviewWindow : Window
             catch { /* no printing subsystem — combo stays empty, print button will report */ }
         }
 
-        var printBtn = new Button { Content = Loc("Demo.Print"), FontSize = 12 };
+        var printBtn = new Button { Content = Loc("Print"), FontSize = 12 };
         printBtn.Click += async (_, _) => await GuardAsync(() =>
             OperatingSystem.IsWindowsVersionAtLeast(6, 1)
                 ? Print()
                 : throw new PlatformNotSupportedException("Printing requires Windows; use Save PDF instead."));
-        var pdfBtn = new Button { Content = Loc("Demo.SavePdf"), FontSize = 12 };
+        var pdfBtn = new Button { Content = IsKorean ? "PDF 저장" : "Save PDF", FontSize = 12 };
         pdfBtn.Click += async (_, _) => await GuardAsync(SavePdfAsync);
         _status = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.Gray, FontSize = 12 };
 
@@ -68,8 +70,11 @@ internal class PrintPreviewWindow : Window
             Margin = new Thickness(24),
             HorizontalAlignment = HorizontalAlignment.Center
         };
+        var paper = editor.GetPaperPixelSize();
         for (int i = 0; i < pages; i++)
         {
+            var bmp = editor.RenderPrintPage(i);
+            _renderedPages.Add(bmp);
             stack.Children.Add(new Border
             {
                 BorderBrush = new SolidColorBrush(Color.Parse("#CFCFCF")),
@@ -77,12 +82,17 @@ internal class PrintPreviewWindow : Window
                 BoxShadow = BoxShadows.Parse("0 1 10 0 #40000000"),
                 Child = new Image
                 {
-                    Source = editor.RenderPrintPage(i),
-                    Width = 794,  // A4 @96DPI, matching the library's page metrics
-                    Height = 1123
+                    Source = bmp,
+                    Width = paper.Width,
+                    Height = paper.Height
                 }
             });
         }
+        Closed += (_, _) =>
+        {
+            foreach (var bmp in _renderedPages) bmp.Dispose();
+            _renderedPages.Clear();
+        };
 
         var dock = new DockPanel();
         var barHost = new Border { Background = new SolidColorBrush(Color.Parse("#F5F6F8")), Child = bar };
@@ -105,7 +115,8 @@ internal class PrintPreviewWindow : Window
     [System.Runtime.Versioning.SupportedOSPlatform("windows6.1")]
     private System.Threading.Tasks.Task Print()
     {
-        var doc = new System.Drawing.Printing.PrintDocument();
+        using var doc = new System.Drawing.Printing.PrintDocument();
+        doc.DefaultPageSettings.Landscape = _editor.PageOrientation == RichEditorPageOrientation.Landscape;
         if (_printerCombo.SelectedItem is string printer) doc.PrinterSettings.PrinterName = printer;
         int page = 0, total = _editor.GetPrintPageCount();
         doc.PrintPage += (_, e) =>
@@ -122,7 +133,7 @@ internal class PrintPreviewWindow : Window
             e.HasMorePages = page < total;
         };
         doc.Print();
-        _status.Text = Loc("Demo.PrintDone");
+        _status.Text = IsKorean ? "인쇄를 보냈습니다." : "Sent to printer.";
         return System.Threading.Tasks.Task.CompletedTask;
     }
 
@@ -137,6 +148,6 @@ internal class PrintPreviewWindow : Window
         if (file == null) return;
         await using var stream = await file.OpenWriteAsync();
         _editor.SavePdf(stream); // UI thread by contract (renders pages)
-        _status.Text = Loc("Demo.PdfDone");
+        _status.Text = IsKorean ? "PDF를 저장했습니다." : "PDF saved.";
     }
 }

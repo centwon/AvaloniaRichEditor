@@ -25,6 +25,10 @@ public class Run : Inline
     public string? NavigateUri { get; set; }
     /// <summary>Text decorations such as underline or strikethrough.</summary>
     public TextDecorationCollection? TextDecorations { get; set; }
+    /// <summary>Optional host-defined tag carried by this run. Preserved when runs are split, coalesced, typed,
+    /// undone/redone, copied/pasted, or round-tripped through JSON/<c>.flow</c> and HTML (<c>data-are-tag</c>).
+    /// Adjacent runs with different tags are not coalesced.</summary>
+    public string? Tag { get; set; }
 
     /// <inheritdoc/>
     public override TextElement Clone()
@@ -43,7 +47,8 @@ public class Run : Inline
             // decorations would otherwise also mutate every clone/split tail.
             TextDecorations = this.TextDecorations != null
                 ? new TextDecorationCollection(this.TextDecorations)
-                : null
+                : null,
+            Tag = this.Tag
         };
     }
 }

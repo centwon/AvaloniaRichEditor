@@ -21,4 +21,3 @@ tests/corpus/real_*.html
 
 # Roundtrip harness generated outputs
 tests/out/
-tests/roundtrip-out/

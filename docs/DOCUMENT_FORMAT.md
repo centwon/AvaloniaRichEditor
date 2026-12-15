@@ -192,6 +192,7 @@ FlowDocument
 | `Background` | string? | 형광펜 배경색 |
 | `Underline`, `Strikethrough` | bool? | 밑줄/취소선 (둘 다 가능). 없으면 false |
 | `NavigateUri` | string? | 하이퍼링크 URL. 다른 장식(밑줄·취소선)이 없으면 밑줄로 렌더하고, 색은 `Foreground`를 따른다. 에디터는 http/https만 연다 |
+| `Tag` | string? | 호스트 정의 표식(예: 앱 내부 메타데이터). null 또는 빈 문자열이면 생략. 편집(분할·병합·Undo·복사/붙여넣기)·JSON/`.flow`·HTML(`data-are-tag`) 왕복에서 보존된다 |
 
 #### `Type: "Image"` (인라인 이미지)
 

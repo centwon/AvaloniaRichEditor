@@ -1,5 +1,6 @@
 ﻿using System;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -35,7 +36,31 @@ public partial class RichEditorView
     private StackPanel? _replaceRow;
     private TextBlock? _matchLabel;
 
+    private Button? _prevBtn, _nextBtn, _closeBtn, _replaceBtn, _replaceAllBtn;
+
     private static string L(string key) => RichEditorLocalization.GetString(key);
+
+    private void SyncFindBarState()
+    {
+        if (!_findBarHost.IsVisible) return;
+        if (!Editor.AllowFindReplace) { HideFindBar(); return; }
+        if (_expandReplace != null) _expandReplace.IsVisible = !Editor.IsReadOnly;
+        if (Editor.IsReadOnly && _replaceRow != null) SetReplaceVisible(false);
+    }
+
+    private void RelocalizeFindBar()
+    {
+        if (_findBar == null) return;
+        if (_findBox != null) { _findBox.PlaceholderText = L("Find"); AutomationProperties.SetName(_findBox, L("Find")); }
+        if (_replaceBox != null) { _replaceBox.PlaceholderText = L("Replace"); AutomationProperties.SetName(_replaceBox, L("Replace")); }
+        if (_matchCase != null) { ToolTip.SetTip(_matchCase, L("MatchCase")); AutomationProperties.SetName(_matchCase, L("MatchCase")); }
+        if (_expandReplace != null) { var t = L("ToggleReplace") + " (Ctrl+H)"; ToolTip.SetTip(_expandReplace, t); AutomationProperties.SetName(_expandReplace, L("ToggleReplace")); }
+        if (_prevBtn != null) { ToolTip.SetTip(_prevBtn, L("FindPrevious")); AutomationProperties.SetName(_prevBtn, L("FindPrevious")); }
+        if (_nextBtn != null) { ToolTip.SetTip(_nextBtn, L("FindNext") + " (F3)"); AutomationProperties.SetName(_nextBtn, L("FindNext")); }
+        if (_closeBtn != null) { ToolTip.SetTip(_closeBtn, L("Cancel")); AutomationProperties.SetName(_closeBtn, L("Cancel")); }
+        if (_replaceBtn != null) { _replaceBtn.Content = L("Replace"); ToolTip.SetTip(_replaceBtn, L("Replace")); AutomationProperties.SetName(_replaceBtn, L("Replace")); }
+        if (_replaceAllBtn != null) { _replaceAllBtn.Content = L("ReplaceAll"); ToolTip.SetTip(_replaceAllBtn, L("ReplaceAll")); AutomationProperties.SetName(_replaceAllBtn, L("ReplaceAll")); }
+    }
 
     /// <summary>Opens the find bar (with the replace row when <paramref name="withReplace"/> and the editor is
     /// editable) and focuses the query box, pre-filled with the last query.</summary>
@@ -84,6 +109,7 @@ public partial class RichEditorView
         if (_findBar != null) return;
 
         _findBox = new TextBox { MinWidth = 200, PlaceholderText = L("Find"), FontSize = 12 };
+        AutomationProperties.SetName(_findBox, L("Find"));
         _findBox.KeyDown += (_, e) =>
         {
             // F3 too: after Enter the focus stays in this box, so F3 never reached the editor's own handler and did
@@ -100,6 +126,7 @@ public partial class RichEditorView
 
         _matchCase = new ToggleButton { Content = "Aa", FontSize = 12, Padding = new Thickness(6, 2), Focusable = false };
         ToolTip.SetTip(_matchCase, L("MatchCase"));
+        AutomationProperties.SetName(_matchCase, L("MatchCase"));
         _matchCase.Click += (_, _) =>
         {
             Editor.SetFindHighlight(_findBox.Text, _matchCase.IsChecked == true);
@@ -114,6 +141,7 @@ public partial class RichEditorView
             // button instead of searching on.
             var b = new Button { Content = text, FontSize = 12, Padding = new Thickness(8, 2), Focusable = false };
             ToolTip.SetTip(b, tip);
+            AutomationProperties.SetName(b, tip);
             b.Click += (_, _) => act();
             return b;
         }
@@ -121,6 +149,7 @@ public partial class RichEditorView
         // Leading chevron: expands the replace row in place, so a search started with Ctrl+F need not be reopened.
         _expandReplace = new ToggleButton { Content = "▸", FontSize = 12, Padding = new Thickness(6, 2), Focusable = false };
         ToolTip.SetTip(_expandReplace, L("ToggleReplace") + " (Ctrl+H)");
+        AutomationProperties.SetName(_expandReplace, L("ToggleReplace"));
         _expandReplace.Click += (_, _) =>
         {
             bool show = _expandReplace.IsChecked == true && !Editor.IsReadOnly;
@@ -132,12 +161,16 @@ public partial class RichEditorView
         findRow.Children.Add(_expandReplace);
         findRow.Children.Add(_findBox);
         findRow.Children.Add(_matchLabel);
-        findRow.Children.Add(Btn("◀", L("FindPrevious"), () => DoFind(backwards: true)));
-        findRow.Children.Add(Btn("▶", L("FindNext") + " (F3)", () => DoFind(backwards: false)));
+        _prevBtn = Btn("◀", L("FindPrevious"), () => DoFind(backwards: true));
+        _nextBtn = Btn("▶", L("FindNext") + " (F3)", () => DoFind(backwards: false));
+        _closeBtn = Btn("✕", L("Cancel"), HideFindBar);
+        findRow.Children.Add(_prevBtn);
+        findRow.Children.Add(_nextBtn);
         findRow.Children.Add(_matchCase);
-        findRow.Children.Add(Btn("✕", L("Cancel"), HideFindBar));
+        findRow.Children.Add(_closeBtn);
 
         _replaceBox = new TextBox { MinWidth = 200, PlaceholderText = L("Replace"), FontSize = 12 };
+        AutomationProperties.SetName(_replaceBox, L("Replace"));
         _replaceBox.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter) { DoReplace(); e.Handled = true; }
@@ -146,9 +179,11 @@ public partial class RichEditorView
         };
 
         _replaceRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        _replaceBtn = Btn(L("Replace"), L("Replace"), DoReplace);
+        _replaceAllBtn = Btn(L("ReplaceAll"), L("ReplaceAll"), DoReplaceAll);
         _replaceRow.Children.Add(_replaceBox);
-        _replaceRow.Children.Add(Btn(L("Replace"), L("Replace"), DoReplace));
-        _replaceRow.Children.Add(Btn(L("ReplaceAll"), L("ReplaceAll"), DoReplaceAll));
+        _replaceRow.Children.Add(_replaceBtn);
+        _replaceRow.Children.Add(_replaceAllBtn);
 
         _findBar = new StackPanel { Spacing = 4, Margin = new Thickness(8, 6) };
         _findBar.Children.Add(findRow);

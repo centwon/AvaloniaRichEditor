@@ -458,9 +458,10 @@ internal sealed class RtfParser
                 if (_st.Dest == Dest.Normal) _bytes.Add(9);
                 break;
             case "pard":
+                if (_st.Dest != Dest.Normal) break;
                 _skipMarkerText = false;   // a marker's text never spans a paragraph reset
                 // The paragraph formatting this reader now takes (\q*, \li, \cbpat) is reset with the rest.
-                if (_st.Dest == Dest.Normal) { _para.TextAlignment = TextAlignment.Left; _para.Indent = 0; _para.Background = null; }
+                _para.TextAlignment = TextAlignment.Left; _para.Indent = 0; _para.Background = null;
                 _paraBottomBorder = false; // a border is paragraph formatting, so the reset clears it
                 _slTwips = 0; _slMult = false; // so is line spacing
                 SetItap(1); break;         // paragraph-property reset; \itap is one of those properties
@@ -470,8 +471,8 @@ internal sealed class RtfParser
             case "brdrb": if (_st.Dest == Dest.Normal && _curRow == null) _paraBottomBorder = true; break;
             // Line spacing: \slN (+\slmult1 = proportional; \slmult0 = absolute twips, negative meaning
             // "exactly"). The two words arrive in either order, so both re-apply.
-            case "sl": _slTwips = p ?? 0; ApplyLineSpacingWords(); break;
-            case "slmult": _slMult = (p ?? 0) != 0; ApplyLineSpacingWords(); break;
+            case "sl": if (_st.Dest == Dest.Normal) { _slTwips = p ?? 0; ApplyLineSpacingWords(); } break;
+            case "slmult": if (_st.Dest == Dest.Normal) { _slMult = (p ?? 0) != 0; ApplyLineSpacingWords(); } break;
 
             // Ours (see WriteListMarker): the list nesting level, announced before the marker tag. It
             // restores ListLevel — RTF has no standard place for it — and says how much gutter the \li
@@ -532,8 +533,15 @@ internal sealed class RtfParser
             case "arinline": _nextTableInline = true; break;
 
             // Text boxes / shapes (HWP 글상자): the editor has no floating frame, so pull out the
-            // \shptxt content as normal text and skip the shape's property name/value groups (\sp/\sn/\sv).
-            case "shptxt": _st.Dest = Dest.Normal; break;
+            // \shptxt content as normal text (when not inside a header/footer) and skip \sp/\sn/\sv.
+            case "shptxt":
+                if (_st.Dest != Dest.PageChrome)
+                {
+                    bool inChrome = false;
+                    foreach (var s in _stack) if (s.Dest == Dest.PageChrome) { inChrome = true; break; }
+                    if (!inChrome) _st.Dest = Dest.Normal;
+                }
+                break;
             case "sp": case "sn": case "sv": _st.Dest = Dest.Skip; break;
 
             // unicode
@@ -592,11 +600,22 @@ internal sealed class RtfParser
             case "green": _ctG = p ?? 0; _ctHasColor = true; break;
             case "blue": _ctB = p ?? 0; _ctHasColor = true; break;
 
-            // images. \*\shppict wraps the modern (PNG/JPEG) pict — understood, so un-skip it; the
-            // \nonshppict WMF/EMF fallback alongside it is skipped.
-            case "shppict": _st.Dest = Dest.Normal; break;
+            // images. \*\shppict wraps the modern (PNG/JPEG) pict — un-skip it only when its enclosing group
+            // is body content (not inside \nonshppict or \header/\footer); \pict itself also stays inside Normal.
+            case "shppict":
+                if (_stack.Count == 0 || _stack.Peek().Dest == Dest.Normal) _st.Dest = Dest.Normal;
+                break;
             case "nonshppict": _st.Dest = Dest.Skip; break;
-            case "pict": FlushRun(); _st.Dest = Dest.Pict; _pictHex.Clear(); _pictMime = null; _pictWTwips = _pictHTwips = 0; break;
+            case "pict":
+                if (_st.Dest == Dest.Normal)
+                {
+                    FlushRun();
+                    _st.Dest = Dest.Pict;
+                    _pictHex.Clear();
+                    _pictMime = null;
+                    _pictWTwips = _pictHTwips = 0;
+                }
+                break;
             case "pngblip": _pictMime = "image/png"; break;
             case "jpegblip": _pictMime = "image/jpeg"; break;
             case "arpicinl": _nextPictKind = 1; break; // ours: the next picture is inline (see WritePict)
@@ -1163,21 +1182,48 @@ internal sealed class RtfParser
         }
 
         if (props == null) return;
+        // Project each row's CellProps onto union-grid columns (the same left-edge mapping BuildTable uses)
+        // so rows shortened by horizontal merges align with the union grid when checking vertical merges.
+        var propGrid = new CellProps[tb.Rows, tb.Columns];
+        var gIndex = GridIndex(grid);
         for (int r = 0; r < tb.Rows && r < props.Count; r++)
         {
             var row = props[r];
-            for (int c = 0; c < tb.Columns && c < row.Count; c++)
+            var bounds = cellxRows != null && r < cellxRows.Count ? cellxRows[r] : null;
+            if (grid != null && bounds != null && bounds.Count > 0)
             {
-                if (!row[c].HMergeFirst && !row[c].VMergeFirst) continue;
+                int prev = 0;
+                for (int i = 0; i < row.Count && i < bounds.Count; i++)
+                {
+                    int at = prev == 0 ? 0 : (gIndex.TryGetValue(prev, out int pi) ? pi + 1 : -1);
+                    if (at >= 0 && at < tb.Columns) propGrid[r, at] = row[i];
+                    prev = bounds[i];
+                }
+            }
+            else
+            {
+                for (int c = 0; c < tb.Columns && c < row.Count; c++) propGrid[r, c] = row[c];
+            }
+        }
+
+        for (int r = 0; r < tb.Rows; r++)
+        {
+            for (int c = 0; c < tb.Columns; c++)
+            {
+                var cellProp = propGrid[r, c];
+                if (!cellProp.HMergeFirst && !cellProp.VMergeFirst) continue;
 
                 int c1 = c;
-                if (row[c].HMergeFirst)
-                    while (c1 + 1 < tb.Columns && c1 + 1 < row.Count && row[c1 + 1].HMergeCont) c1++;
+                if (cellProp.HMergeFirst)
+                    while (c1 + 1 < tb.Columns && propGrid[r, c1 + 1].HMergeCont) c1++;
 
                 int r1 = r;
-                if (row[c].VMergeFirst)
-                    while (r1 + 1 < tb.Rows && r1 + 1 < props.Count
-                           && c < props[r1 + 1].Count && props[r1 + 1][c].VMergeCont) r1++;
+                if (cellProp.VMergeFirst)
+                    while (r1 + 1 < tb.Rows && propGrid[r1 + 1, c].VMergeCont) r1++;
+
+                // Preserve any horizontal span already stamped by the geometry pass above.
+                var existingSpan = tb.SpanOf(r, c);
+                if (existingSpan.cs > 1) c1 = Math.Max(c1, Math.Min(tb.Columns - 1, c + existingSpan.cs - 1));
 
                 if (r1 > r || c1 > c) tb.MergeCells(r, c, r1, c1);
             }
@@ -1211,19 +1257,21 @@ internal sealed class RtfParser
     private static TableBlock? BuildTable(List<List<TableCell>>? rows, List<List<int>>? cellxRows)
     {
         if (rows == null || rows.Count == 0) return null;
+        int rowCount = TableBlock.ImportRows(rows.Count);
+        if (rowCount == 0) return null;
 
         var grid = UnionGrid(cellxRows);
         int cols = grid?.Count ?? 0;
         // Without boundaries (nested tables, damaged input) fall back to the widest row, which is what
         // this did before merges could be read off the geometry at all.
-        foreach (var r in rows) if (r.Count > cols) cols = r.Count;
+        for (int r = 0; r < rowCount; r++) if (rows[r].Count > cols) cols = rows[r].Count;
         if (cols == 0) return null;
-        cols = TableBlock.ImportColumns(rows.Count, cols); // cells past it are not placed (the `at < cols` below)
+        cols = TableBlock.ImportColumns(rowCount, cols); // cells past it are not placed (the `at < cols` below)
         var gridIndex = GridIndex(grid);
 
-        var tb = new TableBlock(rows.Count, cols);
+        var tb = new TableBlock(rowCount, cols);
         tb.Cells.Clear();
-        for (int r = 0; r < rows.Count; r++)
+        for (int r = 0; r < rowCount; r++)
         {
             var src = rows[r];
             var cells = new List<TableCell>(cols);
@@ -1249,7 +1297,7 @@ internal sealed class RtfParser
             }
             tb.Cells.Add(cells);
         }
-        tb.Rows = rows.Count;
+        tb.Rows = rowCount;
         tb.Columns = cols;
         // Column widths from the union grid (cumulative right boundaries in twips → px /15).
         if (grid != null)
@@ -1438,9 +1486,9 @@ internal sealed class RtfWriter
         {
             case Paragraph p: WriteParagraph(p, ordered); break;
             case TableBlock tb: WriteTable(tb); break;
-            case ImageBlock ib when ib.RawBytes != null || ib.Image != null:
+            case ImageBlock ib when ib.RawBytes != null || ib.CachedBitmap != null:
                 _body.Append(@"\pard ");
-                WritePict(ib.RawBytes, ib.MimeType, ib.Image, ib.Width, ib.Height, inline: false);
+                WritePict(ib.RawBytes, ib.MimeType, ib.RawBytes == null ? ib.CachedBitmap : null, ib.Width, ib.Height, inline: false);
                 _body.Append(@"\par").Append('\n');
                 break;
             case DividerBlock:
@@ -1624,8 +1672,8 @@ internal sealed class RtfWriter
     private void WriteInline(Inline inline)
     {
         if (inline is Run r && !string.IsNullOrEmpty(r.Text)) WriteRun(r);
-        else if (inline is InlineImage img && (img.RawBytes != null || img.Image != null))
-            WritePict(img.RawBytes, img.MimeType, img.Image, img.Width, img.Height, inline: true);
+        else if (inline is InlineImage img && (img.RawBytes != null || img.CachedBitmap != null))
+            WritePict(img.RawBytes, img.MimeType, img.RawBytes == null ? img.CachedBitmap : null, img.Width, img.Height, inline: true);
     }
 
     // A heading's bold and size are on its runs (HeadingStyle), so a run is written as it is. This used to add
@@ -1809,11 +1857,11 @@ internal sealed class RtfWriter
                 wroteNested = true;
                 ReopenCell();
             }
-            else if (blk is ImageBlock cib && (cib.RawBytes != null || cib.Image != null))
+            else if (blk is ImageBlock cib && (cib.RawBytes != null || cib.CachedBitmap != null))
             {
                 if (!first) _body.Append(@"\par ");
                 first = false;
-                WritePict(cib.RawBytes, cib.MimeType, cib.Image, cib.Width, cib.Height, inline: false);
+                WritePict(cib.RawBytes, cib.MimeType, cib.RawBytes == null ? cib.CachedBitmap : null, cib.Width, cib.Height, inline: false);
             }
             else if (blk is DividerBlock)
             {

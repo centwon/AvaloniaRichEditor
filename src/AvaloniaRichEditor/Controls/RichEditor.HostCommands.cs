@@ -54,9 +54,79 @@ public partial class RichEditor
         PushUndo();
         var textCopy = CopySelectionAsync(); // takes what it copies before returning, so the delete below is safe
         // A table held as an object goes whole; a cell block takes whole rows, columns or the table, else is emptied.
-        if (!RemoveSelectedTableObject() && !CutCellBlock()) DeleteSelection();
+        if (!RemoveSelectedTableObject() && !CutCellBlock()) DeleteSelectionCore();
         ResetCaretBlink(); // remeasure (page breaks, scroll extent) and report the caret, as Backspace does
         return textCopy;
+    }
+
+    /// <summary>Selects all content in the document — or, inside a table, expands the selection one stage at a time
+    /// (cell, table, enclosing table, document), as Ctrl+A does. Works in a read-only editor.</summary>
+    public void SelectAll()
+    {
+        if (Document == null) return;
+        _selectedBlock = null;
+        _selectedInline = null;
+        _selectedInlineTable = null;
+        _caretBlock = null;
+        if (TrySelectAllStage()) return;
+        var allParas = GetAllParagraphsInOrder();
+        if (allParas.Count == 0) return;
+        _selectionStart = new TextPointer(allParas[0], 0);
+        var lastPara = allParas[allParas.Count - 1];
+        _selectionEnd = new TextPointer(lastPara, GetParagraphLength(lastPara));
+        _caretPosition = new TextPointer(_selectionEnd.Paragraph, _selectionEnd.Offset);
+        InvalidateVisual();
+        NotifyStatus();
+    }
+
+    /// <summary>Deletes the current selection — text, a block of table cells (emptying the cells), or a selected
+    /// picture or table — as the Delete key and context menu's Delete do. One undo step; does nothing when nothing
+    /// is selected or the editor is read-only.</summary>
+    public void DeleteSelection()
+    {
+        if (Document == null || IsReadOnly) return;
+        if (!HasTextOrCellSelection)
+        {
+            if (_selectedInline is { } selInl)
+            {
+                PushUndo();
+                RemoveInlineImageCharacter(selInl.p, selInl.img);
+                _selectedInline = null;
+                InvalidateMeasure();
+                ResetCaretBlink();
+                return;
+            }
+            if (_caretBlock is TableBlock || _selectedBlock is TableBlock || _selectedInlineTable != null)
+            {
+                PushUndo();
+                RemoveSelectedTableObject();
+                ResetCaretBlink();
+                return;
+            }
+            if (_selectedBlock is { } blk)
+            {
+                PushUndo();
+                bool caretInside = IsWithin(_caretPosition.Paragraph, blk)
+                    || IsWithin(_selectionStart.Paragraph, blk) || IsWithin(_selectionEnd.Paragraph, blk);
+                RemoveBlockToGap(blk, placeCaretAtGap: caretInside);
+                ResetCaretBlink();
+                return;
+            }
+            if (_caretBlock is { } cb)
+            {
+                PushUndo();
+                _caretBlock = null;
+                MoveCaretToBlockNeighbor(cb, before: true);
+                RemoveBlockToGap(cb, placeCaretAtGap: false);
+                CollapseSelectionToCaret();
+                ResetCaretBlink();
+                return;
+            }
+            return;
+        }
+        PushUndo();
+        DeleteSelectionCore();
+        ResetCaretBlink();
     }
 
     /// <summary>Pastes the clipboard at the caret, replacing the selection, as Ctrl+V does — or, with
@@ -72,11 +142,11 @@ public partial class RichEditor
     /// <see langword="null"/> when the caret is not in a link.</summary>
     public string? CurrentLinkUri() => CaretLinkUri();
 
-    /// <summary>Opens the link the caret is in with the system's browser. Only <c>http</c> and <c>https</c> addresses
-    /// are opened, as a click opens them.</summary>
+    /// <summary>Opens the link the caret is in. Raises <see cref="HyperlinkClicked"/> first; unless handled by the
+    /// host, <c>http</c> and <c>https</c> addresses are opened with the system's browser.</summary>
     public Task OpenLinkAtCaretAsync()
     {
-        if (CaretLinkUri() is { } url) OpenUrl(url);
+        if (CaretLinkUri() is { } url) ActivateLink(url);
         return Task.CompletedTask;
     }
 

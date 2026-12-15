@@ -147,11 +147,16 @@ public static class DocumentSerializer
     // A dotless integer past those is no legacy file: it was read as one, so "3" slipped past the refusal.
     private static int? MajorVersion(string? version)
     {
-        if (version == null) return null;
-        int dot = version.IndexOf('.');
-        if (!int.TryParse(dot > 0 ? version.AsSpan(0, dot) : version.AsSpan(), System.Globalization.NumberStyles.None,
-                System.Globalization.CultureInfo.InvariantCulture, out int major)) return null;
-        return dot < 0 && major <= 2 ? null : major;
+        if (string.IsNullOrWhiteSpace(version)) return null;
+        var span = version.AsSpan().Trim();
+        int dot = span.IndexOf('.');
+        var head = dot >= 0 ? span[..dot] : span;
+        if (head.Length == 0) return null;
+        foreach (char c in head) if (c is < '0' or > '9') return null;
+        if (!ulong.TryParse(head, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out ulong major))
+            return int.MaxValue; // all-digit major overflowing ulong is strictly newer than SupportedMajorVersion
+        if (dot < 0 && major <= 2) return null; // legacy integer versions "1" and "2"
+        return major > int.MaxValue ? int.MaxValue : (int)major;
     }
 
     // Enum.TryParse also takes any number ("7") and comma lists, and the model then held a value no switch handles.
@@ -199,6 +204,8 @@ public static class DocumentSerializer
                 ShowPageNumbers = psd.ShowPageNumbers,
                 Margin = ReadMargin(psd),
             };
+        // Enforce the 32-level nesting cap in JSON/.flow just as HTML and RTF readers do.
+        TableNesting.Flatten(doc.Blocks, TableNesting.Max);
         // Equal-format neighbours are joined here too, as the HTML and RTF readers already do: a file may split a
         // line into any number of runs (another writer, an older build), and the same content should load as the
         // same model whatever the split. The port does the same, so both write the same bytes for one document.
@@ -232,6 +239,7 @@ public static class DocumentSerializer
                 return new BlockDto
                 {
                     Type = "Divider",
+                    Indent = Unless(dv.Indent, 0),
                     MarginTop = NanToNull(dv.MarginTop), // see the table branch
                     MarginBottom = Unless(dv.MarginBottom, 0),
                 };
@@ -358,7 +366,8 @@ public static class DocumentSerializer
                     FontFamily = r.FontFamily,
                     NavigateUri = r.NavigateUri,
                     Underline = Unless(RunDecorations.Has(r.TextDecorations, TextDecorationLocation.Underline), false),
-                    Strikethrough = Unless(RunDecorations.Has(r.TextDecorations, TextDecorationLocation.Strikethrough), false)
+                    Strikethrough = Unless(RunDecorations.Has(r.TextDecorations, TextDecorationLocation.Strikethrough), false),
+                    Tag = string.IsNullOrEmpty(r.Tag) ? null : r.Tag
                 });
             else if (inline is InlineImage im)
                 d.Inlines.Add(new InlineDto
@@ -388,7 +397,12 @@ public static class DocumentSerializer
         switch (d.Type)
         {
             case "Divider":
-                return new DividerBlock { MarginTop = d.MarginTop ?? Block.AutoTopMargin, MarginBottom = d.MarginBottom ?? 0 };
+                return new DividerBlock
+                {
+                    Indent = d.Indent ?? 0,
+                    MarginTop = d.MarginTop ?? Block.AutoTopMargin,
+                    MarginBottom = d.MarginBottom ?? 0
+                };
             case "Image":
                 {
                     // Bytes are kept encoded; the Bitmap is decoded lazily on first render.
@@ -422,6 +436,7 @@ public static class DocumentSerializer
                 if (d.Cells != null)
                     foreach (var rowD in d.Cells)
                     {
+                        if (tb.Cells.Count >= TableBlock.MaxImportCells) break;
                         var row = new List<TableCell>();
                         if (rowD == null) { tb.Cells.Add(row); continue; }
                         foreach (var cd in rowD)
@@ -555,7 +570,8 @@ public static class DocumentSerializer
                         // A file is untrusted input: a script link is dropped as the HTML reader drops it
                         // (port audit, 2026-09-24).
                         NavigateUri = id.NavigateUri is { } uri ? HtmlDocumentFormatter.SafeHref(uri) : null,
-                        TextDecorations = RunDecorations.Make(id.Underline == true, id.Strikethrough == true)
+                        TextDecorations = RunDecorations.Make(id.Underline == true, id.Strikethrough == true),
+                        Tag = string.IsNullOrEmpty(id.Tag) ? null : id.Tag
                     });
                 }
             }
@@ -772,6 +788,7 @@ internal class InlineDto
     public string? NavigateUri { get; set; }
     public bool? Underline { get; set; }
     public bool? Strikethrough { get; set; }
+    public string? Tag { get; set; } // host-defined run marker; omitted when null
 
     // Inline image
     public string? ImageRef { get; set; } // v2: key into FlowDocumentDto.Images

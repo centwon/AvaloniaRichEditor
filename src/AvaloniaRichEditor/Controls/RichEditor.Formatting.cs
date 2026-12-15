@@ -139,7 +139,7 @@ public partial class RichEditor
         return inWord ? WordBoundsAt(plain, off) : null;
     }
     /// <summary>Sets the font size of the current selection (or the caret run).</summary>
-    public void SetFontSize(double size) { ApplyStyleToSelection(r => r.FontSize = size); }
+    public void SetFontSize(double size) { if (double.IsFinite(size) && size > 0) ApplyStyleToSelection(r => r.FontSize = size); }
 
     // Standard point-size ladder for the 크게/작게 (larger/smaller) commands.
     private static readonly double[] FontSizeLadder =
@@ -198,8 +198,11 @@ public partial class RichEditor
     /// <summary>Adjusts the indent of every selected paragraph by <paramref name="delta"/> pixels
     /// (each clamped 0–400); the caret paragraph alone when nothing is selected.</summary>
     public void Indent(double delta)
-        => ApplyToSelectedParagraphs(p => p.Indent = Math.Clamp(p.Indent + delta, 0, 400),
+    {
+        if (!double.IsFinite(delta)) return;
+        ApplyToSelectedParagraphs(p => p.Indent = Math.Clamp(p.Indent + delta, 0, 400),
             p => Math.Clamp(p.Indent + delta, 0, 400) == p.Indent);
+    }
     /// <summary>Sets the text alignment of every selected paragraph (the caret paragraph when nothing
     /// is selected).</summary>
     public void SetTextAlignment(TextAlignment align)
@@ -209,14 +212,20 @@ public partial class RichEditor
     // Setting either form clears the other, as on the WinUI control: a fixed height set on a paragraph with a proportional
     // spacing changed nothing on screen (the spacing wins) and the file kept both (2026-11-09). Equals: NaN matches NaN.
     public void SetLineHeight(double height)
-        => ApplyToSelectedParagraphs(p => { p.LineHeight = height; p.LineSpacing = double.NaN; },
+    {
+        if (!double.IsNaN(height) && (!double.IsFinite(height) || height <= 0)) return;
+        ApplyToSelectedParagraphs(p => { p.LineHeight = height; p.LineSpacing = double.NaN; },
             p => p.LineHeight.Equals(height) && double.IsNaN(p.LineSpacing));
+    }
     /// <summary>Sets proportional line spacing on every selected paragraph as HWP % ÷ 100 — line box =
     /// largest font size × <paramref name="multiplier"/> (1.6 = 160%). <see cref="double.NaN"/> clears it
     /// (back to the HWP default 160%).</summary>
     public void SetLineSpacing(double multiplier)
-        => ApplyToSelectedParagraphs(p => { p.LineSpacing = multiplier; p.LineHeight = double.NaN; },
+    {
+        if (!double.IsNaN(multiplier) && (!double.IsFinite(multiplier) || multiplier <= 0)) return;
+        ApplyToSelectedParagraphs(p => { p.LineSpacing = multiplier; p.LineHeight = double.NaN; },
             p => p.LineSpacing.Equals(multiplier) && double.IsNaN(p.LineHeight));
+    }
     /// <summary>Toggles a bullet list on the selected paragraphs.</summary>
     public void ToggleBullet() { SetListType(ListKind.Bullet); }
     /// <summary>Toggles a numbered list on the selected paragraphs.</summary>
@@ -442,11 +451,14 @@ public partial class RichEditor
     /// attributes: bold can be turned off, any size set. Back to body (0) takes both off again; body to body
     /// touches no run.</summary>
     public void SetHeading(int level)
-        => ApplyToSelectedParagraphs(p =>
+    {
+        level = Math.Clamp(level, 0, 6);
+        ApplyToSelectedParagraphs(p =>
         {
             HeadingStyle.Retype(p, p.HeadingLevel, level, DefaultFontSize);
             p.HeadingLevel = level;
         }, p => level == 0 && p.HeadingLevel == 0); // body to body touches nothing: no undo step that undoes nothing
+    }
 
     /// <summary>Toggles blockquote styling (indented, with a quote bar) on every selected paragraph
     /// (the caret paragraph when nothing is selected). When the selection mixes quoted and unquoted paragraphs, all of
@@ -581,7 +593,7 @@ public partial class RichEditor
     {
         if (TopLevel.GetTopLevel(this) is not Window owner) return;
         var doc = Document;
-        string? url = await InputDialog.ShowAsync(owner, Loc("Hyperlink"), current ?? "https://");
+        string? url = await InputDialog.ShowAsync(owner, Loc("Hyperlink"), current ?? "https://", "https://...");
         Focus(); // back to the caret the dialog was opened from
         if (string.IsNullOrWhiteSpace(url)) return;
         if (!ReferenceEquals(Document, doc) || IsReadOnly) return; // changed while the dialog was open

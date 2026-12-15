@@ -175,6 +175,17 @@ public partial class RichEditor
             _caretTimer.Stop();
             _isCaretVisible = ShowCaretWhenReadOnly; // a viewer's caret, when asked for, stays on (no blink)
             _undoManager.Clear();
+            CancelTableDraw();
+            CancelFormatPainter();
+            CancelObjectDrag();
+            CancelTextDrag();
+            _isResizingColumn = false; _resizingTable = null;
+            _isResizingRow = false; _resizingRowTable = null;
+            _isResizingImage = false; _resizingImage = null;
+            _isResizingInline = false; _resizingInline = null;
+            _dragUndoPending = false;
+            _caretBlock = null;
+            CloseOpenContextMenu();
         }
         else if (IsFocused)
         {

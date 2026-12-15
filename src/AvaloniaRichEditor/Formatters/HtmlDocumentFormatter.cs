@@ -205,17 +205,18 @@ namespace AvaloniaRichEditor.Formatters
             var result = new System.Collections.Generic.Dictionary<string, byte[]?>();
             var urls = doc.DocumentNode.Descendants("img")
                 .Select(n => Attr(n, "src"))
-                .Where(s => s.StartsWith("http"))
+                .Where(s => s.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                         || s.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 .Distinct()
                 .Take(MaxRemoteImages)
                 .ToList();
             if (urls.Count == 0) return result;
 
             using var cts = new System.Threading.CancellationTokenSource(RemoteImageBudget);
+            long totalDownloaded = 0;
             async System.Threading.Tasks.Task<(string, byte[]?)> Fetch(string url)
             {
-                // Read up to the picture bound every other source has (DocumentPackage.MaxPictureBytes): GetByteArrayAsync
-                // buffers up to 2 GB, and the page being pasted chooses the URL.
+                // Read up to the per-picture and aggregate bounds every other source has.
                 try
                 {
                     using var resp = await Http.GetAsync(url, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
@@ -227,6 +228,8 @@ namespace AvaloniaRichEditor.Formatters
                     int n;
                     while ((n = await body.ReadAsync(chunk, cts.Token).ConfigureAwait(false)) > 0)
                     {
+                        if (System.Threading.Interlocked.Add(ref totalDownloaded, n) > DocumentPackage.MaxPictureTotalBytes)
+                            return (url, null);
                         ms.Write(chunk, 0, n);
                         if (ms.Length > DocumentPackage.MaxPictureBytes) return (url, null);
                     }
@@ -714,11 +717,12 @@ namespace AvaloniaRichEditor.Formatters
                 .Where(tr => tr.Ancestors("table").FirstOrDefault() == node)
                 .ToList();
             if (rows.Count == 0) return null;
-            int R = rows.Count;
+            int R = TableBlock.ImportRows(rows.Count);
+            if (R == 0) return null;
 
-            var cellNodes = new List<List<HtmlNode>>();
-            foreach (var tr in rows)
-                cellNodes.Add(tr.ChildNodes.Where(n => n.Name == "td" || n.Name == "th").ToList());
+            var cellNodes = new List<List<HtmlNode>>(R);
+            for (int i = 0; i < R; i++)
+                cellNodes.Add(rows[i].ChildNodes.Where(n => n.Name == "td" || n.Name == "th").ToList());
 
             // Occupancy-fill pass: place each <td>/<th> at the next free column of its row, reserving
             // colspan×rowspan cells in a growable grid. This yields each cell's anchor column and the
@@ -820,12 +824,14 @@ namespace AvaloniaRichEditor.Formatters
             try
             {
                 byte[]? bytes = null;
-                if (src.StartsWith("data:image"))
+                if (src.StartsWith("data:image", StringComparison.OrdinalIgnoreCase))
                 {
                     var comma = src.IndexOf(',');
-                    if (comma >= 0) bytes = System.Convert.FromBase64String(src.Substring(comma + 1));
+                    if (comma >= 0 && (long)(src.Length - comma - 1) <= (long)DocumentPackage.MaxPictureBytes * 4 / 3 + 4)
+                        bytes = System.Convert.FromBase64String(src.Substring(comma + 1));
                 }
-                else if (src.StartsWith("http"))
+                else if (src.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                      || src.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 {
                     if (_blockRemoteImages) return (null, null, 0, 0, null); // remote images opted out
                     // Only the async path fetches. The synchronous parse never touches the network:
@@ -836,7 +842,8 @@ namespace AvaloniaRichEditor.Formatters
                     _prefetchedRemoteImages.TryGetValue(src, out bytes);
                     if (bytes == null) return (null, null, 0, 0, null);
                 }
-                else if (src.StartsWith("file:") || src.StartsWith("ms-clipboard-file:", StringComparison.OrdinalIgnoreCase))
+                else if (src.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+                      || src.StartsWith("ms-clipboard-file:", StringComparison.OrdinalIgnoreCase))
                 {
                     // Some clipboard paths REWRITE file:/// references to the ms-clipboard-file: scheme — treat it as file:, or
                     // every HWP/Word picture reference misses this branch (as the WinUI control, 2026-11-09).
@@ -853,7 +860,8 @@ namespace AvaloniaRichEditor.Formatters
                     // reference the pictures the COPY itself just wrote there. Anything else (a hostile page referencing user
                     // files) stays blocked.
                     if (_blockLocalFileImages && !(_allowTempFileImages && IsTempPath(path))) return (null, null, 0, 0, null);
-                    if (System.IO.File.Exists(path)) bytes = System.IO.File.ReadAllBytes(path);
+                    var fi = new System.IO.FileInfo(path);
+                    if (fi.Exists && fi.Length <= DocumentPackage.MaxPictureBytes) bytes = System.IO.File.ReadAllBytes(path);
                 }
                 if (bytes == null) return (null, null, 0, 0, null);
                 var bitmap = ImageInfo.Decode(bytes); // bounded: a pasted page chooses the picture (ImageInfo.MaxDecodePixels)
@@ -909,15 +917,19 @@ namespace AvaloniaRichEditor.Formatters
         internal static string? SafeHref(string href)
         {
             var sb = new StringBuilder();
+            bool hasColon = false;
             foreach (char ch in Decode(href))
             {
                 if (ch <= ' ') continue;
-                if (ch == ':') break;
+                if (ch == ':') { hasColon = true; break; }
                 sb.Append(char.ToLowerInvariant(ch));
-                if (sb.Length > 16) break; // longer than any scheme below
+                if (sb.Length > 16) break; // longer than any blocked scheme below
             }
+            if (!hasColon) return href; // relative URL (e.g. "data" or "javascript/guide.html")
             string scheme = sb.ToString();
-            return scheme is "javascript" or "vbscript" or "data" ? null : href;
+            // Script/executable schemes are dropped on read; file: links stay as data (OpenUrl never launches them).
+            return scheme is "javascript" or "vbscript" or "data" or "ms-msdt"
+                or "jscript" or "livescript" or "mhtml" or "shell" ? null : href;
         }
 
         // double.TryParse takes "Infinity", "NaN" and 1e400 (and so a 400-digit number), and JSON cannot write any of them:
@@ -958,16 +970,16 @@ namespace AvaloniaRichEditor.Formatters
         // `ownColor` is set once a `data-are-fg` span has been entered: the colour in scope is the
         // document's own, so the link-blue rule below must leave it alone. It is INHERITED rather than
         // re-read per node, because the marker sits on the span while the text it colours is its child.
-        private static void ParseInlines(HtmlNode node, Paragraph p, FontWeight weight = FontWeight.Normal, FontStyle style = FontStyle.Normal, IBrush? color = null, string? uri = null, double baseSize = 10, bool inLink = false, IBrush? background = null, string? family = null, bool underline = false, bool strike = false, bool ownColor = false)
+        private static void ParseInlines(HtmlNode node, Paragraph p, FontWeight weight = FontWeight.Normal, FontStyle style = FontStyle.Normal, IBrush? color = null, string? uri = null, double baseSize = 10, bool inLink = false, IBrush? background = null, string? family = null, bool underline = false, bool strike = false, bool ownColor = false, string? tag = null)
         {
             foreach (var child in node.ChildNodes)
-                ParseInline(child, p, weight, style, color, uri, baseSize, inLink, background, family, underline, strike, ownColor);
+                ParseInline(child, p, weight, style, color, uri, baseSize, inLink, background, family, underline, strike, ownColor, tag);
         }
 
         // One inline node: its own element (b/i/u/s, a, a styled span…) applies to what it holds. The block walk
         // calls this for an inline element sitting straight in a block container (<td><b>x</b></td>); handing it
         // to ParseInlines read only its children, and the element's own formatting was lost.
-        private static void ParseInline(HtmlNode child, Paragraph p, FontWeight weight = FontWeight.Normal, FontStyle style = FontStyle.Normal, IBrush? color = null, string? uri = null, double baseSize = 10, bool inLink = false, IBrush? background = null, string? family = null, bool underline = false, bool strike = false, bool ownColor = false)
+        private static void ParseInline(HtmlNode child, Paragraph p, FontWeight weight = FontWeight.Normal, FontStyle style = FontStyle.Normal, IBrush? color = null, string? uri = null, double baseSize = 10, bool inLink = false, IBrush? background = null, string? family = null, bool underline = false, bool strike = false, bool ownColor = false, string? tag = null)
         {
             var cw = weight;
             var cs = style;
@@ -978,6 +990,7 @@ namespace AvaloniaRichEditor.Formatters
             var cfam = family;
             bool cunder = underline;
             bool cstrike = strike;
+            var ctag = tag;
 
             string name = child.Name.ToLowerInvariant();
 
@@ -995,14 +1008,16 @@ namespace AvaloniaRichEditor.Formatters
             // h1..h6 (h4..h6 were missing here, so a heading inside a paragraph lost its bold and size).
             if (name.Length == 2 && name[0] == 'h' && name[1] is >= '1' and <= '6') { sz = HeadingSize(name, out var hw); cw = hw; }
 
-            bool childInLink = inLink || name == "a";
             if (name == "a")
             {
                 var href = Attr(child, "href");
                 if (!string.IsNullOrEmpty(href)) cu = SafeHref(href);
             }
+            bool childInLink = inLink || (name == "a" && cu != null);
 
             bool childOwnColor = ownColor || Attr(child, "data-are-fg") == "1";
+            var attrTag = Attr(child, "data-are-tag");
+            if (!string.IsNullOrEmpty(attrTag)) ctag = attrTag;
 
             ApplyInlineStyle(Attr(child, "style"), ref cw, ref cs, ref cc, ref sz, ref cbg, ref cfam, ref cunder, ref cstrike);
 
@@ -1019,12 +1034,15 @@ namespace AvaloniaRichEditor.Formatters
                 {
                     // Keep a single separating space between inline runs, but skip pure indentation.
                     // A node of nothing but &nbsp; is content, not indentation, and falls through.
+                    // Carry the enclosing inline formatting (background, link, font, tag, …) onto the
+                    // separator space so <span style="background-color:..."><b>a</b> <i>b</i></span> does
+                    // not drop the span's formatting on the space and cut it in two (issue #114).
                     if (p.Inlines.Count > 0 && p.Inlines[^1] is Run last && last.Text != null &&
                         !last.Text.EndsWith(" ") && !last.Text.EndsWith("\n"))
-                        p.Inlines.Add(new Run { Text = " " });
+                        p.Inlines.Add(new Run { Text = " ", FontWeight = cw, FontStyle = cs, Foreground = cc, FontSize = sz, NavigateUri = cu, Background = cbg, FontFamily = cfam, TextDecorations = RunDecorations.Make(cunder, cstrike), Tag = ctag });
                     return;
                 }
-                p.Inlines.Add(new Run { Text = CollapseWhitespace(text), FontWeight = cw, FontStyle = cs, Foreground = cc, FontSize = sz, NavigateUri = cu, Background = cbg, FontFamily = cfam, TextDecorations = RunDecorations.Make(cunder, cstrike) });
+                p.Inlines.Add(new Run { Text = CollapseWhitespace(text), FontWeight = cw, FontStyle = cs, Foreground = cc, FontSize = sz, NavigateUri = cu, Background = cbg, FontFamily = cfam, TextDecorations = RunDecorations.Make(cunder, cstrike), Tag = ctag });
             }
             else if (name == "img")
             {
@@ -1038,7 +1056,7 @@ namespace AvaloniaRichEditor.Formatters
             }
             else
             {
-                ParseInlines(child, p, cw, cs, cc, cu, sz, childInLink, cbg, cfam, cunder, cstrike, childOwnColor);
+                ParseInlines(child, p, cw, cs, cc, cu, sz, childInLink, cbg, cfam, cunder, cstrike, childOwnColor, ctag);
             }
         }
 
@@ -1095,8 +1113,9 @@ namespace AvaloniaRichEditor.Formatters
             // passes through and px (or a bare number) converts px -> pt (×72/96 = ×0.75).
             // em/rem/% are relative (to the inherited size, the 10pt body for rem): read as px, 1.2em came out at 0.9pt.
             var fm = RxFontSize.Match(s);
-            if (fm.Success && double.TryParse(fm.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture, out double val) && val > 0)
-                size = fm.Groups[2].Value switch
+            if (fm.Success && TryFinite(fm.Groups[1].Value, out double val) && val > 0)
+            {
+                double pt = fm.Groups[2].Value switch
                 {
                     "pt" => val,
                     "em" => val * (size > 0 ? size : 10),
@@ -1104,6 +1123,8 @@ namespace AvaloniaRichEditor.Formatters
                     "%" => val / 100 * (size > 0 ? size : 10),
                     _ => val * 72.0 / 96.0,
                 };
+                if (TryFinite(pt, out double finitePt) && finitePt > 0) size = finitePt;
+            }
         }
 
         // Left indent (px) from style margin-left / padding-left (px or pt).
@@ -1502,7 +1523,13 @@ namespace AvaloniaRichEditor.Formatters
             var styles = new System.Collections.Generic.List<string>();
             // Quote the family name: a multi-word value (e.g. Times New Roman) unquoted is invalid CSS,
             // and Word/HWP then drop the ENTIRE style declaration — taking size/colour with it.
-            if (!string.IsNullOrEmpty(r.FontFamily)) styles.Add($"font-family:'{AttrEscape(r.FontFamily).Replace("'", "").Replace(";", "")}'");
+            // Strip characters that would break the CSS string or declaration BEFORE AttrEscape so HTML entities
+            // (&amp;, &quot;, …) emitted by AttrEscape keep their trailing ';'.
+            if (!string.IsNullOrEmpty(r.FontFamily))
+            {
+                string cleanFam = SanitizeCssFontFamily(r.FontFamily);
+                if (!string.IsNullOrEmpty(cleanFam)) styles.Add($"font-family:'{AttrEscape(cleanFam)}'");
+            }
             // Size in pt, not px: Word/HWP clipboard import ignores px font-size (a well-known quirk) but
             // honours pt. The model already stores pt, so emit it directly — when it differs from what the
             // reader assumes for this element: the body default, or inside <h1>..<h6> the heading's size, which
@@ -1524,8 +1551,14 @@ namespace AvaloniaRichEditor.Formatters
             // used to eat the user's own choice of link colour on every save/load. The marker is what
             // tells the two apart — same idiom as data-are-inline. Emitted only where it can matter.
             bool markOwnColor = r.Foreground is ISolidColorBrush && !string.IsNullOrEmpty(r.NavigateUri);
-            if (styles.Count > 0)
-                t = $"<span{(markOwnColor ? " data-are-fg=\"1\"" : "")} style=\"{string.Join(";", styles)}\">{t}</span>";
+            bool hasTag = !string.IsNullOrEmpty(r.Tag);
+            if (styles.Count > 0 || hasTag)
+            {
+                string fgAttr = markOwnColor ? " data-are-fg=\"1\"" : "";
+                string tagAttr = hasTag ? $" data-are-tag=\"{AttrEscape(r.Tag!)}\"" : "";
+                string styleAttr = styles.Count > 0 ? $" style=\"{string.Join(";", styles)}\"" : "";
+                t = $"<span{fgAttr}{tagAttr}{styleAttr}>{t}</span>";
+            }
             // Underline/strikethrough as <u>/<s> TAGS, not CSS text-decoration: clipboard importers
             // (Word/HWP) reliably honour the tags but routinely drop CSS text-decoration — and an
             // unrecognized decoration declaration can make Word discard the whole style (losing colour).
@@ -1538,6 +1571,14 @@ namespace AvaloniaRichEditor.Formatters
             if (!string.IsNullOrEmpty(r.NavigateUri) && SafeHref(r.NavigateUri) is { } href)
                 t = $"<a href=\"{AttrEscape(href)}\">{t}</a>";
             sb.Append(t);
+        }
+
+        private static string SanitizeCssFontFamily(string family)
+        {
+            var sb = new StringBuilder(family.Length);
+            foreach (char ch in family)
+                if (ch >= ' ' && ch != '\'' && ch != ';' && ch != '\\') sb.Append(ch);
+            return sb.ToString();
         }
 
         // Text content: & < > " as entities, everything past ASCII as a numeric reference by CODE POINT. HtmlEntity.Entitize

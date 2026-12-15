@@ -1,7 +1,21 @@
-﻿using Avalonia;
+﻿using System;
+using Avalonia;
 using AvaloniaRichEditor.Documents;
 
 namespace AvaloniaRichEditor.Controls;
+
+/// <summary>Event data for <see cref="RichEditor.HyperlinkClicked"/>.</summary>
+public sealed class HyperlinkClickedEventArgs : EventArgs
+{
+    /// <summary>Creates event data for the clicked link address.</summary>
+    public HyperlinkClickedEventArgs(string uri) => Uri = uri ?? throw new ArgumentNullException(nameof(uri));
+
+    /// <summary>The link address (<see cref="Run.NavigateUri"/>) that was activated.</summary>
+    public string Uri { get; }
+
+    /// <summary>Set to <see langword="true"/> to stop the editor from opening the address with the system shell.</summary>
+    public bool Handled { get; set; }
+}
 
 /// <summary>
 ///     Public hyperlink / selection helpers, so a host can build its own link UI (a toolbar button, a menu on
@@ -9,6 +23,25 @@ namespace AvaloniaRichEditor.Controls;
 /// </summary>
 public partial class RichEditor
 {
+    /// <summary>Raised when a hyperlink is clicked or opened (via click, context menu, or
+    /// <see cref="OpenLinkAtCaretAsync"/>), before the editor launches it with the system shell. Set
+    /// <see cref="HyperlinkClickedEventArgs.Handled"/> to <see langword="true"/> to handle custom schemes or override
+    /// the default browser launch.</summary>
+    public event EventHandler<HyperlinkClickedEventArgs>? HyperlinkClicked;
+
+    internal bool CanActivateLink(string? url) => !string.IsNullOrEmpty(url) && (IsOpenableUrl(url) || HyperlinkClicked != null);
+
+    private void ActivateLink(string url)
+    {
+        var handler = HyperlinkClicked;
+        if (handler != null)
+        {
+            var args = new HyperlinkClickedEventArgs(url);
+            handler(this, args);
+            if (args.Handled) return;
+        }
+        OpenUrl(url);
+    }
     /// <summary>
     ///     <see langword="true" /> when text, or a block of table cells, is selected.
     ///     A caret with no selection is <see langword="false" />.

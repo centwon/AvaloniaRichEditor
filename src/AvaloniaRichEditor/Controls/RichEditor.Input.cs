@@ -300,11 +300,13 @@ public partial class RichEditor
             return;
         }
 
-        // Click on a hyperlink opens it in the default browser instead of placing the caret.
-        var linkRun = GetLinkRunAtPoint(point);
+        // Click on a hyperlink opens it instead of placing the caret — unless Shift (extend selection)
+        // or Alt (place caret inside the link text to edit it) is held.
+        bool bypassLink = e.KeyModifiers.HasFlag(KeyModifiers.Shift) || e.KeyModifiers.HasFlag(KeyModifiers.Alt);
+        var linkRun = bypassLink ? null : GetLinkRunAtPoint(point);
         if (linkRun != null && !string.IsNullOrEmpty(linkRun.NavigateUri))
         {
-            OpenUrl(linkRun.NavigateUri!);
+            ActivateLink(linkRun.NavigateUri!);
             return;
         }
 
@@ -360,7 +362,8 @@ public partial class RichEditor
         }
 
         _caretPosition = GetPositionFromPoint(point);
-        _selectionStart = new TextPointer(_caretPosition.Paragraph, _caretPosition.Offset);
+        if (!e.KeyModifiers.HasFlag(KeyModifiers.Shift) || _selectionStart.Paragraph == null)
+            _selectionStart = new TextPointer(_caretPosition.Paragraph, _caretPosition.Offset);
         _selectionEnd = new TextPointer(_caretPosition.Paragraph, _caretPosition.Offset);
 
         // A single click on an inline image selects it (border + corner resize handle), mirroring
@@ -488,7 +491,7 @@ public partial class RichEditor
         if (_selectionStart != _selectionEnd)
         {
             if (Document != null) PushUndo();
-            DeleteSelection(); InvalidateVisual(); ResetCaretBlink(); return;
+            DeleteSelectionCore(); InvalidateVisual(); ResetCaretBlink(); return;
         }
         var p = _caretPosition.Paragraph;
         if (p != null)
@@ -574,6 +577,13 @@ public partial class RichEditor
     // any depth, so the drag looked like it did nothing at all.
     private void InvalidateResizedImageGeometry(object? owner)
     {
+        // An inline image resize mutates InlineImage.Width/Height without going through an edit, so
+        // _trustLayoutCache is true on move #2..N; evict the host paragraph's layout & height entries too.
+        if (owner is Paragraph hostPara)
+        {
+            _layoutCache.Remove(hostPara);
+            _heightCache.Remove(hostPara);
+        }
         var tb = owner switch
         {
             TableCell tc => tc.Parent as TableBlock,          // block image: parent is the cell
@@ -750,7 +760,8 @@ public partial class RichEditor
                 return;
             }
 
-            var hoverLink = GetLinkRunAtPoint(point);
+            var hoverLink = (e.KeyModifiers.HasFlag(KeyModifiers.Alt) || e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+                ? null : GetLinkRunAtPoint(point);
             Cursor = (hoverLink != null && !string.IsNullOrEmpty(hoverLink.NavigateUri))
                 ? HandCursor
                 : IbeamCursor;
@@ -1215,7 +1226,8 @@ public partial class RichEditor
         if (e.Key == Key.Left)
         {
             // At a paragraph start, step onto an adjacent image/table as a block caret (from its right = "after").
-            if (!shift && _caretPosition.Offset == 0 && AdjacentBlock(before: true) is { } lb)
+            // Read-only viewers skip the block caret (its handler above is !IsReadOnly) so arrows never trap on it.
+            if (!IsReadOnly && !shift && _caretPosition.Offset == 0 && AdjacentBlock(before: true) is { } lb)
             {
                 _caretBlock = lb; _caretBlockAfter = true;
                 ResetCaretBlink(); InvalidateVisual(); e.Handled = true; return;
@@ -1224,7 +1236,7 @@ public partial class RichEditor
             // "before" caret (symmetric with → entering the first cell from that caret). For a nested
             // table (Parent is a cell, not the document) the block caret doesn't apply, so fall through
             // to MoveCaretLeft, which crosses out via the recursive paragraph order.
-            if (!shift && _caretPosition.Offset == 0 && _caretPosition.Paragraph != null
+            if (!IsReadOnly && !shift && _caretPosition.Offset == 0 && _caretPosition.Paragraph != null
                 && FindCell(_caretPosition.Paragraph) is { } lc && lc.tb.Parent is FlowDocument
                 && ReferenceEquals(lc.tb.LogicalCells().First().cell.Para, _caretPosition.Paragraph))
             {
@@ -1238,14 +1250,14 @@ public partial class RichEditor
         }
         else if (e.Key == Key.Right)
         {
-            if (!shift && _caretPosition.Offset >= GetParagraphLength(_caretPosition.Paragraph) && AdjacentBlock(before: false) is { } rb)
+            if (!IsReadOnly && !shift && _caretPosition.Offset >= GetParagraphLength(_caretPosition.Paragraph) && AdjacentBlock(before: false) is { } rb)
             {
                 _caretBlock = rb; _caretBlockAfter = false;
                 ResetCaretBlink(); InvalidateVisual(); e.Handled = true; return;
             }
             // Inside a top-level table: → at the very end of the last cell steps onto the table's "after"
             // caret. A nested table falls through to MoveCaretRight (crosses out via paragraph order).
-            if (!shift && _caretPosition.Paragraph != null
+            if (!IsReadOnly && !shift && _caretPosition.Paragraph != null
                 && _caretPosition.Offset >= GetParagraphLength(_caretPosition.Paragraph)
                 && FindCell(_caretPosition.Paragraph) is { } rc && rc.tb.Parent is FlowDocument
                 && ReferenceEquals(LastParaOf(rc.tb.LogicalCells().Last().cell), _caretPosition.Paragraph))
@@ -1290,11 +1302,14 @@ public partial class RichEditor
             if (!shift && BlockAtY(ty) is { } ub && !CaretInBlock(ub))
             {
                 // HWP: ↑ arriving at a table steps INTO its last row (the column under the caret's x).
-                // An image has no text to enter, so it keeps the block caret.
+                // An image has no text to enter, so it keeps the block caret (editable mode only).
                 if (ub is TableBlock utb && TryEnterTableRow(utb, firstRow: false))
                 { ApplyCaretSelection(shift); InvalidateVisual(); e.Handled = true; return; }
-                _caretBlock = ub; _caretBlockAfter = true; // entering a block from below
-                ResetCaretBlink(); InvalidateVisual(); e.Handled = true; return;
+                if (!IsReadOnly)
+                {
+                    _caretBlock = ub; _caretBlockAfter = true; // entering a block from below
+                    ResetCaretBlink(); InvalidateVisual(); e.Handled = true; return;
+                }
             }
             _caretPosition = GetPositionFromPoint(new Point(_lastCaretPoint.X, ty));
             ApplyCaretSelection(shift);
@@ -1337,11 +1352,14 @@ public partial class RichEditor
             {
                 // HWP: ↓ arriving at a table steps INTO its first row (the column under the caret's x)
                 // rather than parking on the block caret beside it — from which a second ↓ then skipped
-                // the whole table. An image has no text to enter, so it keeps the block caret.
+                // the whole table. An image has no text to enter, so it keeps the block caret (editable mode only).
                 if (db is TableBlock dtb && TryEnterTableRow(dtb, firstRow: true))
                 { ApplyCaretSelection(shift); InvalidateVisual(); e.Handled = true; return; }
-                _caretBlock = db; _caretBlockAfter = false; // entering a block from above
-                ResetCaretBlink(); InvalidateVisual(); e.Handled = true; return;
+                if (!IsReadOnly)
+                {
+                    _caretBlock = db; _caretBlockAfter = false; // entering a block from above
+                    ResetCaretBlink(); InvalidateVisual(); e.Handled = true; return;
+                }
             }
             _caretPosition = GetPositionFromPoint(new Point(_lastCaretPoint.X, ty));
             ApplyCaretSelection(shift);
@@ -1376,7 +1394,7 @@ public partial class RichEditor
         }
         else if (e.Key == Key.Back)
         {
-            if (_selectionStart != _selectionEnd) DeleteSelection(); // a cell block, all of a table's too, is emptied (HWP)
+            if (_selectionStart != _selectionEnd) DeleteSelectionCore(); // a cell block, all of a table's too, is emptied (HWP)
             else if (_caretPosition.Offset > 0 && _caretPosition.Paragraph is { } bp)
             {
                 int nb = PrevCharBoundary(BuildPlain(bp), _caretPosition.Offset);
@@ -1436,7 +1454,7 @@ public partial class RichEditor
         }
         else if (e.Key == Key.Delete)
         {
-            if (_selectionStart != _selectionEnd) DeleteSelection(); // a cell block, all of a table's too, is emptied (HWP)
+            if (_selectionStart != _selectionEnd) DeleteSelectionCore(); // a cell block, all of a table's too, is emptied (HWP)
             else if (_caretPosition.Paragraph is { } dp && _caretPosition.Offset < GetParagraphLength(dp))
                 DeleteLocalText(dp, _caretPosition.Offset,
                     NextCharBoundary(BuildPlain(dp), _caretPosition.Offset) - _caretPosition.Offset);
@@ -1502,7 +1520,7 @@ public partial class RichEditor
                 // renders multi-line paragraphs) instead of a paragraph split.
                 if (shift)
                 {
-                    if (_selectionStart != _selectionEnd) DeleteSelection();
+                    if (_selectionStart != _selectionEnd) DeleteSelectionCore();
                     TryInsertTextCore(_caretPosition.Paragraph!, "\n", _caretPosition.Offset);
                     _caretPosition.Offset++;
                     _selectionStart = new TextPointer(_caretPosition.Paragraph, _caretPosition.Offset);
@@ -1521,7 +1539,7 @@ public partial class RichEditor
                     // The checkpoint was already taken above (Enter is always "structural"). Pushing a
                     // second one here cloned the same unchanged document twice, so one Enter cost two
                     // undo steps — the first Ctrl+Z appeared to do nothing.
-                    if (_selectionStart != _selectionEnd) DeleteSelection();
+                    if (_selectionStart != _selectionEnd) DeleteSelectionCore();
                     p = _caretPosition.Paragraph!;
                     // Auto-link a trailing URL token before the split, so the link lands in the left paragraph.
                     if (AutoLinkOnType) TryAutoLink(p, _caretPosition.Offset);

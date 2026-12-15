@@ -351,6 +351,8 @@ public partial class RichEditor
     /// selection highlights, or resize handles. Must run on the UI thread.</summary>
     public Avalonia.Media.Imaging.Bitmap RenderPrintPage(int pageIndex, double dpi = 96)
     {
+        if (!double.IsFinite(dpi) || dpi <= 0)
+            throw new ArgumentOutOfRangeException(nameof(dpi), dpi, "dpi must be a positive finite number.");
         double paperW = PaperWidth, paperH = PaperHeight, contentW = PaperContentWidth, contentH = PaperContentHeight;
         var breaks = ComputePageBreaks(contentW, contentH);
         if (pageIndex < 0 || pageIndex >= breaks.Count)
@@ -358,10 +360,14 @@ public partial class RichEditor
 
         double scale = dpi / 96.0;
         var pixels = new Avalonia.PixelSize(
-            (int)Math.Round(paperW * scale), (int)Math.Round(paperH * scale));
+            Math.Max(1, (int)Math.Round(paperW * scale)), Math.Max(1, (int)Math.Round(paperH * scale)));
         var rtb = new Avalonia.Media.Imaging.RenderTargetBitmap(pixels, new Vector(dpi, dpi));
-        using (var ctx = rtb.CreateDrawingContext())
-            DrawPrintPage(ctx, pageIndex, breaks);
+        try
+        {
+            using (var ctx = rtb.CreateDrawingContext())
+                DrawPrintPage(ctx, pageIndex, breaks);
+        }
+        finally { TrimLayoutCache(_layoutStamp); }
         return rtb;
     }
 
@@ -401,9 +407,12 @@ public partial class RichEditor
     /// at <paramref name="dpi"/> (300 default = print quality), as before 2026-09. Must run on the UI thread.</summary>
     public void SavePdf(System.IO.Stream stream, double dpi = 300)
     {
+        if (!double.IsFinite(dpi) || dpi <= 0)
+            throw new ArgumentOutOfRangeException(nameof(dpi), dpi, "dpi must be a positive finite number.");
         byte[]? vector = null;
         try { vector = RenderVectorPdf(); }
         catch (Exception ex) { RichEditorDiagnostics.Report(ex); }
+        finally { TrimLayoutCache(_layoutStamp); }
         if (vector != null)
         {
             var bytes = Formatters.PdfFontSubsetter.Subset(vector);
@@ -518,7 +527,7 @@ public partial class RichEditor
             int i = Math.Clamp((int)Math.Floor((view.Y - PageGap) / band), 0, br.Count - 1);
             // Clamp into the page's content slice: clicks on the top/bottom paper margin or in the gap
             // resolve to that page's first/last line instead of bleeding into the neighboring page.
-            double sliceLen = i + 1 < br.Count ? br[i + 1] - br[i] - 0.01 : double.MaxValue;
+            double sliceLen = i + 1 < br.Count ? Math.Max(0, br[i + 1] - br[i] - 0.01) : double.MaxValue;
             double local = Math.Clamp(view.Y - ContentTopView(i), 0, sliceLen);
             if (view.Y - ContentTopView(i) > sliceLen) local = Math.Max(0, sliceLen - BelowSliceInset);
             return new Point(view.X - PageContentOffsetX, br[i] + local);
@@ -527,7 +536,7 @@ public partial class RichEditor
         // rather than divide). A click in a gap clamps to the page above's last line.
         int p = 0;
         while (p < br.Count - 1 && view.Y >= PagedContentTopView(p + 1)) p++;
-        double len = (p + 1 < br.Count ? br[p + 1] - br[p] : double.MaxValue) - 0.01;
+        double len = p + 1 < br.Count ? Math.Max(0, br[p + 1] - br[p] - 0.01) : double.MaxValue;
         double loc = Math.Clamp(view.Y - PagedContentTopView(p), 0, len);
         if (view.Y - PagedContentTopView(p) > len) loc = Math.Max(0, len - BelowSliceInset);
         return new Point(view.X - NoChromeColX, br[p] + loc);
@@ -538,9 +547,19 @@ public partial class RichEditor
     // no intra-row table splits, no image scaling). The image branch must never touch img.Image —
     // the getter lazily decodes RawBytes (N6-2) and pagination has to stay decode-free.
     internal List<double> ComputePageBreaks(double contentWidth, double pageContentHeight)
+        => ComputePageBreaksCore(contentWidth, pageContentHeight, recordBlockMap: false);
+
+    private List<double> ComputePageBreaksCore(double contentWidth, double pageContentHeight, bool recordBlockMap)
     {
         var breaks = new List<double> { 0 };
         if (Document == null || pageContentHeight <= 0) return breaks;
+
+        int n = Document.Blocks.Count, bi = 0;
+        if (recordBlockMap && (_blockStarts == null || _blockStarts.Length != n + 1))
+        {
+            _blockStarts = new double[n + 1];
+            _blockMapBlocks = new Block[n];
+        }
 
         double y = 0;         // continuous doc-space offset (mirrors MeasureContentHeight)
         double pageStart = 0; // doc-space y where the current page began
@@ -558,6 +577,7 @@ public partial class RichEditor
 
         foreach (var block in Document.Blocks)
         {
+            if (recordBlockMap) { _blockStarts![bi] = y; _blockMapBlocks![bi++] = block; }
             y += TopGapOf(block);
             // Block height + layout objects come from the single source (G1 BlockExtent), so the
             // vertical advance here can never drift from MeasureContentHeight / the hit-tests. Only the
@@ -605,6 +625,12 @@ public partial class RichEditor
                 PlaceAtom(height);
             }
             y += block.MarginBottom;
+        }
+        if (recordBlockMap)
+        {
+            _blockStarts![n] = y;
+            _blockMapWidth = contentWidth;
+            _blockMapValid = true;
         }
         return breaks;
     }

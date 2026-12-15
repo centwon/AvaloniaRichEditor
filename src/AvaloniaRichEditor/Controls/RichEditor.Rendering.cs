@@ -91,7 +91,8 @@ public partial class RichEditor
             {
                 // Every edit funnels through InvalidateMeasure (NotifyStatus), so recomputing the page
                 // breaks here keeps them fresh for render and hit-testing without extra invalidation.
-                _pageBreaks = ComputePageBreaks(PaperContentWidth, PaperContentHeight);
+                // Recording the block map here enables O(log N) hover/click hit-testing in page view too.
+                _pageBreaks = ComputePageBreaksCore(PaperContentWidth, PaperContentHeight, recordBlockMap: true);
                 double pw = noWidth ? PaperWidth + 2 * PageGap : Math.Max(availableSize.Width, PaperWidth);
                 _measuredHeight = Math.Max(MinHeight, PageGap + _pageBreaks.Count * (PaperHeight + PageGap));
                 return new Size(pw, _measuredHeight);
@@ -149,6 +150,7 @@ public partial class RichEditor
         // screen (a closed tab) stayed alive, repainting. Focus restarts the blink when it comes back.
         _caretTimer.Stop();
         _layoutPruneTimer?.Stop();
+        CloseOpenContextMenu();
         if (_cullScroller != null)
         {
             _cullScroller.ScrollChanged -= OnHostScrollChanged;

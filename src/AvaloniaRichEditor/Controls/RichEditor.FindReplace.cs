@@ -148,19 +148,42 @@ public partial class RichEditor
         var cmp = matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         // Nothing to replace: no undo step and no "modified" flag (both came from the checkpoint below).
         if (!paras.Exists(p => BuildPlain(p).Contains(query, cmp))) return 0;
+
+        string normalized = replacement ?? string.Empty;
+        if (normalized.Contains('\r')) normalized = normalized.Replace("\r\n", "\n").Replace('\r', '\n');
+
         PushUndo();
-        _caretPosition = new TextPointer(paras[0], 0);
-        CollapseSelectionToCaret();
         int count = 0;
-        while (count <= 1_000_000)
+        Paragraph? lastPara = null;
+        int lastOff = 0;
+        foreach (var p in paras)
         {
-            var cur = GetAllParagraphsInOrder();
-            int pi = _caretPosition.Paragraph != null ? cur.IndexOf(_caretPosition.Paragraph) : -1;
-            if (!FindCore(query, matchCase, backwards: false, wrap: false, fromPi: pi, fromOff: _caretPosition.Offset)) break;
-            ReplaceSelectionText(replacement);
-            count++;
+            string plain = BuildPlain(p);
+            int searchFrom = 0;
+            int delta = 0;
+            while (count < 1_000_000 && searchFrom <= plain.Length)
+            {
+                int idx = plain.IndexOf(query, searchFrom, cmp);
+                if (idx < 0) break;
+                int curPos = idx + delta;
+                DeleteLocalText(p, curPos, query.Length);
+                if (normalized.Length > 0)
+                    TryInsertTextCore(p, normalized, curPos);
+                delta += normalized.Length - query.Length;
+                lastPara = p;
+                lastOff = curPos + normalized.Length;
+                searchFrom = idx + query.Length;
+                count++;
+            }
         }
-        ResetCaretBlink(); // report where the caret ended up — each SelectMatch reported the match before its replacement
+        if (lastPara != null)
+        {
+            UpdateParents(Document);
+            MarkTextChanged();
+            _caretPosition = new TextPointer(lastPara, lastOff);
+            CollapseSelectionToCaret();
+        }
+        ResetCaretBlink();
         return count;
     }
 
@@ -234,7 +257,7 @@ public partial class RichEditor
 
     private void ReplaceSelectionText(string replacement)
     {
-        DeleteSelection();
+        DeleteSelectionCore();
         // The model's line break is '\n', as TypeText normalizes: a host's "\r\n" left a raw '\r' in the run.
         if (replacement != null && replacement.Contains('\r')) replacement = replacement.Replace("\r\n", "\n").Replace('\r', '\n');
         if (!string.IsNullOrEmpty(replacement) && _caretPosition.Paragraph != null)

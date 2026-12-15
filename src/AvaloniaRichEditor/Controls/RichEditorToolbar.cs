@@ -143,11 +143,34 @@ public partial class RichEditorToolbar : UserControl
         Build();
     }
 
+    private RichEditor? _subscribedTarget;
+
+    private void SubscribeTarget(RichEditor? rt)
+    {
+        if (ReferenceEquals(_subscribedTarget, rt)) return;
+        UnsubscribeTarget();
+        if (rt == null) return;
+        rt.StatusChanged += OnTargetStatusChanged;
+        rt.PropertyChanged += OnTargetPropertyChanged;
+        rt.FindUiChanged += OnTargetFindUiChanged;
+        _subscribedTarget = rt;
+    }
+
+    private void UnsubscribeTarget()
+    {
+        if (_subscribedTarget is not { } old) return;
+        old.StatusChanged -= OnTargetStatusChanged;
+        old.PropertyChanged -= OnTargetPropertyChanged;
+        old.FindUiChanged -= OnTargetFindUiChanged;
+        _subscribedTarget = null;
+    }
+
     /// <inheritdoc/>
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
         RichEditorLocalization.LanguageChanged += OnLanguageChanged;
+        SubscribeTarget(Target);
         Sync();
     }
 
@@ -156,6 +179,7 @@ public partial class RichEditorToolbar : UserControl
     {
         base.OnDetachedFromVisualTree(e);
         RichEditorLocalization.LanguageChanged -= OnLanguageChanged;
+        UnsubscribeTarget();
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)
@@ -185,18 +209,7 @@ public partial class RichEditorToolbar : UserControl
         }
         if (change.Property == TargetProperty)
         {
-            if (change.OldValue is RichEditor old)
-            {
-                old.StatusChanged -= OnTargetStatusChanged;
-                old.PropertyChanged -= OnTargetPropertyChanged;
-                old.FindUiChanged -= OnTargetFindUiChanged;
-            }
-            if (change.NewValue is RichEditor rt)
-            {
-                rt.StatusChanged += OnTargetStatusChanged;
-                rt.PropertyChanged += OnTargetPropertyChanged;
-                rt.FindUiChanged += OnTargetFindUiChanged;
-            }
+            SubscribeTarget(change.NewValue as RichEditor);
             Build(); // font list comes from the target, so rebuild
             Sync();
         }
@@ -214,6 +227,7 @@ public partial class RichEditorToolbar : UserControl
               || e.Property == RichEditor.AllowFindReplaceProperty) ApplyFlags();
         else if (e.Property == RichEditor.PageSizeProperty
               || e.Property == RichEditor.PageOrientationProperty
+              || e.Property == RichEditor.PageMarginProperty
               || e.Property == RichEditor.ShowPageBoundariesProperty) SyncPage();
     }
 
@@ -235,6 +249,9 @@ public partial class RichEditorToolbar : UserControl
     private static void DisableButtonFocus(Control c)
     {
         if (c is Button b) b.Focusable = false;
+        if (ToolTip.GetTip(c) is string tip && !string.IsNullOrEmpty(tip)
+            && string.IsNullOrEmpty(Avalonia.Automation.AutomationProperties.GetName(c)))
+            Avalonia.Automation.AutomationProperties.SetName(c, tip);
         foreach (var child in Avalonia.LogicalTree.LogicalExtensions.GetLogicalChildren(c))
             if (child is Control cc) DisableButtonFocus(cc);
     }
@@ -498,20 +515,18 @@ public partial class RichEditorToolbar : UserControl
         foreach (var c in items) wrap.Children.Add(c);
         if (TrailingItems.Count > 0) wrap.Children.Add(Div());
         foreach (var c in TrailingItems) AddHost(c);
-        // No toolbar button may take focus. The caret is only painted while the editor is focused, so a
-        // click hid it and sent the next keystroke to the button — the command still ran against the
-        // remembered caret position, which is why the buttons looked like they worked while typing had
-        // stopped. Done as one pass over the assembled strip rather than a flag in each factory, because
-        // several pickers (colour, lists, spacing, table insert) build their buttons inline. Runs after
-        // the trailing host items are in, so they get the same guarantee as the leading ones.
+        // No toolbar button may take focus, and every tipped control gets an accessible AutomationProperties.Name.
         foreach (var c in wrap.Children) DisableButtonFocus(c);
 
-        Content = new Border
+        var stripBorder = new Border
         {
             Background = new SolidColorBrush(Color.Parse("#F5F6F8")),
             Padding = new Thickness(8, 4),
             Child = wrap,
         };
+        // Explicit dark ink on the light toolbar strip prevents white-on-light text under Avalonia Dark theme.
+        Avalonia.Controls.Documents.TextElement.SetForeground(stripBorder, new SolidColorBrush(Color.Parse("#222222")));
+        Content = stripBorder;
         ApplyFlags();
     }
 
@@ -750,13 +765,30 @@ public partial class RichEditorToolbar : UserControl
             Padding = new Thickness(0, 1),
             BorderThickness = new Thickness(0),     // blends into the outer border
             Background = Brushes.Transparent,
+            Foreground = Brushes.Black,
             TextAlignment = Avalonia.Media.TextAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        void Commit() => ApplySpacingPercent(CurrentSpacingPercent());
-        _spacingBox.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) { Commit(); e.Handled = true; } };
-        _spacingBox.LostFocus += (_, _) => Commit();
+        void Commit(bool returnFocus)
+        {
+            int pct = System.Math.Clamp(CurrentSpacingPercent(), 100, 1000);
+            if (_spacingBox != null) _spacingBox.Text = pct + "%";
+            if (Target != null)
+            {
+                double curLs = Target.GetCaretFormat().LineSpacing;
+                int curPct = (int)System.Math.Round((double.IsNaN(curLs) || curLs <= 0 ? RichEditor.DefaultLineSpacing : curLs) * 100);
+                // Leaving the box unchanged (e.g. clicking in and out on a default 160% paragraph) must not push an edit/undo.
+                if (pct != curPct) Target.SetLineSpacing(pct / 100.0);
+            }
+            if (returnFocus) Target?.Focus();
+        }
+        _spacingBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Avalonia.Input.Key.Enter) { Commit(returnFocus: true); e.Handled = true; }
+            else if (e.Key == Avalonia.Input.Key.Escape) { Sync(); Target?.Focus(); e.Handled = true; }
+        };
+        _spacingBox.LostFocus += (_, _) => Commit(returnFocus: false);
         ToolTip.SetTip(_spacingBox, Loc("LineSpacing"));
         row.Children.Add(_spacingBox);
 
@@ -992,42 +1024,45 @@ public partial class RichEditorToolbar : UserControl
         ReflectPickerColor(highlight: true, f.Background ?? NoColorBrush);
 
         _suppress = true;
-        if (_sizeCombo != null) SelectByContent(_sizeCombo, SizeText(f.FontSize));
-        if (_fontCombo != null)
+        try
         {
-            // Runs without an explicit font fall back to the editor's DefaultFontFamily for
-            // rendering, so the combo shows that effective default as placeholder text instead of
-            // faking a selection (selecting would suggest the run carries the font explicitly).
-            if (f.FontFamily != null && _fontCombo.Items.Contains(f.FontFamily))
+            if (_sizeCombo != null) SelectByContent(_sizeCombo, SizeText(f.FontSize));
+            if (_fontCombo != null)
             {
-                _fontCombo.SelectedItem = f.FontFamily;
-                // Selected items render through the item template's own font; drop any placeholder font.
-                _fontCombo.ClearValue(TemplatedControl.FontFamilyProperty);
+                // Runs without an explicit font fall back to the editor's DefaultFontFamily for
+                // rendering, so the combo shows that effective default as placeholder text instead of
+                // faking a selection (selecting would suggest the run carries the font explicitly).
+                if (f.FontFamily != null && _fontCombo.Items.Contains(f.FontFamily))
+                {
+                    _fontCombo.SelectedItem = f.FontFamily;
+                    // Selected items render through the item template's own font; drop any placeholder font.
+                    _fontCombo.ClearValue(TemplatedControl.FontFamilyProperty);
+                }
+                else
+                {
+                    // No explicit font (falls back to the editor default) or a font not in the curated
+                    // list (e.g. from a loaded document): show the effective name as placeholder rather
+                    // than faking a selection. The placeholder uses the combo's OWN font (not the item
+                    // template), so set that to the named font — otherwise "맑은 고딕" renders in the theme
+                    // font (Inter) and looks nothing like the actual face. Scoped to the combo.
+                    _fontCombo.SelectedItem = null;
+                    string eff = f.FontFamily ?? EffectiveDefaultFamilyName(rt);
+                    _fontCombo.PlaceholderText = eff;
+                    _fontCombo.FontFamily = string.IsNullOrEmpty(eff) ? FontFamily.Default : new FontFamily(eff);
+                }
             }
-            else
+            if (_headingCombo != null) _headingCombo.SelectedIndex = Math.Min(f.Heading, 6);
+            if (_alignCombo != null) _alignCombo.SelectedIndex = f.Align switch
             {
-                // No explicit font (falls back to the editor default) or a font not in the curated
-                // list (e.g. from a loaded document): show the effective name as placeholder rather
-                // than faking a selection. The placeholder uses the combo's OWN font (not the item
-                // template), so set that to the named font — otherwise "맑은 고딕" renders in the theme
-                // font (Inter) and looks nothing like the actual face. Scoped to the combo.
-                _fontCombo.SelectedItem = null;
-                string eff = f.FontFamily ?? EffectiveDefaultFamilyName(rt);
-                _fontCombo.PlaceholderText = eff;
-                _fontCombo.FontFamily = string.IsNullOrEmpty(eff) ? FontFamily.Default : new FontFamily(eff);
-            }
+                TextAlignment.Center => 1,
+                TextAlignment.Right => 2,
+                TextAlignment.Justify => 3,
+                _ => 0,
+            };
+            SyncPage();         // reflect paper/orientation/zoom onto the built-in page controls (if present)
+            SyncFileActions();  // hide Import in the read-only view toolbar; Print until a host handles it
         }
-        if (_headingCombo != null) _headingCombo.SelectedIndex = Math.Min(f.Heading, 6);
-        if (_alignCombo != null) _alignCombo.SelectedIndex = f.Align switch
-        {
-            TextAlignment.Center => 1,
-            TextAlignment.Right => 2,
-            TextAlignment.Justify => 3,
-            _ => 0,
-        };
-        SyncPage();         // reflect paper/orientation/zoom onto the built-in page controls (if present)
-        SyncFileActions();  // hide Import in the read-only view toolbar; Print until a host handles it
-        _suppress = false;
+        finally { _suppress = false; }
     }
 
     // Display name of the font a run without explicit FontFamily actually renders with: the
@@ -1044,5 +1079,6 @@ public partial class RichEditorToolbar : UserControl
     {
         foreach (var it in cb.Items)
             if (it is ComboBoxItem ci && ci.Content?.ToString() == content) { cb.SelectedItem = ci; return; }
+        cb.SelectedItem = null;
     }
 }
