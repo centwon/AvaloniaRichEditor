@@ -351,7 +351,7 @@ public partial class RichEditorView : UserControl
         _statusInfo = Tb("#444444");
         _pageInfo = Tb("#444444");
         _pageInfo.Margin = new Thickness(0, 0, 12, 0);
-        _limitInfo = Tb("#CC6600");
+        _limitInfo = Tb("#9A4A00"); // >= 5.6:1 contrast on #EEEEEE (WCAG AA)
         _limitInfo.Margin = new Thickness(0, 0, 12, 0);
 
         var panel = new DockPanel();
@@ -408,8 +408,13 @@ public partial class RichEditorView : UserControl
         // width on every TextChanged, and the paragraph height cache (one width per paragraph) then swapped between
         // the paper's and the screen's: each keystroke reshaped the whole document twice.
         _pageInfo.Text = Editor.IsPaged ? string.Format(Loc("PageCountFormat"), Editor.GetPrintPageCount()) : "";
-        if (!string.IsNullOrEmpty(_limitInfo.Text) && Editor.GetImageCount() <= Editor.MaxRecommendedImages)
-            _limitInfo.Text = ""; // cleared once back within bounds
+        if (!string.IsNullOrEmpty(_limitInfo.Text))
+        {
+            if (Editor.GetImageCount() <= Editor.MaxRecommendedImages)
+                _limitInfo.Text = ""; // cleared once back within bounds
+            else
+                UpdateImageWarning(); // re-localize when language changed while warning is shown
+        }
     }
 
     private void UpdateCounts()

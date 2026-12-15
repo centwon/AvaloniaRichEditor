@@ -33,13 +33,56 @@ namespace AvaloniaRichEditor.Formatters
             "figure","figcaption","header","footer","main","aside","pre","caption"
         };
 
-        // Shared across all parses: a new HttpClient per <img> leaks sockets. Auto-redirect is disabled
-        // so every redirect hop is re-validated against SSRF (private/loopback/link-local hosts).
+        // Shared across all parses: a new HttpClient per <img> leaks sockets. Auto-redirect and cookies are
+        // disabled, and ConnectCallback resolves + validates the target IP directly on the socket to prevent
+        // DNS rebinding (TOCTOU) and SSRF against loopback/private/link-local hosts.
         private static readonly System.Net.Http.HttpClient Http = new(new System.Net.Http.SocketsHttpHandler
         {
             AllowAutoRedirect = false,
+            UseCookies = false,
             PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+            ConnectCallback = ConnectSafeRemoteAsync,
         }) { Timeout = TimeSpan.FromSeconds(5) };
+
+        private static async System.Threading.Tasks.ValueTask<System.IO.Stream> ConnectSafeRemoteAsync(
+            System.Net.Http.SocketsHttpConnectionContext context, System.Threading.CancellationToken ct)
+        {
+            string host = context.DnsEndPoint.Host;
+            System.Net.IPAddress[] addresses;
+            if (System.Net.IPAddress.TryParse(host, out var literalIp))
+            {
+                addresses = [literalIp];
+            }
+            else
+            {
+                addresses = await System.Net.Dns.GetHostAddressesAsync(host, ct).ConfigureAwait(false);
+                if (addresses.Length == 0)
+                    throw new System.Net.Http.HttpRequestException("Remote host resolved to no addresses.");
+            }
+            foreach (var ip in addresses)
+                if (IsPrivateOrRestrictedAddress(ip))
+                    throw new System.Net.Http.HttpRequestException("Blocked remote image connection to restricted IP.");
+
+            Exception? lastError = null;
+            foreach (var ip in addresses)
+            {
+                var socket = new System.Net.Sockets.Socket(ip.AddressFamily, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp)
+                {
+                    NoDelay = true
+                };
+                try
+                {
+                    await socket.ConnectAsync(new System.Net.IPEndPoint(ip, context.DnsEndPoint.Port), ct).ConfigureAwait(false);
+                    return new System.Net.Sockets.NetworkStream(socket, ownsSocket: true);
+                }
+                catch (Exception ex)
+                {
+                    socket.Dispose();
+                    lastError = ex;
+                }
+            }
+            throw lastError ?? new System.Net.Http.HttpRequestException("Unable to connect to remote host.");
+        }
         private static readonly TimeSpan RemoteImageBudget = TimeSpan.FromSeconds(5);
         private const int MaxRemoteRedirects = 5;
         // Only the first this-many distinct remote pictures are fetched; the rest are skipped like a failed fetch. All are
@@ -229,7 +272,7 @@ namespace AvaloniaRichEditor.Formatters
                     if (!Uri.TryCreate(url, UriKind.Absolute, out var current)) return (url, null);
                     for (int hop = 0; hop <= MaxRemoteRedirects; hop++)
                     {
-                        if (!await IsSafeRemoteUriAsync(current, cts.Token).ConfigureAwait(false)) return (url, null);
+                        if (!IsSafeRemoteUri(current)) return (url, null);
                         using var resp = await Http.GetAsync(current, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
                         int code = (int)resp.StatusCode;
                         if (code is 301 or 302 or 303 or 307 or 308)
@@ -336,7 +379,20 @@ namespace AvaloniaRichEditor.Formatters
                     && !string.IsNullOrEmpty(prev.Text)
                     && !prev.Text.EndsWith(" ", StringComparison.Ordinal)
                     && !prev.Text.EndsWith("\n", StringComparison.Ordinal))
-                    p.Inlines.Add(new Run { Text = " " });
+                {
+                    bool spaceHasLink = !string.IsNullOrEmpty(linkUri);
+                    p.Inlines.Add(new Run
+                    {
+                        Text = " ",
+                        FontWeight = inh.Weight,
+                        FontStyle = inh.Style,
+                        FontSize = inh.Size,
+                        FontFamily = inh.Family,
+                        TextDecorations = RunDecorations.Make(inh.Underline, inh.Strike),
+                        NavigateUri = linkUri,
+                        Foreground = spaceHasLink ? Brushes.Blue : inh.Color
+                    });
+                }
             }
 
             foreach (var child in node.ChildNodes)
@@ -492,7 +548,29 @@ namespace AvaloniaRichEditor.Formatters
                         for (int i = at; i < flow.Blocks.Count; i++)
                             if (flow.Blocks[i] is Paragraph made) ApplyBlockLeafFormat(child, name, made);
                     }
-                    else WalkBlocks(child, flow, childLink);
+                    else
+                    {
+                        // Inline wrapper (e.g. <span>/<b>/<a> inside a media-containing <h1>) keeps and merges
+                        // inherited text style so children don't fall back to unstyled 10pt Normal.
+                        InheritedTextStyle? childInh = null;
+                        if (!BlockOrMedia.Contains(name))
+                        {
+                            var cw = inh.Weight; var cs = inh.Style; var cc = inh.Color;
+                            double sz = inh.Size; IBrush? ignoredBg = null; var cfam = inh.Family;
+                            bool cunder = inh.Underline, cstrike = inh.Strike;
+                            if (name is "b" or "strong") cw = FontWeight.Bold;
+                            else if (name is "i" or "em") cs = FontStyle.Italic;
+                            else if (name == "u") cunder = true;
+                            else if (name is "s" or "strike" or "del") cstrike = true;
+                            ApplyInlineStyle(Attr(child, "style"), ref cw, ref cs, ref cc, ref sz, ref ignoredBg, ref cfam, ref cunder, ref cstrike);
+                            childInh = new InheritedTextStyle
+                            {
+                                Weight = cw, Style = cs, Color = cc, Size = sz,
+                                Family = cfam, Underline = cunder, Strike = cstrike,
+                            };
+                        }
+                        WalkBlocks(child, flow, childLink, childInh);
+                    }
                 }
                 else if (BlockLeaf.Contains(name))
                 {
@@ -652,8 +730,9 @@ namespace AvaloniaRichEditor.Formatters
         private static readonly System.Text.RegularExpressions.Regex RxTextAlign = new("text-align\\s*:\\s*(left|center|right|justify)");
         private static readonly System.Text.RegularExpressions.Regex RxCssSpace = new("[ \t\r\n\f\v]+");
         private static readonly System.Text.RegularExpressions.Regex RxFontWeight = new(@"(?<![\w-])font-weight\s*:\s*([^;]+)");
-        private static readonly System.Text.RegularExpressions.Regex RxUnderline = new("text-decoration[^;]*underline");
-        private static readonly System.Text.RegularExpressions.Regex RxLineThrough = new("text-decoration[^;]*line-through");
+        private static readonly TimeSpan CssRegexTimeout = TimeSpan.FromMilliseconds(100);
+        private static readonly System.Text.RegularExpressions.Regex RxUnderline = new("(?:^|;)\\s*text-decoration[^;]*underline", System.Text.RegularExpressions.RegexOptions.None, CssRegexTimeout);
+        private static readonly System.Text.RegularExpressions.Regex RxLineThrough = new("(?:^|;)\\s*text-decoration[^;]*line-through", System.Text.RegularExpressions.RegexOptions.None, CssRegexTimeout);
         // Colour and highlight are read at the start of a declaration only: matched anywhere, a `color:` inside a font family's
         // quoted name was the text colour (2026-11-08).
         private static readonly System.Text.RegularExpressions.Regex RxColor = new("(?:^|;)\\s*color\\s*:\\s*([^;]+)");
@@ -818,6 +897,7 @@ namespace AvaloniaRichEditor.Formatters
                     if (col >= MaxTableColumns) break;
                     Ensure(occupied[r], col);
                     while (col < occupied[r].Count && occupied[r][col]) col++;
+                    if (col >= MaxTableColumns) break;
                     // Both spans are attacker-controlled (any pasted web page is foreign input) and the
                     // occupancy grid is sized from them, so both need a ceiling. rowspan is naturally
                     // bounded by the rows that actually exist; colspan had none, so a single
@@ -1024,33 +1104,24 @@ namespace AvaloniaRichEditor.Formatters
             if (!string.IsNullOrEmpty(uri.UserInfo)) return false;
             string host = uri.DnsSafeHost;
             if (string.IsNullOrWhiteSpace(host)) return false;
-            if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
-                || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
-                || host.EndsWith(".local", StringComparison.OrdinalIgnoreCase)
-                || host.EndsWith(".internal", StringComparison.OrdinalIgnoreCase))
+            // Reject IPv6 zone IDs (e.g. [::1%251]): on .NET 10 ScopeId != 0 makes IsLoopback return false.
+            if (host.IndexOf('%') >= 0) return false;
+            string trimmed = host.TrimEnd('.');
+            if (string.IsNullOrWhiteSpace(trimmed)) return false;
+            if (trimmed.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+                || trimmed.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
+                || trimmed.EndsWith(".local", StringComparison.OrdinalIgnoreCase)
+                || trimmed.EndsWith(".internal", StringComparison.OrdinalIgnoreCase))
                 return false;
-            if (System.Net.IPAddress.TryParse(host, out var ip))
+            if (System.Net.IPAddress.TryParse(trimmed, out var ip))
                 return !IsPrivateOrRestrictedAddress(ip);
             return true;
         }
 
-        private static async System.Threading.Tasks.Task<bool> IsSafeRemoteUriAsync(Uri uri, System.Threading.CancellationToken ct)
-        {
-            if (!IsSafeRemoteUri(uri)) return false;
-            if (System.Net.IPAddress.TryParse(uri.DnsSafeHost, out _)) return true;
-            try
-            {
-                var addrs = await System.Net.Dns.GetHostAddressesAsync(uri.DnsSafeHost, ct).ConfigureAwait(false);
-                if (addrs.Length == 0) return false;
-                foreach (var a in addrs)
-                    if (IsPrivateOrRestrictedAddress(a)) return false;
-                return true;
-            }
-            catch { return false; }
-        }
-
         internal static bool IsPrivateOrRestrictedAddress(System.Net.IPAddress ip)
         {
+            if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 && ip.ScopeId != 0)
+                return true; // reject any scoped / zone-ID IPv6 address
             if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
             if (System.Net.IPAddress.IsLoopback(ip)
                 || ip.Equals(System.Net.IPAddress.Any)
@@ -1078,59 +1149,81 @@ namespace AvaloniaRichEditor.Formatters
                     return true;
                 var b = ip.GetAddressBytes();
                 if ((b[0] & 0xFE) == 0xFC) return true; // fc00::/7 ULA
-                if (b[0] == 0xFE && (b[1] & 0xC0) == 0x80) return true; // fe80::/10
+                if (b[0] == 0xFE && (b[1] & 0xC0) == 0x80) return true; // fe80::/10 link-local
                 if (b[0] == 0xFF) return true; // ff00::/8 multicast
+                // IPv4-compatible ::/96 (includes ::, ::1, ::127.0.0.1, ::10.0.0.1)
+                bool first12Zero = true;
+                for (int i = 0; i < 12; i++) if (b[i] != 0) { first12Zero = false; break; }
+                if (first12Zero) return true;
+                // IPv4-translated ::ffff:0:0:0/96
+                if (b[0] == 0 && b[1] == 0 && b[2] == 0 && b[3] == 0 && b[4] == 0 && b[5] == 0
+                    && b[6] == 0 && b[7] == 0 && b[8] == 0xFF && b[9] == 0xFF && b[10] == 0 && b[11] == 0)
+                    return true;
+                // NAT64 64:ff9b::/96 and 64:ff9b:1::/48
+                if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xFF && b[3] == 0x9B) return true;
+                // Discard-Only 100::/64
+                if (b[0] == 0x01 && b[1] == 0x00 && b[2] == 0 && b[3] == 0 && b[4] == 0 && b[5] == 0 && b[6] == 0 && b[7] == 0)
+                    return true;
+                // 6to4 2002::/16 and Teredo 2001::/32
+                if (b[0] == 0x20 && b[1] == 0x02) return true;
+                if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x00) return true;
             }
             return false;
+        }
+
+        // Canonicalizes a path component-by-component, resolving symlinks/junctions at every existing segment
+        // (up to 32 hops). Handles macOS /var -> /private/var, symlinked %TEMP%, and Unix multi-hop symlinks.
+        private static string? ResolveCanonicalPath(string path)
+        {
+            string full = System.IO.Path.GetFullPath(path);
+            for (int hops = 0; hops < 32; hops++)
+            {
+                string? root = System.IO.Path.GetPathRoot(full);
+                if (string.IsNullOrEmpty(root)) return full;
+                string rel = full.Substring(root.Length);
+                var parts = rel.Split(new[] { System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar },
+                    StringSplitOptions.RemoveEmptyEntries);
+                string cur = root;
+                bool restarted = false;
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    cur = System.IO.Path.Combine(cur, parts[i]);
+                    bool isLast = i == parts.Length - 1;
+                    System.IO.FileSystemInfo? info = System.IO.Directory.Exists(cur)
+                        ? new System.IO.DirectoryInfo(cur)
+                        : (isLast && System.IO.File.Exists(cur) ? new System.IO.FileInfo(cur) : null);
+                    if (info == null) continue;
+                    if (info.Attributes.HasFlag(System.IO.FileAttributes.ReparsePoint) || info.LinkTarget != null)
+                    {
+                        var target = info.ResolveLinkTarget(returnFinalTarget: true);
+                        if (target == null) return null; // unreadable or broken reparse point -> fail closed
+                        string resolved = System.IO.Path.GetFullPath(target.FullName);
+                        for (int j = i + 1; j < parts.Length; j++)
+                            resolved = System.IO.Path.Combine(resolved, parts[j]);
+                        if (string.Equals(resolved, full, StringComparison.Ordinal))
+                            return full;
+                        full = resolved;
+                        restarted = true;
+                        break;
+                    }
+                }
+                if (!restarted) return full;
+            }
+            return null; // symlink loop
         }
 
         internal static bool IsTempPath(string path)
         {
             try
             {
-                string tempRoot = System.IO.Path.GetFullPath(System.IO.Path.GetTempPath())
-                    .TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
-                // Resolve symlinks on %TEMP% itself (e.g. macOS /var -> /private/var) so the prefix matches resolved targets.
-                try
-                {
-                    if (new System.IO.DirectoryInfo(tempRoot).ResolveLinkTarget(returnFinalTarget: true) is { } rt)
-                        tempRoot = System.IO.Path.GetFullPath(rt.FullName)
-                            .TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
-                }
-                catch { /* keep un-resolved tempRoot */ }
-                string tempPrefix = tempRoot + System.IO.Path.DirectorySeparatorChar;
+                string? canonicalTemp = ResolveCanonicalPath(System.IO.Path.GetTempPath());
+                string? canonicalPath = ResolveCanonicalPath(path);
+                if (string.IsNullOrEmpty(canonicalTemp) || string.IsNullOrEmpty(canonicalPath)) return false;
+                string tempPrefix = canonicalTemp.TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar)
+                    + System.IO.Path.DirectorySeparatorChar;
                 var cmp = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
                     ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-
-                string full = System.IO.Path.GetFullPath(path);
-                if (!full.StartsWith(tempPrefix, cmp)) return false;
-
-                // Reject symlinks / junctions / reparse points under %TEMP% whose target escapes %TEMP%.
-                var fi = new System.IO.FileInfo(full);
-                if (fi.Exists && (fi.Attributes.HasFlag(System.IO.FileAttributes.ReparsePoint) || fi.LinkTarget != null))
-                {
-                    var finalTarget = fi.ResolveLinkTarget(returnFinalTarget: true);
-                    if (finalTarget == null) return false;
-                    string resolved = System.IO.Path.GetFullPath(finalTarget.FullName);
-                    if (!resolved.StartsWith(tempPrefix, cmp)) return false;
-                }
-                for (var dir = fi.Directory; dir != null; dir = dir.Parent)
-                {
-                    string dFull = System.IO.Path.GetFullPath(dir.FullName)
-                        .TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
-                    if (string.Equals(dFull, tempRoot, cmp)) break;
-                    if (!dFull.StartsWith(tempPrefix, cmp)) return false;
-                    if (dir.Exists && (dir.Attributes.HasFlag(System.IO.FileAttributes.ReparsePoint) || dir.LinkTarget != null))
-                    {
-                        var finalDir = dir.ResolveLinkTarget(returnFinalTarget: true);
-                        if (finalDir == null) return false;
-                        string resolvedDir = System.IO.Path.GetFullPath(finalDir.FullName)
-                            .TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
-                        if (!string.Equals(resolvedDir, tempRoot, cmp) && !resolvedDir.StartsWith(tempPrefix, cmp))
-                            return false;
-                    }
-                }
-                return true;
+                return canonicalPath.StartsWith(tempPrefix, cmp);
             }
             catch (Exception ex) { RichEditorDiagnostics.Report(ex); return false; }
         }

@@ -396,12 +396,13 @@ public class TextRange
     // Joins `source` into `target` — both siblings of `container` — and drops it from that list.
     private void MergeParagraphs(Paragraph target, Paragraph source, IList<Block> container)
     {
-        bool targetHasContent = target.Inlines.Any(i => i is not Run || !string.IsNullOrEmpty(((Run)i).Text));
+        bool targetHasAnyInline = target.Inlines.Count > 0;
         foreach (var inline in source.Inlines)
         {
             // An emptied second paragraph keeps a zero-length format run (KeepEmptiedFormat); don't append
-            // that zombie run onto a non-empty target, where it would hijack target's format if emptied later.
-            if (targetHasContent && inline is Run er && string.IsNullOrEmpty(er.Text)) continue;
+            // that zombie run onto a target that already has content (or its own emptied format run), where
+            // it would accumulate dead runs or hijack target's format if emptied later.
+            if (targetHasAnyInline && inline is Run er && string.IsNullOrEmpty(er.Text)) continue;
             inline.Parent = target;
             target.Inlines.Add(inline);
         }

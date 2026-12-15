@@ -22,13 +22,14 @@ internal class PrintPreviewWindow : Window
     private readonly System.Collections.Generic.List<Avalonia.Media.Imaging.Bitmap> _renderedPages = new();
 
     private static string Loc(string key) => RichEditorLocalization.GetString(key);
-    private static bool IsKorean => string.Equals(RichEditorLocalization.Language, "ko", StringComparison.OrdinalIgnoreCase);
+    private static string Lang => RichEditorLocalization.Language.ToLowerInvariant();
+    private static string DemoText(string en, string ko, string es) => Lang switch { "ko" => ko, "es" => es, _ => en };
 
     public PrintPreviewWindow(RichEditor editor)
     {
         _editor = editor;
         int pages = editor.GetPrintPageCount();
-        Title = $"{(IsKorean ? "인쇄 미리 보기" : "Print Preview")} — {pages}p";
+        Title = $"{DemoText("Print Preview", "인쇄 미리 보기", "Vista previa de impresión")} — {pages}p";
         Width = 900;
         Height = 1000;
 
@@ -51,8 +52,11 @@ internal class PrintPreviewWindow : Window
         printBtn.Click += async (_, _) => await GuardAsync(() =>
             OperatingSystem.IsWindowsVersionAtLeast(6, 1)
                 ? Print()
-                : throw new PlatformNotSupportedException("Printing requires Windows; use Save PDF instead."));
-        var pdfBtn = new Button { Content = IsKorean ? "PDF 저장" : "Save PDF", FontSize = 12 };
+                : throw new PlatformNotSupportedException(DemoText(
+                    "Printing requires Windows; use Save PDF instead.",
+                    "인쇄는 Windows에서만 지원됩니다. 대신 PDF 저장을 사용해 주세요.",
+                    "La impresión solo está disponible en Windows; utilice Guardar PDF.")));
+        var pdfBtn = new Button { Content = DemoText("Save PDF", "PDF 저장", "Guardar PDF"), FontSize = 12 };
         pdfBtn.Click += async (_, _) => await GuardAsync(SavePdfAsync);
         _status = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.Gray, FontSize = 12 };
 
@@ -71,22 +75,31 @@ internal class PrintPreviewWindow : Window
             HorizontalAlignment = HorizontalAlignment.Center
         };
         var paper = editor.GetPaperPixelSize();
-        for (int i = 0; i < pages; i++)
+        try
         {
-            var bmp = editor.RenderPrintPage(i);
-            _renderedPages.Add(bmp);
-            stack.Children.Add(new Border
+            for (int i = 0; i < pages; i++)
             {
-                BorderBrush = new SolidColorBrush(Color.Parse("#CFCFCF")),
-                BorderThickness = new Thickness(1),
-                BoxShadow = BoxShadows.Parse("0 1 10 0 #40000000"),
-                Child = new Image
+                var bmp = editor.RenderPrintPage(i);
+                _renderedPages.Add(bmp);
+                stack.Children.Add(new Border
                 {
-                    Source = bmp,
-                    Width = paper.Width,
-                    Height = paper.Height
-                }
-            });
+                    BorderBrush = new SolidColorBrush(Color.Parse("#CFCFCF")),
+                    BorderThickness = new Thickness(1),
+                    BoxShadow = BoxShadows.Parse("0 1 10 0 #40000000"),
+                    Child = new Image
+                    {
+                        Source = bmp,
+                        Width = paper.Width,
+                        Height = paper.Height
+                    }
+                });
+            }
+        }
+        catch
+        {
+            foreach (var bmp in _renderedPages) bmp.Dispose();
+            _renderedPages.Clear();
+            throw;
         }
         Closed += (_, _) =>
         {
@@ -95,7 +108,11 @@ internal class PrintPreviewWindow : Window
         };
 
         var dock = new DockPanel();
-        var barHost = new Border { Background = new SolidColorBrush(Color.Parse("#F5F6F8")), Child = bar };
+        var barHost = new ThemeVariantScope
+        {
+            RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Light,
+            Child = new Border { Background = new SolidColorBrush(Color.Parse("#F5F6F8")), Child = bar },
+        };
         DockPanel.SetDock(barHost, Dock.Top);
         dock.Children.Add(barHost);
         dock.Children.Add(new ScrollViewer
@@ -133,7 +150,7 @@ internal class PrintPreviewWindow : Window
             e.HasMorePages = page < total;
         };
         doc.Print();
-        _status.Text = IsKorean ? "인쇄를 보냈습니다." : "Sent to printer.";
+        _status.Text = DemoText("Sent to printer.", "인쇄를 보냈습니다.", "Enviado a la impresora.");
         return System.Threading.Tasks.Task.CompletedTask;
     }
 
@@ -143,11 +160,11 @@ internal class PrintPreviewWindow : Window
         {
             SuggestedFileName = "document.pdf",
             DefaultExtension = "pdf",
-            FileTypeChoices = new[] { new FilePickerFileType("PDF") { Patterns = new[] { "*.pdf" } } }
+            FileTypeChoices = new[] { new FilePickerFileType(Loc("FileFilterPdf")) { Patterns = new[] { "*.pdf" } } }
         });
         if (file == null) return;
         await using var stream = await file.OpenWriteAsync();
         _editor.SavePdf(stream); // UI thread by contract (renders pages)
-        _status.Text = IsKorean ? "PDF를 저장했습니다." : "PDF saved.";
+        _status.Text = DemoText("PDF saved.", "PDF를 저장했습니다.", "PDF guardado.");
     }
 }

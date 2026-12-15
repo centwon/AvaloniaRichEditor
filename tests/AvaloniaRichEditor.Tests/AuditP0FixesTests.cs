@@ -140,6 +140,29 @@ public class AuditP0FixesTests
     [Fact]
     public void DocumentPackage_DuplicateEntries_Skipped_AndTotalCapEnforced()
     {
+        // 1) Duplicate images/K1 entries in the same ZIP: first entry wins, duplicates are skipped
+        //    instead of overwriting or inflating total bytes.
+        using (var dupStream = new MemoryStream())
+        {
+            using (var zip = new ZipArchive(dupStream, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                var docEntry = zip.CreateEntry("document.json");
+                using (var w = new StreamWriter(docEntry.Open(), Encoding.UTF8))
+                    w.Write("{\"Version\":\"1.0\",\"Blocks\":[{\"Type\":\"Image\",\"ImageRef\":\"K1\"}],\"Images\":{\"K1\":{\"MimeType\":\"image/png\"}}}");
+
+                var e1 = zip.CreateEntry("images/K1");
+                using (var s = e1.Open()) s.Write(OnePixelPng);
+                // Second duplicate entry with different payload must be skipped.
+                var e2 = zip.CreateEntry("images/K1");
+                using (var s = e2.Open()) s.Write(new byte[800]);
+            }
+            dupStream.Position = 0;
+            var (_, pool) = DocumentPackage.ReadPackage(dupStream, maxPictureTotal: 500);
+            Assert.True(pool.TryGetValue("K1", out var entry));
+            Assert.Equal(OnePixelPng, entry.Bytes);
+        }
+
+        // 2) Total picture byte cap across distinct entries throws InvalidDataException.
         using var zipStream = new MemoryStream();
         using (var zip = new ZipArchive(zipStream, ZipArchiveMode.Create, leaveOpen: true))
         {
@@ -147,7 +170,6 @@ public class AuditP0FixesTests
             using (var w = new StreamWriter(docEntry.Open(), Encoding.UTF8))
                 w.Write("{\"Version\":\"1.0\",\"Blocks\":[{\"Type\":\"Image\",\"ImageRef\":\"K1\"},{\"Type\":\"Image\",\"ImageRef\":\"K2\"}],\"Images\":{\"K1\":{\"MimeType\":\"image/png\"},\"K2\":{\"MimeType\":\"image/png\"}}}");
 
-            // Two entries totaling 1200 bytes (> maxPictureTotal 1000).
             var e1 = zip.CreateEntry("images/K1");
             using (var s = e1.Open()) s.Write(new byte[600]);
             var e2 = zip.CreateEntry("images/K2");
@@ -272,12 +294,15 @@ public class AuditP0FixesTests
 
         ed.StartFormatPainter();
         Assert.True(ed.IsFormatPainterActive);
+        ed.BeginTableDraw(2, 3);
+        Assert.NotNull(typeof(RichEditor).GetField("_pendingTableDraw", NP)!.GetValue(ed));
         host.Click(new Point(4, 4), MouseButton.Right);
         Assert.NotNull(typeof(RichEditor).GetField("_openContextMenu", NP)!.GetValue(ed));
 
         ed.IsReadOnly = true;
 
         Assert.False(ed.IsFormatPainterActive);
+        Assert.Null(typeof(RichEditor).GetField("_pendingTableDraw", NP)!.GetValue(ed));
         Assert.Null(typeof(RichEditor).GetField("_openContextMenu", NP)!.GetValue(ed));
     }
 
@@ -323,18 +348,19 @@ public class AuditP0FixesTests
     {
         var ed = new RichEditor { ViewMode = RichEditorViewMode.Page, PageSize = RichEditorPageSize.A4 };
         var (host, toolbar) = InteractionHost.CreateWithToolbar(ed);
-        toolbar.ToolbarLevel = ToolbarLevel.Maximum;
-        toolbar.ShowPageControls = true;
-        host.Pump();
+        using (host)
+        {
+            toolbar.ToolbarLevel = ToolbarLevel.Maximum;
+            toolbar.ShowPageControls = true;
+            host.Pump();
 
-        // Programmatic PageMargin change must update _marginLabel without manually calling RefreshPageControls().
-        ed.PageMargin = new PageMargins(20);
-        var marginLabel = typeof(RichEditorToolbar).GetField("_marginLabel", NP)!.GetValue(toolbar) as TextBlock;
-        Assert.NotNull(marginLabel);
-        Assert.Equal(RichEditorLocalization.GetString("MarginWide"), marginLabel!.Text);
-
+            // Programmatic PageMargin change must update _marginLabel without manually calling RefreshPageControls().
+            ed.PageMargin = new PageMargins(20);
+            var marginLabel = typeof(RichEditorToolbar).GetField("_marginLabel", NP)!.GetValue(toolbar) as TextBlock;
+            Assert.NotNull(marginLabel);
+            Assert.Equal(RichEditorLocalization.GetString("MarginWide"), marginLabel!.Text);
+        }
         // Detaching the toolbar from the visual tree must unsubscribe from Target so Target does not root it.
-        host.Dispose();
         Assert.Null(typeof(RichEditorToolbar).GetField("_subscribedTarget", NP)!.GetValue(toolbar));
     }
 

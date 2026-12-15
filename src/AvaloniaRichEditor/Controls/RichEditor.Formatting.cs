@@ -250,6 +250,7 @@ public partial class RichEditor
         UpdateParents(Document);
         InvalidateMeasure(); // the list gutter moves the wrap width, and so the height
         InvalidateVisual();
+        NotifyStatus();
     }
 
     // Turning a list off clears the WHOLE list state, not just the kind: a level left behind keeps indenting the
@@ -584,6 +585,7 @@ public partial class RichEditor
             PushUndo();
             targetRun.NavigateUri = url;
             InvalidateVisual();
+            NotifyStatus();
             return;
         }
         // The selection — or, with none, the caret's word (at a word boundary: the text typed next), like every

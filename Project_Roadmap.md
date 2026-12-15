@@ -10,9 +10,14 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
 
 ---
 
-## ✅ 현재 상태 (2026-12-15)
+## ✅ 현재 상태 (2026-12-16)
 
-- **전수조사 잔여 보안·Medium/Low 세부 결함·성능·현지화 보완**(2026-12-15, 미릴리스 — API 변경 없음):
+- **2차 재전수조사(v2) 회귀·보안·다크테마·CI·문서·테스트 일괄 보완**(2026-12-16, 미릴리스 — API 변경 없음):
+  ① PR #116 회귀 2건 수정: `RichEditor.Rendering` 쪽 보기(`IsPaged`) 오프스크린 캐럿 추적(`ResolveOffscreenCaret`) 및 중첩/인라인 표 `IsWithin` 컬링 복구, `ImageDisplayCache` 프레임 단위 고수위 추적(`BeginFrame()`)으로 다중 크기 스래싱·헤더 미인식 재디코드 제거 및 `PictureToDraw` `double` 클램프.
+  ② 보안·포매터: `HtmlDocumentFormatter` `SocketsHttpHandler.ConnectCallback` DNS 고정 + `UseCookies=false` + IPv6 Zone ID(`ScopeId != 0`)·특수 대역(`::/96`, NAT64, 6to4, Teredo, Discard)·끝 점(`localhost.`) 차단, `IsTempPath` 전 구간 심볼릭 링크 정규화(`ResolveCanonicalPath`), `RxUnderline`/`RxLineThrough` 앵커+타임아웃, `WalkBlocks` 중첩 인라인 래퍼·`TakeSpace` 스타일 상속, `HtmlDocumentFormatter.Writer` `NaN` 여백 가드, `ImageInfo` JPEG DNL `0xFF 0x00`·ICO `>256` 차단, `RtfDocumentFormatter` `\par`/`\sect`/`\itap`/`\pn` 목적지 가드·`BuildTable` `rowCount`·`ApplyMerges` O(R×C) 단일 병합·`FinalizePict` `TooLargeToDecode`, `DocumentPackage.Load` `EnsureDocumentShape`.
+  ③ 코어·크롬·데모·CI·문서: `Alt+Click` 선택 링크 활성화 차단, `SelectAll()`/`FocusDocumentEnd()` `LastDocumentParagraph()` 인라인 표 뒤 텍스트 포함, `FindNext`/`ReplaceAll` 블록 선택 해제·분리 셀 스킵, `PastePlainTextAsync` 세대 번호, `CancelAllInteractiveModes` `_preeditText` 초기화, 직접 `Document =` 대입 시 `_documentLoadGeneration++`, 이미지 블록↔인라인 전환 시 `AltText` 보존, `CanActivateLink` 기준 `HandCursor`/클릭 판정, `RemoveList`/`DeleteBlock`/`SetHyperlink`/`TrySetHyperlinkAt` `NotifyStatus()`. `RichEditorToolbar`·`PrintPreviewWindow` `ThemeVariantScope(Light)` 적용, `OnAttachedToVisualTree` 재구축, `_margin*` null 정리, 표 피커 `Flyout.Opened`+`Post` 포커스, FindBar `Alt+C`/`Ctrl+H`/`Ctrl+F`, `_limitInfo` 재현지화·AA 대비, `BenchHarness` AOT 리플렉션 제거. `.github/workflows/ci.yml` `TreatWarningsAsErrors`·PR `pack`·릴리스 태그/Unshipped 검증 추가. `DOCUMENT_FORMAT.md`·`CLAUDE.md`·`ARCHITECTURE.md`·`Project_Roadmap.md` 동기화.
+  `AuditV2FixesTests` + `AuditV2RenderTests` 추가 및 기존 약한 테스트 4건 보강.
+- **전수조사 잔여 보안·Medium/Low 세부 결함·성능·현지화 보완**(2026-12-15, **#116 병합** `541029f` — API 변경 없음):
   ① 보안: `HtmlDocumentFormatter` 원격 이미지 자동 리다이렉트 해제·홉별 SSRF 검증(사설/루프백/링크로컬/메타데이터/IPv6 ULA/비http(s)/userinfo 차단), `IsTempPath` 심볼릭 링크·재분석 지점(`ReparsePoint`) 탈출 차단.
   ② 이미지·PDF·포매터·모델: `ImageInfo` OS/2 BMP(`BITMAPCOREHEADER`)·JPEG DNL(`0xFFDC`)·`.ico` 내부 PNG/DIB 크기 파싱(100 MP 우회 차단), `PdfFontSubsetter` 페이지/Form XObject별 `/Font` 매핑 분리, HTML `<p>`/`<h1>`..`<h6>`/`<li>` 인라인 글자 스타일 상속·미디어 포함 제목 크기/굵기·겹친 병합 `EnsureSpanConsistency()`, RTF DIB 팔레트 오버플로 방어·문단 `\cbpat`·검정 셀 배경(`#FF000000`)·셀 후속 문단 `\par \pard\intbl`, `TextRange.CoalesceRuns` `Opacity`/`Overline`/`Baseline` 비교.
   ③ 성능·코어·현지화·접근성: `DrawDocumentBlocks` `_blockStarts` 이진 탐색 스킵(목록 `HardLineBreaks` 되감기·오프스크린 캐럿 보존), `SetListType` O(B+N log N)·단일 줄 제자리 갱신, `SetListType`/`TryAutoList`/표 행·열 명령 `NotifyStatus()` 추가, 비동기 로드/붙여넣기 세대 번호·`InsertImageFromFileAsync` 문서 스냅샷·`TryGetTextAsync` 예외 방어, `UndoManager` Undo+Redo 통합 예산 및 `ImageDisplayCache` 비트맵 합산, `ImageDisplayCache` 크기 오버플로 클램프·대형 비트맵 다운그레이드, `RichEditorAutomationPeer`·파일 대화상자 필터 3개 언어(`en`/`ko`/`es`) 현지화, 표 크기 피커 키보드 조작·찾기 막대 `Alt+C`.
@@ -35,9 +40,8 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
   ② `RichEditor.HyperlinkClicked` (`HyperlinkClickedEventArgs`: `Uri`, `Handled`) 추가 — 좌클릭·우클릭 "링크 열기"·`OpenLinkAtCaretAsync()` 단일 경로(`ActivateLink`), 구독 시 우클릭 메뉴에서 커스텀 스킴(`entry:...`)도 활성화. `Alt+클릭`은 링크 안 캐럿 배치, `Shift+클릭`은 선택 확장(링크 실행 억제).
   ③ `Run.Tag` (`string?`) 추가 — 분할·병합(`RunFormatEquals`)·타이핑·Undo/Redo·내부 복사/붙여넣기·JSON/`.flow`(`"Tag"`, null 생략)·HTML(`data-are-tag`) 왕복에서 보존, `ClearFormatting()`과 포맷 페인터는 건드리지 않음. 함께 `HtmlDocumentFormatter.ParseInline`의 공백 전용 `#text` 노드가 감싸는 인라인 서식(배경·링크·`data-are-tag` 등)을 유지하도록 수정.
   `Issue114ApiTests` 16건 추가(반증 5건 빨강 확인), `PublicAPI.Unshipped.txt`·`docs/DOCUMENT_FORMAT.md`·`CHANGELOG.md` 갱신.
-- **1.4.1 게시 준비**(2026-12-05, `release/1.4.1`): 고침만 — #110(빈 문단 서식)·#111(목록 켠 뒤 삽입 소실). 버전 1.4.1, 패키지 릴리스 노트,
-  CHANGELOG [1.4.1] 마감, PublicAPI 변화 없음(Unshipped 비어 있음), README는 버전 무관. 포트도 같은 판(포트 `release/1.4.1`).
-  남은 것: PR 병합 → 태그 `v1.4.1` push → 패키지 페이지 확인 → `gh release create`(수동).
+- **1.4.1 게시 완료**(2026-12-05, **#113 병합** `25927d8`): 고침만 — #110(빈 문단 서식)·#111(목록 켠 뒤 삽입 소실). 버전 1.4.1, CHANGELOG [1.4.1] 마감, PublicAPI 변화 없음.
+- **게시 이력**: 0.9.0(07-12) → 1.0.0(07-31, API 동결) → 1.1.0(08-08) → 1.2.0/1.2.1(09-08) → 1.3.0(10-17) → 1.4.0(12-05) → 1.4.1(12-05, `25927d8`). 이후 미릴리스 병합: #115(이슈 #114 API 3종 + 전수조사 P0·P1·P2, `4a1f86e`) · #116(잔여 보안·성능·현지화, `541029f`). 다음 릴리스는 이슈 #114 공개 API 추가로 마이너(`1.5.0`) 대상.
 - **목록 켜기 뒤 삽입이 문서 밖으로**(2026-12-05, 미릴리스, **#111 병합** `54d972b`, 포트 PR #97 병합): 구조 불변식 퍼즈 2000시드의
   6 실패(473·484·578·1193·1438·1735) 원인. 끌어 놓은(또는 클릭한) 인라인 표·그림이 선택된 채
   목록을 켜면 `SetListType`이 호스트 문단을 `SplitByNewlines` 사본으로 바꾸는데(객체는 같은 인스턴스로 옮겨감)
@@ -69,15 +73,6 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
   첫 수정을 막아 "블록이 딸려온 뒤의 셀은 그 뒤 문단"으로 고침. 반증: 수정 빼면 Avalonia 9건·WinUI 3건 빨강.
   unit **1588** · render **93**(로컬 Windows, Release), WinUI **1,204**. 버전 1.4.0·PublicAPI 이관·CHANGELOG [1.4.0] 마감.
   → #109로 병합, `v1.4.0` 태그·nuget.org·GitHub Release 게시 완료(2026-12-05). 새 README는 #108.
-- **게시**: `v1.4.0`(2026-12-05) — nuget.org. 이력: 0.9.0(07-12) → 1.0.0(07-31, API 동결) → 1.1.0(08-08) →
-  1.2.0/1.2.1(09-08) → 1.3.0(10-17) → 1.4.0(12-05).
-- **main** = `54d972b`(#111, 2026-12-05). 열린 PR 없음. 1.4.0 뒤 병합: #108(README) · #110(빈 문단 서식) · #111(목록 켠 뒤 삽입).
-  1.4.0까지: #103(로드맵) · #106(목록 번호·기호 기준선, 12-03) · #107(WinUI 맞추기, 12-04) · #109(1.4.0 마감).
-  그 전(1.3.0 뒤): #85(블록 맵 히트테스트) · #87·#89(호스트 링크 API·주소 규칙) ·
-  #90(결함 수정·WinUI 동작 맞추기, 11-10) · #91·#93·#94(스페인어, 11-17~18) · #92(편집·표 정합성, 11-17) · #95(셀 블록 행 높이, 11-18).
-  이어서 #96(로드맵·CHANGELOG, 11-19) · #98(`IsDocumentEmpty`, 11-20) · #99(`SavePdf` 글꼴 크기, 11-22) ·
-  #102(로드맵 문구, 11-23) · #101(`SavePdf` TTC 글꼴, 11-23).
-  1.4.0 앞의 항목은 모두 1.4.0에 들어갔다. 미릴리스는 #110·#111(결함 수정뿐이라 다음 판은 패치, 게시 여부·시점은 사용자 몫).
 - **1.4.0 두 컨트롤 맞추기**(2026-12-03, `feat/1.4-parity`, 사용자 결정 = 범위 B): 외부 교차 검증 보고서를 코드로 대조한 뒤 진행.
   ① TSV: 새 표는 열 1,000 → 남은 칸만큼 행(포트 모양, 600×500이 600×416이던 것), 셀 채우기 행 추가도 칸 상한 안, 표 밖에서 걸친
   선택은 지우고 새 표(KanuDoc S14). ② 셀 병합 한 줄 잇기 = 모든 셀이 한 문단일 때만(포트 조건). `TsvAndMergeParityTests` 6(수정 전

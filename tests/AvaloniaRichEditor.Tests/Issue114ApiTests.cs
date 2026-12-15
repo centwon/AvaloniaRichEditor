@@ -405,6 +405,17 @@ public class Issue114ApiTests
         var publicRun = p.Inlines.OfType<Run>().First(r => r.Text!.Contains("public"));
         Assert.Equal(FontWeight.Bold, publicRun.FontWeight);
         Assert.Null(publicRun.Tag);
+
+        // Reverse direction: untagged italic source -> tagged target must NOT erase target's Tag.
+        Select(ed, p, 12, 18); // "public" (Tag == null)
+        ed.ToggleItalic();
+        Select(ed, p, 14, 14);
+        ed.StartFormatPainter();
+        Select(ed, p, 0, 6); // "secret" (Tag == "gm-only")
+        typeof(RichEditor).GetMethod("ApplyFormatPainterToSelection", NP)!.Invoke(ed, null);
+        var secretRun = p.Inlines.OfType<Run>().First(r => r.Text!.Contains("secret"));
+        Assert.Equal(FontStyle.Italic, secretRun.FontStyle);
+        Assert.Equal("gm-only", secretRun.Tag);
     }
 
     [AvaloniaFact]

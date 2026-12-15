@@ -12,7 +12,7 @@ namespace AvaloniaRichEditor.Tests;
 public class IconProviderTests
 {
     private static IEnumerable<object?> ButtonFaces(RichEditorToolbar tb) =>
-        ((Panel)((Border)tb.Content!).Child!).Children.OfType<Button>().Select(b => b.Content);
+        ((Panel)((Border)(tb.Content is ThemeVariantScope s ? s.Child! : tb.Content!)).Child!).Children.OfType<Button>().Select(b => b.Content);
 
     [AvaloniaFact]
     public void Provider_ReplacesToolbarGlyphs()

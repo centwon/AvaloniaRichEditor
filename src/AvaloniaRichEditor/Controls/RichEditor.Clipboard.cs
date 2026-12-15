@@ -229,12 +229,13 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
         if (clipboard == null) return;
         var pasteInto = Document;
+        int pasteGen = ++_pasteGeneration;
         string? text = null;
         try { text = await clipboard.TryGetTextAsync(); }
         catch (Exception ex) { RichEditorDiagnostics.Report(ex); }
         if (string.IsNullOrEmpty(text)) return;
-        // As PasteFromClipboardAsync: the await can outlast a document swap or a switch to read-only.
-        if (!ReferenceEquals(Document, pasteInto) || IsReadOnly) return;
+        // As PasteFromClipboardAsync: the await can outlast a document swap, read-only switch, or newer paste.
+        if (!ReferenceEquals(Document, pasteInto) || IsReadOnly || pasteGen != _pasteGeneration) return;
         PushUndo();
         InsertPlainText(text);
         ResetCaretBlink();

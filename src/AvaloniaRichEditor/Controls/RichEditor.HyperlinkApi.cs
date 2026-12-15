@@ -80,6 +80,7 @@ public partial class RichEditor
         PushUndo();
         run.NavigateUri = url;
         InvalidateVisual();
+        NotifyStatus();
         return true;
     }
 

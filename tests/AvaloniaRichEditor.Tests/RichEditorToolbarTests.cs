@@ -12,7 +12,7 @@ namespace AvaloniaRichEditor.Tests;
 public class RichEditorToolbarTests
 {
     private static Panel Strip(RichEditorToolbar tb) =>
-        (Panel)((Border)tb.Content!).Child!;
+        (Panel)((Border)(tb.Content is ThemeVariantScope s ? s.Child! : tb.Content!)).Child!;
 
     private static Button ButtonByContent(RichEditorToolbar tb, string content) =>
         Strip(tb).Children.OfType<Button>().First(b => Equals(b.Content, content));

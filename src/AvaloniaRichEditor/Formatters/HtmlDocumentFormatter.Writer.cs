@@ -154,11 +154,14 @@ namespace AvaloniaRichEditor.Formatters
             // web paste that page's vertical rhythm — the same reason data-are-empty exists. margin-left
             // is not here: it is Indent, and reading that from foreign HTML is long-standing behaviour.
             string Px(double v) => v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
-            if (p.MarginTop != 0) pStyle += $"margin-top:{Px(p.MarginTop)}px;";
-            if (p.MarginBottom != DefaultMarginBottom) pStyle += $"margin-bottom:{Px(p.MarginBottom)}px;";
-            if (p.MarginRight != 0) pStyle += $"margin-right:{Px(p.MarginRight)}px;";
-            if (p.MarginTop != 0 || p.MarginBottom != DefaultMarginBottom || p.MarginRight != 0)
-                extraAttr += $" data-are-m=\"{Px(p.MarginTop)},{Px(p.MarginBottom)},{Px(p.MarginRight)}\"";
+            double mt = double.IsFinite(p.MarginTop) ? p.MarginTop : 0;
+            double mb = double.IsFinite(p.MarginBottom) ? p.MarginBottom : DefaultMarginBottom;
+            double mr = double.IsFinite(p.MarginRight) ? p.MarginRight : 0;
+            if (mt != 0) pStyle += $"margin-top:{Px(mt)}px;";
+            if (mb != DefaultMarginBottom) pStyle += $"margin-bottom:{Px(mb)}px;";
+            if (mr != 0) pStyle += $"margin-right:{Px(mr)}px;";
+            if (mt != 0 || mb != DefaultMarginBottom || mr != 0)
+                extraAttr += $" data-are-m=\"{Px(mt)},{Px(mb)},{Px(mr)}\"";
             if (p.Inlines.Count == 0) extraAttr += " data-are-empty=\"1\"";
             sb.Append($"<{tag}{extraAttr} style=\"{pStyle}\">");
             // "First" means the first inline that writes anything: an empty run before the table writes nothing, and
@@ -532,8 +535,8 @@ namespace AvaloniaRichEditor.Formatters
             sb.Append("<img src=\"data:").Append(m).Append(";base64,");
             AppendBase64(sb, data);
             sb.Append('"');
-            if (!double.IsNaN(w) && w > 0) sb.Append(" width=\"").Append((int)w).Append('"');
-            if (!double.IsNaN(h) && h > 0) sb.Append(" height=\"").Append((int)h).Append('"');
+            if (double.IsFinite(w) && w > 0) sb.Append(" width=\"").Append((int)Math.Min(w, int.MaxValue)).Append('"');
+            if (double.IsFinite(h) && h > 0) sb.Append(" height=\"").Append((int)Math.Min(h, int.MaxValue)).Append('"');
             // The accessibility description. Standard HTML, so it also survives a paste into anything
             // else that understands <img alt>.
             if (!string.IsNullOrEmpty(alt)) sb.Append(" alt=\"").Append(AttrEscape(alt)).Append('"');

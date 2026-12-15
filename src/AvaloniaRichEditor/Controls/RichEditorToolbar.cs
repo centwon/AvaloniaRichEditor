@@ -171,6 +171,9 @@ public partial class RichEditorToolbar : UserControl
         base.OnAttachedToVisualTree(e);
         RichEditorLocalization.LanguageChanged += OnLanguageChanged;
         SubscribeTarget(Target);
+        // Rebuild on attach so any language, IsReadOnly, ViewMode, or Allow* change that happened
+        // before first attach or while detached (e.g. tab switch) is reflected on the strip.
+        Build();
         Sync();
     }
 
@@ -322,6 +325,7 @@ public partial class RichEditorToolbar : UserControl
         _spacingBox = null; _bulletPreview = _numberPreview = null;
         _tableBtn = _imageBtn = _dividerBtn = _findBtn = null;
         _zoomCombo = _paperCombo = _orientCombo = null; _exportBtn = _importBtn = _printBtn = null;
+        _marginBox = null; _marginLabel = null; _marginItems.Clear();
         _colorSwatch = _highlightSwatch = null; _colorIconHost = _highlightIconHost = null;
 
         // No target, no strip: the toolbar is hidden then (ApplyFlags) and the target's arrival rebuilds it, so a toolbar
@@ -524,9 +528,13 @@ public partial class RichEditorToolbar : UserControl
             Padding = new Thickness(8, 4),
             Child = wrap,
         };
-        // Explicit dark ink on the light toolbar strip prevents white-on-light text under Avalonia Dark theme.
-        Avalonia.Controls.Documents.TextElement.SetForeground(stripBorder, new SolidColorBrush(Color.Parse("#222222")));
-        Content = stripBorder;
+        // Scope the light toolbar strip to ThemeVariant.Light so FluentTheme Dark Button/ComboBox/TextBox
+        // control-theme foregrounds (white) do not override ink on the light #F5F6F8 background.
+        Content = new ThemeVariantScope
+        {
+            RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Light,
+            Child = stripBorder,
+        };
         ApplyFlags();
     }
 
@@ -649,6 +657,7 @@ public partial class RichEditorToolbar : UserControl
                 BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1),
                 Focusable = false, // see the Btn factory — the caret must survive a swatch click
             };
+            Avalonia.Automation.AutomationProperties.SetName(sw, hex);
             sw.Click += (_, _) => Apply(color);
             grid.Children.Add(sw);
         }
@@ -664,8 +673,11 @@ public partial class RichEditorToolbar : UserControl
 
         var hexRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         var hexBox = new TextBox { PlaceholderText = "#RRGGBB", Width = 110 };
+        Avalonia.Automation.AutomationProperties.SetName(hexBox, Loc(highlight ? "Highlight" : "TextColor") + " (#RRGGBB)");
+        void ApplyHex() { if (Color.TryParse(hexBox.Text, out var c)) Apply(c); }
+        hexBox.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) { ApplyHex(); e.Handled = true; } };
         var applyBtn = new Button { Content = Loc("Apply") };
-        applyBtn.Click += (_, _) => { if (Color.TryParse(hexBox.Text, out var c)) Apply(c); };
+        applyBtn.Click += (_, _) => ApplyHex();
         hexRow.Children.Add(hexBox);
         hexRow.Children.Add(applyBtn);
         panel.Children.Add(hexRow);
@@ -702,7 +714,8 @@ public partial class RichEditorToolbar : UserControl
         };
         ToolTip.SetTip(btn, Loc("InsertTable"));
 
-        btn.Flyout = PickerFlyout(new Flyout(), () =>
+        var tableFlyout = new Flyout();
+        btn.Flyout = PickerFlyout(tableFlyout, () =>
         {
         const int rows = 8, cols = 10;
         var cells = new Border[rows, cols];
@@ -745,7 +758,12 @@ public partial class RichEditorToolbar : UserControl
 
         var panel = new StackPanel { Spacing = 4, Focusable = true };
         Avalonia.Automation.AutomationProperties.SetName(panel, Loc("InsertTable"));
-        panel.AttachedToVisualTree += (_, _) => { Highlight(curR, curC); panel.Focus(); };
+        // Reset grid highlight and post Focus() after Popup/Flyout activation finishes.
+        tableFlyout.Opened += (_, _) =>
+        {
+            Highlight(0, 0);
+            Dispatcher.UIThread.Post(() => panel.Focus());
+        };
         panel.KeyDown += (_, e) =>
         {
             switch (e.Key)
@@ -830,6 +848,7 @@ public partial class RichEditorToolbar : UserControl
                 Background = Brushes.Transparent, BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(2),
                 VerticalAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center,
             };
+            Avalonia.Automation.AutomationProperties.SetName(b, Loc("LineSpacing") + (up ? " +" : " -"));
             b.Click += (_, _) => ApplySpacingPercent(CurrentSpacingPercent() + delta);
             return b;
         }

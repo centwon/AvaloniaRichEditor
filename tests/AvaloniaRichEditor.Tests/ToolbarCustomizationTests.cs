@@ -16,7 +16,7 @@ namespace AvaloniaRichEditor.Tests;
 public class ToolbarCustomizationTests
 {
     private static ComboBox[] Combos(RichEditorToolbar tb) =>
-        ((Panel)((Border)tb.Content!).Child!).Children.OfType<ComboBox>().ToArray();
+        ((Panel)((Border)(tb.Content is ThemeVariantScope s ? s.Child! : tb.Content!)).Child!).Children.OfType<ComboBox>().ToArray();
 
     // ---- the options actually reach the toolbar ----------------------------
 

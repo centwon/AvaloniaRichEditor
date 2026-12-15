@@ -153,11 +153,13 @@ public partial class RichEditor
         if (normalized.Contains('\r')) normalized = normalized.Replace("\r\n", "\n").Replace('\r', '\n');
 
         PushUndo();
+        _caretBlock = null; _selectedBlock = null; _selectedInline = null; _selectedInlineTable = null; _cellBlockMark = null;
         int count = 0;
         Paragraph? lastPara = null;
         int lastOff = 0;
         foreach (var p in paras)
         {
+            if (TextRange.TopLevelBlockOf(Document, p) == null) continue; // detached by an earlier replacement (e.g. removing U+FFFC InlineTable)
             string plain = BuildPlain(p);
             int searchFrom = 0;
             int delta = 0;
@@ -248,6 +250,7 @@ public partial class RichEditor
 
     private void SelectMatch(Paragraph p, int start, int length)
     {
+        _caretBlock = null; _selectedBlock = null; _selectedInline = null; _selectedInlineTable = null; _cellBlockMark = null;
         _selectionStart = new TextPointer(p, start);
         _selectionEnd = new TextPointer(p, start + length);
         _caretPosition = new TextPointer(p, start + length);

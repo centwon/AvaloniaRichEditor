@@ -272,7 +272,11 @@ internal sealed class RtfParser
             else if (c == '\\') ReadControl();
             else if (c == '\r' || c == '\n') _i++;            // RTF line breaks are not content
             else if (_st.Dest == Dest.ColorTable && c == ';') { CloseColorEntry(); _i++; }
-            else if (_st.Dest == Dest.Pict) { if (Uri.IsHexDigit(c)) _pictHex.Append(c); _i++; }
+            else if (_st.Dest == Dest.Pict)
+            {
+                if (Uri.IsHexDigit(c) && _pictHex.Length <= DocumentPackage.MaxPictureBytes * 2 + 2) _pictHex.Append(c);
+                _i++;
+            }
             else if (_st.Dest == Dest.FieldInst) { _fldInst.Append(c); _i++; }
             else if (_st.Dest == Dest.FontTable) { FontTableChar(c); _i++; }
             // Page chrome collects plain characters too — its text is ordinary text, just bound for the
@@ -424,9 +428,18 @@ internal sealed class RtfParser
             // text), but its control words still reach here. From the WinUI port.
             // The marker words also sit in Word's section-level {\*\pnseclvlN …} groups, which make no list: taken only
             // after a \pn (or level word) has made this paragraph one, they no longer leave a stray marker on body text.
-            case "pn": _para.ListType = ListKind.Bullet; _para.ListMarker = ListMarkerStyle.Default; break;
-            case "pnlvlblt": _para.ListType = ListKind.Bullet; break;
-            case "pnlvlbody": _para.ListType = ListKind.Ordered; break;
+            case "pn":
+                if (_st.Dest == Dest.Normal || (_stack.Count > 0 && _stack.Peek().Dest == Dest.Normal))
+                { _para.ListType = ListKind.Bullet; _para.ListMarker = ListMarkerStyle.Default; }
+                break;
+            case "pnlvlblt":
+                if (_st.Dest == Dest.Normal || (_stack.Count > 0 && _stack.Peek().Dest == Dest.Normal))
+                    _para.ListType = ListKind.Bullet;
+                break;
+            case "pnlvlbody":
+                if (_st.Dest == Dest.Normal || (_stack.Count > 0 && _stack.Peek().Dest == Dest.Normal))
+                    _para.ListType = ListKind.Ordered;
+                break;
             case "pndec": if (_para.ListType != ListKind.None) _para.ListMarker = ListMarkerStyle.Default; break;
             case "pnlcltr": if (_para.ListType != ListKind.None) _para.ListMarker = ListMarkerStyle.LowerAlpha; break;
             case "pnucltr": if (_para.ListType != ListKind.None) _para.ListMarker = ListMarkerStyle.UpperAlpha; break;
@@ -448,7 +461,7 @@ internal sealed class RtfParser
                 // Inside a header/footer a \par separates lines of a band this model stores as ONE line —
                 // it must not reach EndParagraph, which would append a paragraph to the DOCUMENT.
                 if (_st.Dest == Dest.PageChrome) { FlushRun(); _chromeText.Append(' '); break; }
-                EndParagraph();
+                if (_st.Dest == Dest.Normal) EndParagraph();
                 break;
             case "line": if (_st.Dest == Dest.Normal) _bytes.Add(10); break;
             // A \tab also TERMINATES a list marker's text (see armkb/armkn): that one is structure, so
@@ -522,7 +535,7 @@ internal sealed class RtfParser
 
             // A table inside a cell: the model nests (milestone A) and the writer emits these, so they
             // come back as a real nested TableBlock in the parent cell rather than flattened text.
-            case "itap": SetItap(p ?? 1); break;
+            case "itap": if (_st.Dest == Dest.Normal) SetItap(p ?? 1); break;
             case "nestcell": if (_st.Dest == Dest.Normal) EndNestedCell(); break;
             case "nestrow": EndNestedRow(); break; // see EndNestedRow: intentionally not destination-gated
             // The fallback copy of a nested table, for readers that can't nest. We can, so skip it —
@@ -1156,76 +1169,94 @@ internal sealed class RtfParser
     // MergeCells folds the (empty) covered cells into it and stamps the spans.
     private static void ApplyMerges(TableBlock tb, List<List<CellProps>>? props, List<List<int>>? cellxRows)
     {
-        // Geometry first: a row whose \cellx skips grid boundaries has a cell spanning them. This is how
-        // Word spells a horizontal merge, and the only spelling it renders correctly.
         var grid = UnionGrid(cellxRows);
+        var gridIndex = GridIndex(grid);
+
+        // Collect geometry-based horizontal spans first without mutating tb yet, so 2D merges (horizontal +
+        // vertical) can be applied in one O(spanArea) MergeCells call rather than triggering TableBlock's
+        // full-grid rescan on every already-merged anchor cell.
+        var geomEnd = new int[tb.Rows, tb.Columns]; // 0 = none, else endCol + 1
         if (grid != null && cellxRows != null)
         {
-            var gridIndex = GridIndex(grid);
             for (int r = 0; r < tb.Rows && r < cellxRows.Count; r++)
             {
                 var bounds = cellxRows[r];
                 int prev = 0;
                 foreach (int right in bounds)
                 {
-                    int start = prev == 0 ? 0 : gridIndex.GetValueOrDefault(prev, -1) + 1;
+                    int start = prev == 0 ? 0 : (gridIndex.TryGetValue(prev, out int pi) ? pi + 1 : -1);
                     int end = gridIndex.GetValueOrDefault(right, -1);
                     prev = right;
                     if (start < 0 || end < 0 || end <= start || start >= tb.Columns) continue;
                     if (end >= tb.Columns) end = tb.Columns - 1;
-                    // Re-merging a cell already covered by a vertical merge above would fight that one;
-                    // the covered-in-pairs contract says leave it to the flag pass.
-                    if (tb.IsCovered(r, start)) continue;
-                    tb.MergeCells(r, start, r, end);
+                    geomEnd[r, start] = end + 1;
                 }
             }
         }
 
-        if (props == null) return;
-        // Project each row's CellProps onto union-grid columns (the same left-edge mapping BuildTable uses)
-        // so rows shortened by horizontal merges align with the union grid when checking vertical merges.
-        var propGrid = new CellProps[tb.Rows, tb.Columns];
-        var gIndex = GridIndex(grid);
-        for (int r = 0; r < tb.Rows && r < props.Count; r++)
+        // Pass 1: flag-based merges (\clmgf/\clmrg, \clvmgf/\clvmrg), folding in any geometry horizontal span
+        // on the same anchor so each 2D region is merged once while all its cells are still 1×1.
+        if (props != null)
         {
-            var row = props[r];
-            var bounds = cellxRows != null && r < cellxRows.Count ? cellxRows[r] : null;
-            if (grid != null && bounds != null && bounds.Count > 0)
+            var propGrid = new CellProps[tb.Rows, tb.Columns];
+            for (int r = 0; r < tb.Rows && r < props.Count; r++)
             {
-                int prev = 0;
-                for (int i = 0; i < row.Count && i < bounds.Count; i++)
+                var row = props[r];
+                var bounds = cellxRows != null && r < cellxRows.Count ? cellxRows[r] : null;
+                if (grid != null && bounds != null && bounds.Count > 0)
                 {
-                    int at = prev == 0 ? 0 : (gIndex.TryGetValue(prev, out int pi) ? pi + 1 : -1);
-                    if (at >= 0 && at < tb.Columns) propGrid[r, at] = row[i];
-                    prev = bounds[i];
+                    int prev = 0;
+                    for (int i = 0; i < row.Count && i < bounds.Count; i++)
+                    {
+                        int at = prev == 0 ? 0 : (gridIndex.TryGetValue(prev, out int pi) ? pi + 1 : -1);
+                        if (at >= 0 && at < tb.Columns) propGrid[r, at] = row[i];
+                        prev = bounds[i];
+                    }
+                }
+                else
+                {
+                    for (int c = 0; c < tb.Columns && c < row.Count; c++) propGrid[r, c] = row[c];
                 }
             }
-            else
+
+            for (int r = 0; r < tb.Rows; r++)
             {
-                for (int c = 0; c < tb.Columns && c < row.Count; c++) propGrid[r, c] = row[c];
+                for (int c = 0; c < tb.Columns; c++)
+                {
+                    var cellProp = propGrid[r, c];
+                    if (!cellProp.HMergeFirst && !cellProp.VMergeFirst) continue;
+                    if (tb.IsCovered(r, c)) continue;
+
+                    int c1 = c;
+                    if (cellProp.HMergeFirst)
+                        while (c1 + 1 < tb.Columns && propGrid[r, c1 + 1].HMergeCont) c1++;
+                    if (geomEnd[r, c] > 0)
+                        c1 = Math.Max(c1, Math.Min(tb.Columns - 1, geomEnd[r, c] - 1));
+
+                    int r1 = r;
+                    if (cellProp.VMergeFirst)
+                        while (r1 + 1 < tb.Rows && propGrid[r1 + 1, c].VMergeCont) r1++;
+
+                    if (r1 > r || c1 > c)
+                    {
+                        tb.MergeCells(r, c, r1, c1);
+                        for (int rr = r; rr <= r1; rr++)
+                            for (int cc = c; cc <= c1; cc++)
+                                geomEnd[rr, cc] = 0;
+                    }
+                }
             }
         }
 
+        // Pass 2: remaining pure horizontal merges from \cellx geometry.
         for (int r = 0; r < tb.Rows; r++)
         {
             for (int c = 0; c < tb.Columns; c++)
             {
-                var cellProp = propGrid[r, c];
-                if (!cellProp.HMergeFirst && !cellProp.VMergeFirst) continue;
-
-                int c1 = c;
-                if (cellProp.HMergeFirst)
-                    while (c1 + 1 < tb.Columns && propGrid[r, c1 + 1].HMergeCont) c1++;
-
-                int r1 = r;
-                if (cellProp.VMergeFirst)
-                    while (r1 + 1 < tb.Rows && propGrid[r1 + 1, c].VMergeCont) r1++;
-
-                // Preserve any horizontal span already stamped by the geometry pass above.
-                var existingSpan = tb.SpanOf(r, c);
-                if (existingSpan.cs > 1) c1 = Math.Max(c1, Math.Min(tb.Columns - 1, c + existingSpan.cs - 1));
-
-                if (r1 > r || c1 > c) tb.MergeCells(r, c, r1, c1);
+                int endPlusOne = geomEnd[r, c];
+                if (endPlusOne <= 0 || tb.IsCovered(r, c)) continue;
+                int end = Math.Min(tb.Columns - 1, endPlusOne - 1);
+                if (end > c) tb.MergeCells(r, c, r, end);
             }
         }
     }
@@ -1314,7 +1345,7 @@ internal sealed class RtfParser
         }
         tb.ColSpans.Clear();
         tb.RowSpans.Clear();
-        for (int r = 0; r < rows.Count; r++)
+        for (int r = 0; r < rowCount; r++)
         {
             var cs = new List<int>(cols);
             var rs = new List<int>(cols);
@@ -1334,9 +1365,9 @@ internal sealed class RtfParser
         var hex = _pictHex.ToString();
         _pictHex.Clear();
         int kind = _nextPictKind; _nextPictKind = 0; // taken before any early return, so a dropped picture's marker is not the next one's
-        if (hex.Length < 8) return;
+        if (hex.Length < 8 || hex.Length > DocumentPackage.MaxPictureBytes * 2) return;
         var bytes = HexToBytes(hex);
-        if (bytes == null || bytes.Length == 0) return;
+        if (bytes == null || bytes.Length == 0 || ImageInfo.TooLargeToDecode(bytes)) return;
         // \dibitmap carries a header-less DIB: a BITMAPFILEHEADER makes it a BMP. No blip keyword at all: sniff the
         // bytes — some writers omit it but embed a decodable picture (WMF/EMF still fail and are dropped). From the port.
         if (_pictMime == "dib") { bytes = WrapDibAsBmp(bytes); if (bytes == null) return; _pictMime = "image/bmp"; }

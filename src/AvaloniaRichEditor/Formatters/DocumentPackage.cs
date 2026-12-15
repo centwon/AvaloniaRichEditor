@@ -84,6 +84,7 @@ public static class DocumentPackage
     public static FlowDocument Load(Stream source)
     {
         var (dto, pool) = ReadPackage(source);
+        DocumentSerializer.EnsureDocumentShape(dto);
         return DocumentSerializer.FromDto(dto, pool);
     }
 

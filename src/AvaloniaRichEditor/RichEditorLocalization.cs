@@ -161,7 +161,7 @@ public static class RichEditorLocalization
             ["MarginWidest"] = "Widest 30 mm",
             ["MarginTip"] = "Page margins, in millimetres (the band the header and footer sit in)",
             // File actions (RichEditorView)
-            ["Export"] = "Export (JSON / .flow / HTML)",
+            ["Export"] = "Export (JSON / .flow / HTML / RTF / PDF)",
             ["Import"] = "Import",
             ["Print"] = "Print",
             ["PageCountFormat"] = "{0} page(s)",
@@ -317,7 +317,7 @@ public static class RichEditorLocalization
             ["MarginWidest"] = "아주 넓게 30mm",
             ["MarginTip"] = "쪽 여백 (mm, 머리글·바닥글이 앉는 띠)",
             // File actions (RichEditorView)
-            ["Export"] = "내보내기 (JSON / .flow / HTML)",
+            ["Export"] = "내보내기 (JSON / .flow / HTML / RTF / PDF)",
             ["Import"] = "가져오기",
             ["Print"] = "인쇄",
             ["PageCountFormat"] = "{0}페이지",
@@ -473,7 +473,7 @@ public static class RichEditorLocalization
             ["MarginWidest"] = "Muy ancho 30 mm",
             ["MarginTip"] = "Márgenes de página, en milímetros (la franja donde van el encabezado y el pie de página)",
             // File actions (RichEditorView)
-            ["Export"] = "Exportar (JSON / .flow / HTML)",
+            ["Export"] = "Exportar (JSON / .flow / HTML / RTF / PDF)",
             ["Import"] = "Importar",
             ["Print"] = "Imprimir",
             ["PageCountFormat"] = "{0} página(s)",

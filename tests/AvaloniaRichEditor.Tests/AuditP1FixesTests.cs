@@ -94,6 +94,17 @@ public class AuditP1FixesTests
 
         Assert.True(ed.DesiredSize.Height > 10);
         Assert.Equal(800, p.Text().Length);
+
+        // Exercise forward and backward hit-tests across the 400-run paragraph to verify ParagraphTextSource cursor/binary search.
+        var hitMethod = typeof(RichEditor).GetMethod("GetPositionFromPoint", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var posEnd = (TextPointer)hitMethod.Invoke(ed, [new Point(750, Math.Max(4, ed.DesiredSize.Height - 50))])!;
+        var posStart = (TextPointer)hitMethod.Invoke(ed, [new Point(12, 4)])!;
+        var posMid = (TextPointer)hitMethod.Invoke(ed, [new Point(200, Math.Max(4, ed.DesiredSize.Height / 2))])!;
+        Assert.Same(p, posEnd.Paragraph);
+        Assert.Same(p, posStart.Paragraph);
+        Assert.Same(p, posMid.Paragraph);
+        Assert.True(posStart.Offset < posMid.Offset);
+        Assert.True(posMid.Offset < posEnd.Offset);
     }
 
     [Fact]
