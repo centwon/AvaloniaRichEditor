@@ -16,12 +16,19 @@ public partial class RichEditor
     public void LoadHtml(string? html)
         => LoadDocument(string.IsNullOrEmpty(html) ? new FlowDocument() : Formatters.HtmlDocumentFormatter.ParseHtml(html, AllowLocalFileImages, AllowRemoteImagesOnPaste, allowTempFileImages: false));
 
+    private int _documentLoadGeneration;
+
     /// <summary>Replaces the document with one parsed from HTML, downloading remote (<c>http</c>)
     /// images off the UI thread first so a slow network can't freeze the UI. Await from the UI thread.</summary>
     public async Task LoadHtmlAsync(string? html)
-        => LoadDocument(string.IsNullOrEmpty(html)
+    {
+        int gen = ++_documentLoadGeneration;
+        var parsed = string.IsNullOrEmpty(html)
             ? new FlowDocument()
-            : await Formatters.HtmlDocumentFormatter.ParseHtmlAsync(html, AllowLocalFileImages, AllowRemoteImagesOnPaste, allowTempFileImages: false));
+            : await Formatters.HtmlDocumentFormatter.ParseHtmlAsync(html, AllowLocalFileImages, AllowRemoteImagesOnPaste, allowTempFileImages: false);
+        if (gen != _documentLoadGeneration) return;
+        LoadDocument(parsed);
+    }
 
     /// <summary>Serializes the document to RTF (Rich Text Format) — readable by Word, WordPad, LibreOffice,
     /// and HWP. Covers paragraphs, runs (bold/italic/underline/strike, size, colour, font), alignment,
@@ -79,11 +86,13 @@ public partial class RichEditor
     /// surfaces from the await. See <see cref="LoadJson"/>.</exception>
     public async Task LoadJsonAsync(string json)
     {
+        int gen = ++_documentLoadGeneration;
         // Background: parsing + base64 only. Model objects (brushes, decorations) are Avalonia
         // thread-affine and must be created here on the UI thread, or the compositor crashes on
         // first render ("the calling thread cannot access this object").
         var (dto, pool) = await Task.Run(() => Formatters.DocumentSerializer.ParseJson(json));
         Formatters.DocumentSerializer.EnsureDocumentShape(dto); // not a document of this library -> JsonException (see LoadJson)
+        if (gen != _documentLoadGeneration) return;
         LoadDocument(Formatters.DocumentSerializer.FromDto(dto, pool));
     }
 
@@ -105,10 +114,12 @@ public partial class RichEditor
     /// <exception cref="System.Text.Json.JsonException">The package's document is not valid JSON.</exception>
     public async Task LoadPackageAsync(System.IO.Stream source)
     {
+        int gen = ++_documentLoadGeneration;
         // Background: zip/JSON parsing + byte extraction only; model built on the UI thread
         // (model brushes/decorations are thread-affine — see LoadJsonAsync).
         var (dto, pool) = await Task.Run(() => Formatters.DocumentPackage.ReadPackage(source));
         Formatters.DocumentSerializer.EnsureDocumentShape(dto); // a package whose document.json is not ours (see LoadJson)
+        if (gen != _documentLoadGeneration) return;
         LoadDocument(Formatters.DocumentSerializer.FromDto(dto, pool));
     }
 
@@ -194,11 +205,12 @@ public partial class RichEditor
     // directly would skip the undo reset and leave the previous file's history undoable into the new one.
     internal void LoadDocument(FlowDocument doc)
     {
+        _documentLoadGeneration++;
         Document = doc; // OnPropertyChanged runs UpdateParents/NormalizeBlocks + raises DocumentChanged
         var first = GetAllParagraphsInOrder().FirstOrDefault();
         _caretPosition = new TextPointer(first, 0);
         CollapseSelectionToCaret();
-        _undoManager = new UndoManager();
+        _undoManager = NewUndoManager();
         MarkSaved(); // freshly loaded content is the baseline, not a pending modification
         InvalidateVisual();
     }

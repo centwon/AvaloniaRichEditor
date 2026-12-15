@@ -460,17 +460,20 @@ public class TextRange
         && string.Equals(a.Tag, b.Tag, StringComparison.Ordinal);
 
     // Equal brushes (so re-instantiated same-colour brushes still coalesce) without forcing every
-    // brush type to be value-comparable: same reference, or two solid brushes of the same colour.
+    // brush type to be value-comparable: same reference, or two solid brushes of the same colour and opacity.
     private static bool BrushEquals(IBrush? a, IBrush? b)
     {
         if (ReferenceEquals(a, b)) return true;
-        if (a is ISolidColorBrush sa && b is ISolidColorBrush sb) return sa.Color == sb.Color;
+        if (a is ISolidColorBrush sa && b is ISolidColorBrush sb)
+            return sa.Color == sb.Color && Math.Abs(sa.Opacity - sb.Opacity) < 1e-6;
         return false;
     }
 
     private static bool DecorationEquals(TextDecorationCollection? a, TextDecorationCollection? b)
         => RunDecorations.Has(a, TextDecorationLocation.Underline) == RunDecorations.Has(b, TextDecorationLocation.Underline)
-        && RunDecorations.Has(a, TextDecorationLocation.Strikethrough) == RunDecorations.Has(b, TextDecorationLocation.Strikethrough);
+        && RunDecorations.Has(a, TextDecorationLocation.Strikethrough) == RunDecorations.Has(b, TextDecorationLocation.Strikethrough)
+        && RunDecorations.Has(a, TextDecorationLocation.Overline) == RunDecorations.Has(b, TextDecorationLocation.Overline)
+        && RunDecorations.Has(a, TextDecorationLocation.Baseline) == RunDecorations.Has(b, TextDecorationLocation.Baseline);
 
     /// <summary>The top-level <see cref="Block"/> of <paramref name="doc"/> that contains
     /// <paramref name="p"/>: the paragraph itself when it is a document block, otherwise the outermost

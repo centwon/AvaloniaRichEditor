@@ -18,11 +18,11 @@ internal sealed class RichEditorAutomationPeer : ControlAutomationPeer, IValuePr
 
     protected override string GetClassNameCore() => nameof(RichEditor);
 
-    // Falls back to a sensible default when the host hasn't set AutomationProperties.Name.
+    // Falls back to a localized default when the host hasn't set AutomationProperties.Name.
     protected override string? GetNameCore()
     {
         var name = base.GetNameCore();
-        return string.IsNullOrEmpty(name) ? "Rich text editor" : name;
+        return string.IsNullOrEmpty(name) ? RichEditorLocalization.GetString("RichTextEditor") : name;
     }
 
     protected override bool IsContentElementCore() => true;

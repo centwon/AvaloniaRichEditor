@@ -708,13 +708,24 @@ public partial class RichEditorToolbar : UserControl
         var cells = new Border[rows, cols];
         var grid = new UniformGrid { Columns = cols, Rows = rows };
         var label = new TextBlock { Text = Loc("DragToSelectSize"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) };
+        int curR = 0, curC = 0;
 
         void Highlight(int hr, int hc)
         {
+            curR = Math.Clamp(hr, 0, rows - 1);
+            curC = Math.Clamp(hc, 0, cols - 1);
             for (int r = 0; r < rows; r++)
                 for (int c = 0; c < cols; c++)
-                    cells[r, c].Background = (r <= hr && c <= hc) ? ActiveBrush : Brushes.White;
-            label.Text = $"{hr + 1} × {hc + 1}";
+                    cells[r, c].Background = (r <= curR && c <= curC) ? ActiveBrush : Brushes.White;
+            label.Text = $"{curR + 1} × {curC + 1}";
+        }
+
+        void Commit(int r, int c)
+        {
+            // Arm "draw table" mode: the chosen rows×cols is drawn at the size of the next drag on
+            // the editor (a plain click falls back to the default size). Same as the context menu.
+            Target?.BeginTableDraw(r + 1, c + 1);
+            (btn.Flyout as FlyoutBase)?.Hide();
         }
 
         for (int r = 0; r < rows; r++)
@@ -727,18 +738,27 @@ public partial class RichEditorToolbar : UserControl
                     Background = Brushes.White, BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1),
                 };
                 cell.PointerEntered += (_, _) => Highlight(rr, cc);
-                cell.PointerPressed += (_, _) =>
-                {
-                    // Arm "draw table" mode: the chosen rows×cols is drawn at the size of the next drag on
-                    // the editor (a plain click falls back to the default size). Same as the context menu.
-                    Target?.BeginTableDraw(rr + 1, cc + 1);
-                    (btn.Flyout as FlyoutBase)?.Hide();
-                };
+                cell.PointerPressed += (_, _) => Commit(rr, cc);
                 cells[r, c] = cell;
                 grid.Children.Add(cell);
             }
 
-        var panel = new StackPanel { Spacing = 4 };
+        var panel = new StackPanel { Spacing = 4, Focusable = true };
+        Avalonia.Automation.AutomationProperties.SetName(panel, Loc("InsertTable"));
+        panel.AttachedToVisualTree += (_, _) => { Highlight(curR, curC); panel.Focus(); };
+        panel.KeyDown += (_, e) =>
+        {
+            switch (e.Key)
+            {
+                case Avalonia.Input.Key.Up: Highlight(curR - 1, curC); e.Handled = true; break;
+                case Avalonia.Input.Key.Down: Highlight(curR + 1, curC); e.Handled = true; break;
+                case Avalonia.Input.Key.Left: Highlight(curR, curC - 1); e.Handled = true; break;
+                case Avalonia.Input.Key.Right: Highlight(curR, curC + 1); e.Handled = true; break;
+                case Avalonia.Input.Key.Enter:
+                case Avalonia.Input.Key.Space: Commit(curR, curC); e.Handled = true; break;
+                case Avalonia.Input.Key.Escape: (btn.Flyout as FlyoutBase)?.Hide(); e.Handled = true; break;
+            }
+        };
         panel.Children.Add(grid);
         panel.Children.Add(label);
         return panel;

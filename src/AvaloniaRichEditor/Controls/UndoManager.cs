@@ -62,14 +62,19 @@ internal class UndoManager
     private const int BytesPerElement = 310;
 
     private readonly long _maxBytes;
+    private readonly System.Func<byte[], Bitmap?>? _displayBitmapLookup;
 
     /// <summary>Creates a history bounded by the default memory budget.</summary>
-    public UndoManager() : this(DefaultMaxBytes) { }
+    public UndoManager(System.Func<byte[], Bitmap?>? displayBitmapLookup = null) : this(DefaultMaxBytes, displayBitmapLookup) { }
 
     /// <summary>Creates a history with an explicit byte budget. The parameter exists for tests: the real
     /// budget needs a document of roughly 200,000 elements to fill, which is not something to build in
     /// a unit test — without the seam the trimming policy could not be tested at all.</summary>
-    public UndoManager(long maxBytes) => _maxBytes = maxBytes > 0 ? maxBytes : DefaultMaxBytes;
+    public UndoManager(long maxBytes, System.Func<byte[], Bitmap?>? displayBitmapLookup = null)
+    {
+        _maxBytes = maxBytes > 0 ? maxBytes : DefaultMaxBytes;
+        _displayBitmapLookup = displayBitmapLookup;
+    }
 
     // Blocks and inlines at any depth, and the picture elements among them — one walk for both, since every
     // checkpoint pays it. A cell counts as an element itself, and an inline table's cells
@@ -141,7 +146,7 @@ internal class UndoManager
     // peer measured the bytes alone: 36 photos inserted and deleted held 133 MB behind a 64 MB budget.
     // Objects are compared by reference, which can only overcharge (equal pictures loaded separately),
     // never let memory through uncounted.
-    private void Trim(Stack<UndoState> stack, TextElement[] livePictures)
+    private void Trim(Stack<UndoState> stack, Stack<UndoState> otherStack, TextElement[] livePictures)
     {
         if (stack.Count <= MinSteps) return;
         var live = new HashSet<object>(ReferenceEqualityComparer.Instance);
@@ -150,21 +155,42 @@ internal class UndoManager
             var (b, bmp) = Parts(pic);
             if (b != null) live.Add(b);
             if (bmp != null) live.Add(bmp);
+            if (b != null && _displayBitmapLookup?.Invoke(b) is { } liveDisp) live.Add(liveDisp);
         }
         var charged = new HashSet<object>(ReferenceEqualityComparer.Instance);
-        var arr = stack.ToArray(); // index 0 = newest (top)
-        int keep = 0;
         long bytes = 0;
-        for (int i = 0; i < arr.Length; i++)
+
+        void ChargePictures(TextElement[] pictures)
         {
-            bytes += arr[i].ApproxBytes;
-            foreach (var pic in arr[i].Pictures)
+            foreach (var pic in pictures)
             {
                 var (b, bmp) = Parts(pic);
-                if (b != null && !live.Contains(b) && charged.Add(b)) bytes += b.Length;
+                if (b != null && !live.Contains(b) && charged.Add(b))
+                {
+                    bytes += b.Length;
+                    // Also count any decoded display bitmap pinned weakly off rawBytes in ImageDisplayCache.
+                    if (_displayBitmapLookup?.Invoke(b) is { } disp && !live.Contains(disp) && charged.Add(disp))
+                        bytes += (long)disp.PixelSize.Width * disp.PixelSize.Height * 4;
+                }
                 if (bmp != null && !live.Contains(bmp) && charged.Add(bmp))
                     bytes += (long)bmp.PixelSize.Width * bmp.PixelSize.Height * 4;
             }
+        }
+
+        // Charge the other stack first so total Undo + Redo retained memory stays within _maxBytes
+        // instead of allowing each stack to consume _maxBytes independently.
+        foreach (var other in otherStack)
+        {
+            bytes += other.ApproxBytes;
+            ChargePictures(other.Pictures);
+        }
+
+        var arr = stack.ToArray(); // index 0 = newest (top)
+        int keep = 0;
+        for (int i = 0; i < arr.Length; i++)
+        {
+            bytes += arr[i].ApproxBytes;
+            ChargePictures(arr[i].Pictures);
             bool withinBudget = keep < MaxStackSize && (bytes <= _maxBytes || keep < MinSteps);
             if (!withinBudget) break;
             keep++;
@@ -184,11 +210,11 @@ internal class UndoManager
         int caretGlobal = GetGlobalIndex(currentDoc, currentCaret);
         var state = Snapshot(currentDoc, caretGlobal, currentCaret.Offset);
 
+        _redoStack.Clear();
         _undoStack.Push(state);
         // The snapshot was just cloned from the live document, so its pictures ARE the live ones. A picture
         // the coming edit removes is charged from the next checkpoint on — one step late, never missed.
-        Trim(_undoStack, state.Pictures);
-        _redoStack.Clear();
+        Trim(_undoStack, _redoStack, state.Pictures);
     }
 
     public UndoState? Undo(FlowDocument currentDoc, TextPointer currentCaret)
@@ -200,7 +226,7 @@ internal class UndoManager
         var restored = _undoStack.Pop();
         // The restored snapshot is the live document from here on. Only the stack that grew is trimmed: the
         // other one just shrank, and it is trimmed again, against the live document then, whenever it grows.
-        Trim(_redoStack, restored.Pictures);
+        Trim(_redoStack, _undoStack, restored.Pictures);
         return restored;
     }
 
@@ -211,7 +237,7 @@ internal class UndoManager
         int caretGlobal = GetGlobalIndex(currentDoc, currentCaret);
         _undoStack.Push(Snapshot(currentDoc, caretGlobal, currentCaret.Offset));
         var restored = _redoStack.Pop();
-        Trim(_undoStack, restored.Pictures);
+        Trim(_undoStack, _redoStack, restored.Pictures);
         return restored;
     }
 

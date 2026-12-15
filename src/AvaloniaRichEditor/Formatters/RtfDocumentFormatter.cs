@@ -1390,15 +1390,23 @@ internal sealed class RtfParser
         int hdr = BitConverter.ToInt32(dib, 0);
         if (hdr != 40 && hdr != 108 && hdr != 124) return null; // BITMAPINFO/V4/V5 header sizes
         int bitCount = BitConverter.ToUInt16(dib, 14);
+        if (bitCount is not (1 or 4 or 8 or 16 or 24 or 32)) return null;
         int compression = BitConverter.ToInt32(dib, 16);
-        int clrUsed = BitConverter.ToInt32(dib, 32);
-        int palette = bitCount <= 8 ? (clrUsed > 0 ? clrUsed : 1 << bitCount) * 4 : 0;
-        int masks = hdr == 40 && compression == 3 ? 12 : 0; // BI_BITFIELDS masks follow a plain header
-        int offset = 14 + hdr + masks + palette;
+        uint clrUsed = BitConverter.ToUInt32(dib, 32);
+        long palette = 0;
+        if (bitCount <= 8)
+        {
+            long maxColors = 1L << bitCount;
+            if (clrUsed > maxColors) return null;
+            palette = (clrUsed > 0 ? clrUsed : maxColors) * 4L;
+        }
+        long masks = hdr == 40 && compression == 3 ? 12L : 0L; // BI_BITFIELDS masks follow a plain header
+        long offset = 14L + hdr + masks + palette;
+        if (offset < 14 || offset > 14L + dib.Length) return null;
         var bmp = new byte[14 + dib.Length];
         bmp[0] = (byte)'B'; bmp[1] = (byte)'M';
         BitConverter.GetBytes(bmp.Length).CopyTo(bmp, 2);
-        BitConverter.GetBytes(offset).CopyTo(bmp, 10);
+        BitConverter.GetBytes((int)offset).CopyTo(bmp, 10);
         dib.CopyTo(bmp, 14);
         return bmp;
     }
