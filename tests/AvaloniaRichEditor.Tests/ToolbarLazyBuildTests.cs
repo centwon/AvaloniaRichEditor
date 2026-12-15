@@ -59,7 +59,8 @@ public class ToolbarLazyBuildTests : IDisposable
         var tb = new RichEditorToolbar();
         tb.LeadingItems.Add(lead);
         tb.Target = new RichEditor();
-        Assert.Contains(lead, ((Panel)((Border)tb.Content!).Child!).Children);
+        var border = tb.Content is ThemeVariantScope s ? (Border)s.Child! : (Border)tb.Content!;
+        Assert.Contains(lead, ((Panel)border.Child!).Children);
     }
 
     [AvaloniaFact]

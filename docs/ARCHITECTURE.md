@@ -36,10 +36,11 @@
   드롭인 `RichEditorView`(+`.FindBar`) — 툴바+찾기 막대+스크롤+상태 표시줄, 쪽 보기로 연다.
 - `Formatters/` — `DocumentSerializer`(JSON), `HtmlDocumentFormatter`(+`.Writer`: HTML 입출력), `RtfDocumentFormatter`(+`.Writer`: RTF),
   `DocumentPackage`(`.flow` zip), `PdfFontSubsetter`(벡터 PDF용 HarfBuzz `hb_subset`), `PdfWriter`(래스터 PDF — 벡터가 안 될 때).
+- 루트 유틸리티: `RichEditorLocalization`(en/ko/es 현지화 사전), `RichEditorDiagnostics`(내부 진단 훅).
 
 ## 데모 `samples/AvaloniaRichEditor.Demo/`
 
-네임스페이스 `AvaloniaRichEditor.Demo.*`. 창은 `RichEditorView` 하나(`Views/MainWindow`).
+네임스페이스 `AvaloniaRichEditor.Demo.*`. 창은 `RichEditorView` 하나(`Views/MainWindow`), 인쇄 미리 보기(`Views/PrintPreviewWindow`), 샘플 문서(`SampleDocument`).
 `RoundTripHarness`(`--roundtrip` HTML 왕복)·`BenchHarness`(`--bench`/`--bench-text`/`--bench-table` 성능 실측)는 개발 도구라
 라이브러리가 아니라 여기 있다.
 
@@ -49,7 +50,8 @@
   실입력 구동은 `InteractionHost`.
 - `tests/AvaloniaRichEditor.Tests.Render/` — 픽셀·메모리 검증(real Skia). 헤드리스 `Bitmap`은 디코드하지 않는 가짜라 그림 메모리는 여기서 잰다.
 
-## 상호운용 재현 도구 `tools/rtfgen/`
+## 개발 도구 `tools/`
 
-솔루션에 없다(빌드·CI 대상 아님, 손으로 돌리는 개발 도구). Word·HWP·브라우저가 우리 출력을 어떻게 보는지 재현한다.
-사용법·함정은 그 폴더의 [`CLAUDE.md`](../tools/rtfgen/CLAUDE.md)와 [`README.md`](../tools/rtfgen/README.md).
+솔루션에 없다(빌드·CI 대상 아님, 손으로 돌리는 개발 도구).
+- `tools/rtfgen/`: Word·HWP·브라우저가 우리 출력을 어떻게 보는지 재현한다. 사용법·함정은 [`CLAUDE.md`](../tools/rtfgen/CLAUDE.md)와 [`README.md`](../tools/rtfgen/README.md).
+- `tools/readme-shots/`: README용 스크린샷 생성 도구.

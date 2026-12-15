@@ -70,8 +70,12 @@ public partial class RichEditor
         Func<Avalonia.Media.Imaging.Bitmap?> image, double w, double h)
     {
         if (rawBytes == null) return image(); // a bitmap set directly: there is nothing to decode
-        return _displayImages.Get(rawBytes, cached,
-            (int)Math.Ceiling(Math.Max(1, w) * _imagePixelScale), (int)Math.Ceiling(Math.Max(1, h) * _imagePixelScale));
+        double scale = double.IsFinite(_imagePixelScale) && _imagePixelScale > 0 ? _imagePixelScale : 1;
+        double rw = double.IsFinite(w) && w > 0 ? w : 1;
+        double rh = double.IsFinite(h) && h > 0 ? h : 1;
+        int pw = (int)Math.Clamp(Math.Ceiling(rw * scale), 1, ImageDisplayCache.MaxDisplayDim);
+        int ph = (int)Math.Clamp(Math.Ceiling(rh * scale), 1, ImageDisplayCache.MaxDisplayDim);
+        return _displayImages.Get(rawBytes, cached, pw, ph);
     }
 
     // The picture's natural size in DIPs: from the header when the format is one ImageInfo reads, else from a
@@ -238,7 +242,7 @@ public partial class RichEditor
             : Bounds.Width > 60 ? ContentLayoutWidth - 40 : 600; // not laid out yet: the same fallback the table sizing uses
         double maxW = Math.Max(40, Math.Min(avail, 240));
         if (w > maxW && w > 0) { h *= maxW / w; w = maxW; }
-        var im = new InlineImage { Width = w, Height = h };
+        var im = new InlineImage { Width = w, Height = h, AltText = ib.AltText };
         if (ib.RawBytes != null) im.SetImageData(ib.RawBytes, ib.MimeType, ib.CachedBitmap);
         else im.Image = ib.Image;
         list.Remove(ib);
@@ -276,7 +280,7 @@ public partial class RichEditor
         if (idx < 0) return;
 
         PushUndo();
-        var ib = new ImageBlock { Width = im.Width, Height = im.Height };
+        var ib = new ImageBlock { Width = im.Width, Height = im.Height, AltText = im.AltText };
         if (im.RawBytes != null) ib.SetImageData(im.RawBytes, im.MimeType, im.CachedBitmap);
         else ib.Image = im.Image;
         RemoveInlineImageCharacter(p, im);

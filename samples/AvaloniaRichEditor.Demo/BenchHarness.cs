@@ -399,17 +399,9 @@ internal class BenchWindow : Window
         return list;
     }
 
-    private void PlaceCaret(Paragraph p)
-    {
-        foreach (var name in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            typeof(RichEditor).GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-                .SetValue(_editor, new TextPointer(p, 0));
-    }
+    private void PlaceCaret(Paragraph p) => _editor.PlaceCaretAt(p, 0);
 
-    // The IME client's own entry point; private, so the harness reaches it the way the tests do.
-    private void SetPreedit(string? text)
-        => typeof(RichEditor).GetMethod("SetPreedit", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .Invoke(_editor, new object?[] { text });
+    private void SetPreedit(string? text) => _editor.SetPreedit(text);
 
     // One unit = two text paragraphs + a paragraph hosting an inline table + a 2×3 table whose first cell
     // holds a nested 2×2. Enough recursion per unit that the cost is table-dominated, not text-dominated.

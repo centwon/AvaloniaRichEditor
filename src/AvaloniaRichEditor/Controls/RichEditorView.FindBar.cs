@@ -110,18 +110,42 @@ public partial class RichEditorView
 
         _findBox = new TextBox { MinWidth = 200, PlaceholderText = L("Find"), FontSize = 12 };
         AutomationProperties.SetName(_findBox, L("Find"));
+        void ToggleMatchCase()
+        {
+            if (_matchCase == null) return;
+            _matchCase.IsChecked = !(_matchCase.IsChecked == true);
+            Editor.SetFindHighlight(_findBox.Text, _matchCase.IsChecked == true);
+            UpdateMatchLabel();
+        }
+        bool HandleCommonFindKeys(KeyEventArgs e)
+        {
+            if (e.Key == Key.C && e.KeyModifiers == KeyModifiers.Alt)
+            {
+                ToggleMatchCase();
+                return true;
+            }
+            if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
+            {
+                _findBox.SelectAll();
+                _findBox.Focus();
+                return true;
+            }
+            if (e.Key == Key.H && e.KeyModifiers == KeyModifiers.Control && !Editor.IsReadOnly)
+            {
+                bool show = !(_replaceRow?.IsVisible == true);
+                SetReplaceVisible(show);
+                if (show) _replaceBox?.Focus();
+                else _findBox.Focus();
+                return true;
+            }
+            return false;
+        }
         _findBox.KeyDown += (_, e) =>
         {
             // F3 too: after Enter the focus stays in this box, so F3 never reached the editor's own handler and did
             // nothing (live check, 2026-09-19).
             if (e.Key is Key.Enter or Key.F3) { DoFind(backwards: e.KeyModifiers.HasFlag(KeyModifiers.Shift)); e.Handled = true; }
-            else if (e.Key == Key.C && e.KeyModifiers == KeyModifiers.Alt && _matchCase != null)
-            {
-                _matchCase.IsChecked = !(_matchCase.IsChecked == true);
-                Editor.SetFindHighlight(_findBox.Text, _matchCase.IsChecked == true);
-                UpdateMatchLabel();
-                e.Handled = true;
-            }
+            else if (HandleCommonFindKeys(e)) { e.Handled = true; }
             else if (e.Key == Key.Escape) { HideFindBar(); e.Handled = true; }
         };
         // Highlight-all as the user types (browser find); the counter follows.
@@ -182,6 +206,7 @@ public partial class RichEditorView
         {
             if (e.Key == Key.Enter) { DoReplace(); e.Handled = true; }
             else if (e.Key == Key.F3) { DoFind(backwards: e.KeyModifiers.HasFlag(KeyModifiers.Shift)); e.Handled = true; }
+            else if (HandleCommonFindKeys(e)) { e.Handled = true; }
             else if (e.Key == Key.Escape) { HideFindBar(); e.Handled = true; }
         };
 

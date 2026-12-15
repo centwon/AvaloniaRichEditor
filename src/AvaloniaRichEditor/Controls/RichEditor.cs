@@ -435,7 +435,11 @@ public partial class RichEditor : Control
             // A new document starts a new history. Undo and redo swap documents through this property too, and
             // only those keep it: a host that opened a file by assigning it left the previous file's edits
             // undoable, so Ctrl+Z brought the OLD file back into the new one, for the next save to write (round 35).
-            if (!_swappingHistoryState) _undoManager = NewUndoManager();
+            if (!_swappingHistoryState)
+            {
+                _documentLoadGeneration++;
+                _undoManager = NewUndoManager();
+            }
             SyncPageSetupOnDocumentChanged(); // apply the loaded doc's page setup to the page properties
             _textChangedPending = true; // wholesale content swap
             SetModified(true);          // a raw Document assignment is a change; Load*/Clear reset it below
@@ -512,6 +516,7 @@ public partial class RichEditor : Control
         _isResizingImage = false; _resizingImage = null;
         _isResizingInline = false; _resizingInline = null;
         _dragUndoPending = false;
+        _preeditText = null;
         CloseOpenContextMenu();
     }
 
@@ -2940,7 +2945,9 @@ public partial class RichEditor : Control
         bool caretInside = IsWithin(_caretPosition.Paragraph, b)
             || IsWithin(_selectionStart.Paragraph, b) || IsWithin(_selectionEnd.Paragraph, b);
         RemoveBlockToGap(b, placeCaretAtGap: caretInside);
+        ResetCaretBlink();
         InvalidateVisual();
+        NotifyStatus();
     }
 
     private void RemoveBlockToGap(Block b, bool placeCaretAtGap = true)

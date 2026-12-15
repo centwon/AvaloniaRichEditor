@@ -36,20 +36,30 @@ internal static class ImageInfo
         }
 
         // JPEG: scan for a Start-Of-Frame marker; height @marker+5, width @marker+7 (big-endian).
-        // When SOF declares height == 0 (DNL mode), keep scanning for a DNL (0xFFDC) marker carrying the true height.
+        // When SOF declares height == 0 (DNL mode), scan past SOS entropy data (skipping 0xFF 0x00
+        // byte-stuffing and RST0..RST7) for a DNL (0xFFDC) marker carrying the true height.
         if (b[0] == 0xFF && b[1] == 0xD8)
         {
             int i = 2;
             int dnlWidth = -1;
-            while (i + 3 < b.Length)
+            bool inEntropy = false;
+            while (i + 1 < b.Length)
             {
+                if (inEntropy)
+                {
+                    if (b[i] != 0xFF) { i++; continue; }
+                    byte next = b[i + 1];
+                    if (next == 0x00 || next == 0xFF || (next >= 0xD0 && next <= 0xD7)) { i += (next == 0xFF ? 1 : 2); continue; }
+                    inEntropy = false; // real marker ends the entropy scan
+                }
                 if (b[i] != 0xFF) { i++; continue; }
                 byte marker = b[i + 1];
                 // A marker may be preceded by any number of 0xFF fill bytes, and a few markers carry no length.
                 // Reading either as a segment length skipped past the frame header, and a picture whose size could
                 // not be read was decoded whatever it claimed — the pixel cap's way round (round 35).
                 if (marker == 0xFF) { i++; continue; }
-                if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD9)) { i += 2; continue; }
+                if (marker == 0x00 || marker == 0x01 || (marker >= 0xD0 && marker <= 0xD9)) { i += 2; continue; }
+                if (i + 3 >= b.Length) break;
                 if (dnlWidth < 0 && marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC)
                 {
                     if (i + 9 >= b.Length) break;
@@ -64,6 +74,7 @@ internal static class ImageInfo
                 int seg = BE16(b, i + 2);
                 if (seg < 2) break;
                 i += 2 + seg;
+                if (marker == 0xDA) inEntropy = true; // SOS header followed by entropy-coded scan data
             }
             if (dnlWidth >= 0) return (dnlWidth, 0);
         }
@@ -73,10 +84,13 @@ internal static class ImageInfo
         if (b.Length >= 22 && b[0] == 0 && b[1] == 0 && (b[2] == 1 || b[2] == 2) && b[3] == 0)
         {
             int count = LE16(b, 4);
-            if (count > 0 && count <= 256)
+            if (count > 0)
             {
+                const int maxScanEntries = 4096;
+                if (count > maxScanEntries) return (MaxDecodePixels, 2); // reject absurd directory counts
+                int available = System.Math.Min(count, (b.Length - 6) / 16);
                 double maxW = 0, maxH = 0;
-                for (int k = 0; k < count; k++)
+                for (int k = 0; k < available; k++)
                 {
                     int entry = 6 + k * 16;
                     if (entry + 16 > b.Length) break;

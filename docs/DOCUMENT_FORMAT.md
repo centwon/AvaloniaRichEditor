@@ -7,7 +7,7 @@
 | **JSON 문자열** (포맷 v1.0) | 임베드·DB TEXT 컬럼·diff·이식 | `RichEditor.ToJson()` / `LoadJson()`, `DocumentSerializer.Serialize()` / `Deserialize()` |
 | **`.flow` 패키지** (ZIP 컨테이너) | 파일로 주고받기 (base64 오버헤드 제거) | `RichEditor.SavePackageAsync()` / `LoadPackageAsync()`, `DocumentPackage.Save()` / `Load()` |
 
-HTML 입출력(`ToHtml`/`LoadHtml`)은 **교환용**이며 손실이 있을 수 있다(예: 행 높이, 일부 여백). 무손실 보존이 필요하면 JSON/`.flow`를 사용한다.
+HTML 입출력(`ToHtml`/`LoadHtml`)은 **교환용**이며, 이 라이브러리 자체 왕복에서는 문단 여백(`data-are-m`)·인라인 표(`data-are-inline`) 등 주요 구조를 보존하지만 일부 메타데이터(쪽 설정·행 높이·목록 기호 일부)는 손실될 수 있다. 완전한 무손실 보존이 필요하면 JSON/`.flow`를 사용한다.
 
 > 구현 소스: [`DocumentSerializer.cs`](../src/AvaloniaRichEditor/Formatters/DocumentSerializer.cs), [`DocumentPackage.cs`](../src/AvaloniaRichEditor/Formatters/DocumentPackage.cs). 이 명세와 코드가 다르면 코드가 우선이고, 이 문서를 고친다.
 
@@ -47,7 +47,7 @@ FlowDocument
 
 - 인코딩: UTF-8, `System.Text.Json` 소스 생성 컨텍스트(AOT 호환). **들여쓰기 없음**(2026-10-01부터 — 이전 판은 들여썼다).
 - **한글 등 비ASCII 글자는 이스케이프하지 않는다**(`JavaScriptEncoder.Create(UnicodeRanges.All)`). HTML에 민감한 `<`·`>`·`&`·`'`·`"`는
-  여전히 `<` 식으로 이스케이프하므로 JSON을 웹 페이지에 끼워 넣어도 안전하다. (이전 판은 한글을 모두 `\uXXXX`로 썼다.)
+  여전히 `\u003C` 식으로 이스케이프하므로 JSON을 웹 페이지에 끼워 넣어도 안전하다. (이전 판은 한글을 모두 `\uXXXX`로 썼다.)
 - **판독기가 없을 때 가정하는 값과 같은 필드는 쓰지 않는다**(아래 필드 표의 "읽기 기본값"). `Type`이 `"Paragraph"`/`"Run"`이면
   `Type`도 생략한다. 이 규칙으로 쓴 문서는 1.0 이후의 **모든 판독기가 그대로 읽는다**(구 판독기로 직접 확인함 — §4).
 - **판독기는 모르는 필드를 무시해야 한다**(System.Text.Json 기본 동작). 전방 호환의 근거.
@@ -155,7 +155,7 @@ FlowDocument
 | `Cells` | BlockDto[][] | 행 우선(row-major) **밀집 격자**. 평범한 1문단 셀은 Paragraph형 BlockDto(레거시 호환), 다중 블록·비문단 셀은 `Type:"Cell"` 래퍼(아래). 병합으로 가려진 칸도 자리는 유지. 행이 하나도 없는 표는 읽지 않는다 |
 | `ColSpans`, `RowSpans` | int[][]? | 셀 병합 격자(밀집, `Cells`와 같은 크기). 앵커 셀=병합 칸 수(평범한 셀은 1), **가려진(covered) 셀=0**. 없으면 전부 1×1 — **병합이 없는 표는 쓰지 않는다** |
 
-가져오기 상한(신뢰할 수 없는 입력, 2026-10-01 라운드35): 표는 **1,000열·25만 셀**까지 읽고 넘는 셀은 버린다(가장 넓은 행이 모든 행을 채우는 증폭 방지).
+가져오기 상한(신뢰할 수 없는 입력): 표는 **1,000열·25만 셀·중첩 32단(`TableNesting.Max`)**까지 읽고 넘는 셀/중첩은 버리거나 평탄화한다(JSON 파서 자체도 `MaxDepth = 320` 상한 적용).
 행이 하나도 없는 표(`"Cells": []`)는 표가 아니다 — 블록이든 인라인이든 읽지 않는다(두 에디터 공통).
 
 병합 규약: 병합 영역의 왼쪽-위 셀이 **앵커**이며 `ColSpans[r][c]`/`RowSpans[r][c]`에 병합 크기를 갖는다. 영역 내 나머지 칸은 두 배열 모두 0으로 마킹되고, 그 칸의 `Cells` 내용은 무시된다(빈 문단 권장). 격자는 항상 직사각형이어야 한다.
@@ -191,7 +191,7 @@ FlowDocument
 | `Foreground` | string? | 글자색 (§2.5). 없으면 기본(검정) |
 | `Background` | string? | 형광펜 배경색 |
 | `Underline`, `Strikethrough` | bool? | 밑줄/취소선 (둘 다 가능). 없으면 false |
-| `NavigateUri` | string? | 하이퍼링크 URL. 다른 장식(밑줄·취소선)이 없으면 밑줄로 렌더하고, 색은 `Foreground`를 따른다. 에디터는 http/https만 연다 |
+| `NavigateUri` | string? | 하이퍼링크 URL. 항상 밑줄로 렌더하고, `Foreground`가 비어 있으면 링크 파란색으로 그린다. 기본 셸 실행은 `http`/`https`만 열며, 호스트가 `HyperlinkClicked` 이벤트를 구독하면 커스텀 스킴도 직접 처리할 수 있다 |
 | `Tag` | string? | 호스트 정의 표식(예: 앱 내부 메타데이터). null 또는 빈 문자열이면 생략. 편집(분할·병합·Undo·복사/붙여넣기)·JSON/`.flow`·HTML(`data-are-tag`) 왕복에서 보존된다 |
 
 #### `Type: "Image"` (인라인 이미지)
@@ -204,7 +204,7 @@ FlowDocument
 |---|---|---|
 | `Table` | BlockDto | 래핑된 표를 블록 표(`Type:"Table"`, §2.3)와 동일한 DTO로 직렬화 — 중첩 표·다중 블록 셀·스팬·열폭이 같은 재귀 규칙으로 왕복한다 |
 
-논리 텍스트에서 1글자(U+FFFC)를 차지한다. HTML 내보내기는 `<table>`로(인라인 개념이 없어 베스트에포트), JSON/`.flow`는 위 `Table` DTO로 무손실 보존한다.
+논리 텍스트에서 1글자(U+FFFC)를 차지한다. HTML 내보내기는 `data-are-inline="1"` 표식을 붙인 `<table>`로 출력해 이 라이브러리 자체 왕복에서는 인라인 표로 복원되며(외부 소비자는 블록 표로 표시), JSON/`.flow`는 위 `Table` DTO로 무손실 보존한다.
 
 ### 2.5 색상 문자열
 
@@ -259,7 +259,7 @@ FlowDocument
 - `document.json`의 `Images[키]`와 `images/키` 엔트리가 1:1 대응한다. base64가 빠지므로 같은 문서의 JSON 대비 약 25% 작다.
 - 이미지 엔트리는 이미 압축된 형식(JPEG/PNG)이므로 **무압축(Stored)** 으로 저장한다.
 - 로드 시: `images/` 엔트리의 MIME은 풀 메타에서 읽고, 메타가 없거나 평범한 `image/…` 형식이 아니면 **매직 넘버 스니핑**(png/jpeg/gif/bmp/webp)으로 결정한다.
-- 로드 시 **문서가 참조하는 `images/` 엔트리만** 읽고, 엔트리 하나가 256 MB를 넘으면 읽지 않는다(zip 폭탄 방지, 라운드35).
+- 로드 시 **문서가 참조하는 `images/` 엔트리만** 읽고, 엔트리 하나가 **256 MB**를 넘거나 전체 그림 합계가 **1 GB**(`MaxPictureTotalBytes`)를 넘으면 읽지 않으며, 같은 `images/<key>` 중복 엔트리도 무시한다(zip 폭탄 방지).
 - `document.json`도 풀었을 때 **256 MB**를 넘으면 읽지 않고 손상 파일과 같은 `InvalidDataException`을 던진다(1.3.0 감사 — 379 KB 항목이 1.9 GB로 풀렸다).
 - **손상은 예외다**: ZIP이 아니거나 깨졌으면 `InvalidDataException`, `document.json`이 없으면(다른 zip — .docx 등) `InvalidDataException`, `document.json`이 유효한 JSON이 아니면 `JsonException`.
 - 파일 식별: 데모는 ZIP 매직 `PK`(0x50 0x4B) 스니핑으로 `.flow`와 일반 JSON을 구분한다.

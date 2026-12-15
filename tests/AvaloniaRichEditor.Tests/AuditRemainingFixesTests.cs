@@ -322,30 +322,68 @@ public class AuditRemainingFixesTests
     public void UndoManager_ChargesDisplayCacheBitmapAndCombinedRedoBudget()
     {
         const int Mb = 1024 * 1024;
-        var raw = new byte[1024]; // tiny encoded bytes, but paired with a 4 MB decoded display bitmap
-        var bigBmp = new WriteableBitmap(new PixelSize(1024, 1024), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        var plain = new FlowDocument();
+        plain.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "plain" } } });
+        static TextPointer CaretOf(FlowDocument d) => new TextPointer(d.Blocks.OfType<Paragraph>().First(), 0);
+
+        // 1) Display cache bitmap lookup charges decoded display pixels against budget:
+        //    five 1 KB raw images each backed by a 4 MB display bitmap under a 2 MB budget -> trimmed to MinSteps (3).
+        var rawKeys = Enumerable.Range(0, 5).Select(_ => new byte[1024]).ToArray();
+        var bigBmps = Enumerable.Range(0, 5)
+            .Select(_ => new WriteableBitmap(new PixelSize(1024, 1024), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul))
+            .ToArray();
         try
         {
-            var undo = new UndoManager(maxBytes: 2 * Mb, displayBitmapLookup: b => ReferenceEquals(b, raw) ? bigBmp : null);
-            for (int i = 0; i < 5; i++)
+            var undo1 = new UndoManager(maxBytes: 2 * Mb, displayBitmapLookup: b =>
+            {
+                int idx = Array.IndexOf(rawKeys, b);
+                return idx >= 0 ? bigBmps[idx] : null;
+            });
+            for (int i = 0; i < rawKeys.Length; i++)
             {
                 var d = new FlowDocument();
                 var ib = new ImageBlock { Width = 100, Height = 100 };
-                ib.SetImageData(i == 0 ? raw : new byte[1024], "image/png");
+                ib.SetImageData(rawKeys[i], "image/png");
                 d.Blocks.Add(ib);
                 d.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "x" } } });
-                undo.PushState(d, new TextPointer((Paragraph)d.Blocks[1], 0));
+                undo1.PushState(d, CaretOf(d));
             }
-            // Push a plain doc so the first picture with the 4 MB display bitmap is no longer live -> trimmed to MinSteps (3).
-            var plain = new FlowDocument();
-            plain.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "plain" } } });
-            undo.PushState(plain, new TextPointer((Paragraph)plain.Blocks[0], 0));
+            undo1.PushState(plain, CaretOf(plain));
 
-            int depth = 0;
-            while (undo.Undo(plain, new TextPointer((Paragraph)plain.Blocks[0], 0)) != null) depth++;
-            Assert.True(depth <= 5);
+            int depth1 = 0;
+            while (undo1.Undo(plain, CaretOf(plain)) != null) depth1++;
+            Assert.Equal(3, depth1); // MinSteps = 3 because each snapshot's 4 MB display bitmap exceeds 2 MB budget
         }
-        finally { bigBmp.Dispose(); }
+        finally
+        {
+            foreach (var b in bigBmps) b.Dispose();
+        }
+
+        // 2) Combined Undo + Redo budget: 4 MB total budget; Undo stack holds 3 unshared 1 MB pictures (3 MB),
+        //    so Redo stack can only keep MinSteps (3) instead of growing to 4 snapshots when each Undo pushes a 1 MB picture.
+        var undo2 = new UndoManager(maxBytes: 4 * Mb);
+        for (int i = 0; i < 6; i++)
+        {
+            var d = new FlowDocument();
+            var ib = new ImageBlock { Width = 100, Height = 100 };
+            ib.SetImageData(new byte[Mb], "image/png");
+            d.Blocks.Add(ib);
+            d.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "u" } } });
+            undo2.PushState(d, CaretOf(d));
+        }
+        // Undo 4 times, pushing 4 distinct 1 MB pictures onto Redo while Undo still retains unshared pictures.
+        for (int i = 0; i < 4; i++)
+        {
+            var cur = new FlowDocument();
+            var ib = new ImageBlock { Width = 100, Height = 100 };
+            ib.SetImageData(new byte[Mb], "image/png");
+            cur.Blocks.Add(ib);
+            cur.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "r" } } });
+            Assert.NotNull(undo2.Undo(cur, CaretOf(cur)));
+        }
+        int redoDepth = 0;
+        while (undo2.Redo(plain, CaretOf(plain)) != null) redoDepth++;
+        Assert.Equal(3, redoDepth); // capped to MinSteps (3) by combined Undo+Redo budget (without combined budget, 4 would fit in 4 MB)
     }
 
     // ---- 8. ImageDisplayCache overflow clamp --------------------------------

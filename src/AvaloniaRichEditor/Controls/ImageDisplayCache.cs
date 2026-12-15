@@ -20,17 +20,27 @@ internal sealed class ImageDisplayCache
     {
         public Bitmap? Bitmap;   // null = undecodable, remembered so the render path doesn't retry every frame
         public bool AtSourceSize; // no request can get more detail from these bytes
+        public bool CanDownscale; // true when ImageInfo read the source size so DecodeToWidth can shrink it
         // The size the decode was ASKED for. A later request is compared with this, not with what came back:
         // a decoder may round below the target, and comparing against the result re-decoded every frame.
         public int TargetWidth, TargetHeight;
+        // Per-frame high-water mark so an image drawn both large and small in the same frame never thrashes.
+        public long LastFrameId;
+        public int FrameMaxW, FrameMaxH;
+        public int SmallFrames;
     }
 
     private readonly ConditionalWeakTable<byte[], Entry> _entries = new();
+    private long _frameId = 1;
+
+    /// <summary>Advances the render frame counter so downgrade decisions inspect the maximum requested size
+    /// across an entire frame (avoiding thrashing when the same <c>byte[]</c> is drawn at two sizes).</summary>
+    public void BeginFrame() => _frameId++;
 
     // Decodes aim this much above the requested size, so a slow zoom doesn't re-decode on every notch.
     internal const double Headroom = 1.25;
 
-    private const int MaxDisplayDim = 16384; // 16384x16384 = 268 MP > MaxDecodePixels; prevents int overflow
+    internal const int MaxDisplayDim = 16384; // 16384x16384 = 268 MP > MaxDecodePixels; prevents int overflow
     private const long DowngradePixelThreshold = 1_000_000; // > ~4 MB decoded bitmap before considering downgrade
 
     /// <summary>The bitmap to draw <paramref name="rawBytes"/> with at <paramref name="pixelWidth"/> ×
@@ -49,20 +59,48 @@ internal sealed class ImageDisplayCache
         if (_entries.TryGetValue(rawBytes, out var entry))
         {
             if (entry.Bitmap == null) return modelBitmap;
+            if (entry.LastFrameId != _frameId)
+            {
+                bool prevFrameWasSmall = entry.CanDownscale
+                    && (long)entry.Bitmap.PixelSize.Width * entry.Bitmap.PixelSize.Height > DowngradePixelThreshold
+                    && entry.FrameMaxW > 0
+                    && entry.Bitmap.PixelSize.Width > entry.FrameMaxW * 2
+                    && entry.Bitmap.PixelSize.Height > entry.FrameMaxH * 2;
+                entry.SmallFrames = prevFrameWasSmall ? entry.SmallFrames + 1 : 0;
+                entry.LastFrameId = _frameId;
+                entry.FrameMaxW = tw;
+                entry.FrameMaxH = th;
+            }
+            else
+            {
+                if (tw > entry.FrameMaxW) entry.FrameMaxW = tw;
+                if (th > entry.FrameMaxH) entry.FrameMaxH = th;
+            }
+
             bool sharpEnough = entry.AtSourceSize || (clampedW <= entry.TargetWidth && clampedH <= entry.TargetHeight);
-            // If a prior 300-DPI print or deep zoom cached a huge bitmap (>4 MB) that is now more than 2× larger
-            // than the display target on both axes, re-decode down to the display size so memory returns to normal.
-            bool vastlyOversized = (long)entry.Bitmap.PixelSize.Width * entry.Bitmap.PixelSize.Height > DowngradePixelThreshold
+            // Downgrade only after 2 consecutive whole frames where every draw of this byte[] stayed small
+            // (e.g. after returning from 300-DPI print or deep zoom), never thrashing on multi-size draws or
+            // headerless images that Decode cannot shrink.
+            bool shouldDowngrade = entry.SmallFrames >= 2
+                && entry.CanDownscale
+                && (long)entry.Bitmap.PixelSize.Width * entry.Bitmap.PixelSize.Height > DowngradePixelThreshold
                 && entry.Bitmap.PixelSize.Width > tw * 2
                 && entry.Bitmap.PixelSize.Height > th * 2;
-            if (sharpEnough && !vastlyOversized) return entry.Bitmap;
+            if (sharpEnough && !shouldDowngrade) return entry.Bitmap;
         }
 
         var decoded = Decode(rawBytes, tw, th);
         if (decoded.bitmap == null && entry?.Bitmap != null) return entry.Bitmap; // a failed upgrade keeps what it has
         _entries.AddOrUpdate(rawBytes, new Entry
         {
-            Bitmap = decoded.bitmap, AtSourceSize = decoded.atSourceSize, TargetWidth = tw, TargetHeight = th,
+            Bitmap = decoded.bitmap,
+            AtSourceSize = decoded.atSourceSize,
+            CanDownscale = decoded.canDownscale,
+            TargetWidth = tw,
+            TargetHeight = th,
+            LastFrameId = _frameId,
+            FrameMaxW = tw,
+            FrameMaxH = th,
         });
         return decoded.bitmap ?? modelBitmap;
     }
@@ -76,24 +114,25 @@ internal sealed class ImageDisplayCache
     // port, 2026-09-19). One uniform scale also keeps requests totally ordered, so pictures sharing bytes at
     // different proportions converge on one decode. The source size comes from the header; when the header
     // isn't one ImageInfo reads, the picture is decoded whole, as it always was.
-    private static (Bitmap? bitmap, bool atSourceSize) Decode(byte[] rawBytes, int boxW, int boxH)
+    private static (Bitmap? bitmap, bool atSourceSize, bool canDownscale) Decode(byte[] rawBytes, int boxW, int boxH)
     {
         try
         {
             var (natW, natH) = ImageInfo.GetPixelSize(rawBytes);
-            if (natW * natH > ImageInfo.MaxDecodePixels) return (null, true); // DecodeToWidth decodes whole first
+            if (natW * natH > ImageInfo.MaxDecodePixels) return (null, true, false); // DecodeToWidth decodes whole first
+            bool knownSize = natW > 0 && natH > 0;
             using var ms = new System.IO.MemoryStream(rawBytes);
-            double s = natW > 0 && natH > 0 ? Math.Max(boxW / natW, boxH / natH) : 1;
-            if (s >= 1) return (new Bitmap(ms), true);
+            double s = knownSize ? Math.Max(boxW / natW, boxH / natH) : 1;
+            if (s >= 1) return (new Bitmap(ms), true, knownSize);
             // Ceiling: rounding down would land a pixel short of the box. The epsilon keeps an exact fit from
             // rounding up past it on floating-point noise.
             int width = Math.Min((int)natW, Math.Max(1, (int)Math.Ceiling(natW * s - 1e-9)));
-            return (Bitmap.DecodeToWidth(ms, width, BitmapInterpolationMode.HighQuality), false);
+            return (Bitmap.DecodeToWidth(ms, width, BitmapInterpolationMode.HighQuality), false, true);
         }
         catch (Exception ex)
         {
             RichEditorDiagnostics.Report(ex);
-            return (null, true);
+            return (null, true, false);
         }
     }
 

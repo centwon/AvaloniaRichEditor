@@ -43,8 +43,8 @@ dotnet run --project samples/AvaloniaRichEditor.Demo/AvaloniaRichEditor.Demo.csp
 3. **Enter = 새 `Paragraph`**: Enter는 커서 위치에서 문단을 분할해 새 Paragraph를 만든다(`SplitParagraphAtCaret`, 컨테이너 일반화 — `Document.Blocks` 또는 `TableCell.Blocks`). 새 문단은 리스트/들여쓰기/정렬/배경을 물려받고 제목 레벨은 본문(0)으로. **표 셀도 sibling 문단을 가진다**(마일스톤 A/P3): `TableCell.Blocks`가 블록 리스트라 셀 안 Enter도 문단 분할이며, 셀이 커지면 표 행 높이가 재계산된다(`InvalidateMeasure`). Shift+Enter는 최상위·셀 공통으로 한 문단 안 소프트 `\n`. (로드 문서·붙여넣기로 들어온 `\n`도 한 문단 여러 줄로 렌더되며 줄마다 처리되는 곳들이 이를 지원.)
 4. **블록 vs 인라인 이미지 / 셀=재귀 컨테이너**: 큰 이미지=`ImageBlock`(독립 블록), 작은 아이콘(<64px)=`InlineImage`(문단 내). 표/큰 이미지에는 텍스트를 직접 넣을 수 없다 — "표앞/표뒤"는 인접 문단의 끝/시작이다. **셀은 블록 리스트**라 렌더(`DrawCellBlockList`↔`DrawNestedTable`)·히트테스트(`HitTestBlockList`)·측정(`MeasureCellContentHeight`)이 `LayoutTable`과 임의 깊이로 상호 재귀한다. 블록 캐럿(`_caretBlock`)은 top-level 블록 전용 — 중첩 표 경계는 평면 문단 순서(`ParagraphsInBlocks`)·기하 이동으로 넘는다.
 5. **`NormalizeBlocks`**: 문서 처음/끝과 "연속된 비문단 블록 사이"에만 문단을 보장(빈 줄 강제 안 함). 캐럿이 모든 블록 앞뒤에 닿게 하는 장치. `UpdateParents`에서 호출됨.
-6. **선택/삭제**: 텍스트는 `TextRange`; 큰 이미지/표는 클릭하면 `_selectedBlock` 선택(파란 테두리) 후 Delete/Backspace. 표는 단일클릭=전체선택, 더블클릭=셀 편집.
-7. **클립보드**: 붙여넣기 우선순위 = 내부 리치(블록 구조 보존) → 외부 HTML(`ParseHtml`, 재귀 순회) → 평문. 워드 그림은 VML이라 미지원.
+6. **선택/삭제**: 텍스트는 `TextRange`; 큰 이미지/표는 클릭하면 `_selectedBlock` 선택(파란 테두리) 후 Delete/Backspace. 표는 셀 안 클릭=바로 셀 편집, 바깥 왼쪽/위 테두리 클릭=표 블록 캐럿(또는 읽기 전용/중첩·인라인 표 전체 선택).
+7. **클립보드**: 붙여넣기 우선순위 = 내부 리치(블록 구조 보존) → 외부 RTF(`RtfDocumentFormatter`, 그림이 WMF/EMF라 못 읽히면 HTML 폴백) → 외부 HTML(`ParseHtmlAsync`, 재귀 순회) → 클립보드 그림 → TSV(표 휴리스틱) → 평문. 워드 그림은 VML이라 미지원.
 8. **문서 모델 객체는 UI 스레드에서만 생성**: 모델에 들어가는 `SolidColorBrush`/`TextDecoration` 등은 Avalonia 스레드 친화 객체라, `Task.Run` 안에서 만들면 첫 렌더에서 컴포지터가 크래시한다("calling thread cannot access this object"). 비동기 로더는 파싱(DTO+바이트, `ParseJson`/`ReadPackage`)까지만 백그라운드, `FromDto`(모델 생성)는 UI 스레드에서. 직렬화기가 만드는 브러시는 `ImmutableSolidColorBrush`(친화성 없음) 사용.
 
 ## 일하는 방식 (Karpathy 지침 압축 — 출처: https://americanopeople.tistory.com/514)

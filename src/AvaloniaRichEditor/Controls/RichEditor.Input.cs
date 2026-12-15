@@ -301,10 +301,10 @@ public partial class RichEditor
         }
 
         // Click on a hyperlink opens it instead of placing the caret — unless Shift (extend selection)
-        // or Alt (place caret inside the link text to edit it) is held.
+        // or Alt (place caret inside the link text to edit it) is held, or the scheme cannot be activated.
         bool bypassLink = e.KeyModifiers.HasFlag(KeyModifiers.Shift) || e.KeyModifiers.HasFlag(KeyModifiers.Alt);
         var linkRun = bypassLink ? null : GetLinkRunAtPoint(point);
-        if (linkRun != null && !string.IsNullOrEmpty(linkRun.NavigateUri))
+        if (linkRun != null && CanActivateLink(linkRun.NavigateUri))
         {
             ActivateLink(linkRun.NavigateUri!);
             return;
@@ -351,7 +351,7 @@ public partial class RichEditor
         }
         _selectedBlock = null;
 
-        if (CanArmTextDragAt(point, e.ClickCount, e.KeyModifiers.HasFlag(KeyModifiers.Shift)))
+        if (CanArmTextDragAt(point, e.ClickCount, bypassLink))
         {
             _selectedInline = null;
             _selectedInlineTable = null;
@@ -528,13 +528,35 @@ public partial class RichEditor
         return Math.Max(100, h - 40); // keep a little overlap between pages
     }
 
+    // The paragraph whose end is the true end of the document in PositionOrder.
+    // GetAllParagraphsInOrder() emits an InlineTable's cells AFTER its host paragraph, so allParas[^1]
+    // would be an inline-table cell rather than the host paragraph's trailing text after the table.
+    internal Paragraph? LastDocumentParagraph()
+    {
+        if (Document == null) return null;
+        static Paragraph? LastInBlocks(IList<Block> blocks)
+        {
+            for (int i = blocks.Count - 1; i >= 0; i--)
+            {
+                if (blocks[i] is Paragraph p) return p;
+                if (blocks[i] is TableBlock tb)
+                {
+                    Paragraph? lastCellPara = null;
+                    foreach (var (_, _, cell) in tb.LogicalCells())
+                        if (LastInBlocks(cell.Blocks) is { } cp) lastCellPara = cp;
+                    if (lastCellPara != null) return lastCellPara;
+                }
+            }
+            return null;
+        }
+        return LastInBlocks(Document.Blocks);
+    }
+
     /// <summary>Focuses the editor and moves the caret to the end of the last paragraph.</summary>
     public void FocusDocumentEnd()
     {
-        var paras = GetAllParagraphsInOrder();
-        if (paras.Count > 0)
+        if (LastDocumentParagraph() is { } last)
         {
-            var last = paras[^1];
             int off = GetParagraphLength(last);
             _caretPosition = new TextPointer(last, off);
             _selectionStart = new TextPointer(last, off);
@@ -548,7 +570,7 @@ public partial class RichEditor
     {
         var paras = GetAllParagraphsInOrder();
         if (paras.Count == 0) return;
-        var target = start ? paras[0] : paras[^1];
+        var target = start ? paras[0] : (LastDocumentParagraph() ?? paras[^1]);
         _caretPosition = new TextPointer(target, start ? 0 : GetParagraphLength(target));
         ApplyCaretSelection(shift);
     }
@@ -762,7 +784,7 @@ public partial class RichEditor
 
             var hoverLink = (e.KeyModifiers.HasFlag(KeyModifiers.Alt) || e.KeyModifiers.HasFlag(KeyModifiers.Shift))
                 ? null : GetLinkRunAtPoint(point);
-            Cursor = (hoverLink != null && !string.IsNullOrEmpty(hoverLink.NavigateUri))
+            Cursor = (hoverLink != null && CanActivateLink(hoverLink.NavigateUri))
                 ? HandCursor
                 : IbeamCursor;
         }
@@ -1602,7 +1624,15 @@ public partial class RichEditor
         return extra / 2;
     }
 
-    private void SetPreedit(string? text)
+    internal void PlaceCaretAt(Paragraph p, int offset)
+    {
+        int clamped = Math.Clamp(offset, 0, GetParagraphLength(p));
+        _caretPosition = new TextPointer(p, clamped);
+        _selectionStart = new TextPointer(p, clamped);
+        _selectionEnd = new TextPointer(p, clamped);
+    }
+
+    internal void SetPreedit(string? text)
     {
         bool had = !string.IsNullOrEmpty(_preeditText);
         _preeditText = text;

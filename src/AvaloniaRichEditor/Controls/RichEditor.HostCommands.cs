@@ -72,7 +72,7 @@ public partial class RichEditor
         var allParas = GetAllParagraphsInOrder();
         if (allParas.Count == 0) return;
         _selectionStart = new TextPointer(allParas[0], 0);
-        var lastPara = allParas[allParas.Count - 1];
+        var lastPara = LastDocumentParagraph() ?? allParas[allParas.Count - 1];
         _selectionEnd = new TextPointer(lastPara, GetParagraphLength(lastPara));
         _caretPosition = new TextPointer(_selectionEnd.Paragraph, _selectionEnd.Offset);
         InvalidateVisual();

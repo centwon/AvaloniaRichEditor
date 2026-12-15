@@ -178,6 +178,7 @@ public partial class RichEditor
         _trustLayoutCache = !contentChanged;
         long renderStart = _layoutStamp; // layouts used from here on are this frame's (TrimLayoutCache)
         _imagePixelScale = ScreenPixelScale(); // once per pass: pictures decode for the pixels they cover
+        _displayImages.BeginFrame();
         try
         {
 
@@ -251,6 +252,8 @@ public partial class RichEditor
                 using (context.PushTransform(Matrix.CreateTranslation(NoChromeColX, viewTop - sliceTop)))
                     FlushPictureChrome(context);
             }
+            if (caretPoint == null && blockCaretRect == null)
+                ResolveOffscreenCaret(context, PaperContentWidth, ref caretPoint, ref caretHeight, ref blockCaretRect);
         }
         else
         {
@@ -295,6 +298,8 @@ public partial class RichEditor
                 using (context.PushTransform(Matrix.CreateTranslation(dx, contentBox.Y - sliceTop)))
                     FlushPictureChrome(context);
             }
+            if (caretPoint == null && blockCaretRect == null)
+                ResolveOffscreenCaret(context, PaperContentWidth, ref caretPoint, ref caretHeight, ref blockCaretRect);
         }
 
         DrawCaretAndBringIntoView(context, caretPoint, caretHeight, blockCaretRect);
@@ -377,17 +382,48 @@ public partial class RichEditor
         return new Rect(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
     }
 
+    // In paged mode, visible pages skip blocks on other pages via _blockStarts. When the caret moves
+    // to an off-screen page (Ctrl+End, FindNext, Undo, ...), resolve just that single block under an
+    // empty clip so _lastCaretPoint and _bringCaretIntoView stay accurate without walking the whole document.
+    private void ResolveOffscreenCaret(DrawingContext context, double maxWidth,
+        ref Point? caretPoint, ref double caretHeight, ref Rect? blockCaretRect)
+    {
+        if (Document == null) return;
+        Block? caretTop = _caretBlock
+            ?? (_caretPosition?.Paragraph is { } cp ? TextRange.TopLevelBlockOf(Document, cp) : null);
+        if (caretTop == null || BlockStartFromMap(caretTop, maxWidth, out int cIdx) == null) return;
+        int chromeMark = _pictureChrome.Count;
+        var savedMarkers = DrawnListMarkers;
+        DrawnListMarkers = null;
+        try
+        {
+            using (context.PushClip(new Rect(0, 0, 0, 0)))
+            {
+                var (offCp, ch, bcr) = DrawDocumentBlocks(context, maxWidth, double.NegativeInfinity, double.PositiveInfinity,
+                    chrome: true, onlyBlockIndex: cIdx);
+                if (offCp != null) { caretPoint = offCp; caretHeight = ch; }
+                if (bcr != null) blockCaretRect = bcr;
+            }
+        }
+        finally
+        {
+            DrawnListMarkers = savedMarkers;
+            if (_pictureChrome.Count > chromeMark)
+                _pictureChrome.RemoveRange(chromeMark, _pictureChrome.Count - chromeMark);
+        }
+    }
+
     // Page view replays this once per visible page under a clip+translation, with the page's
     // document slice as the cull window; the continuous mode calls it once with the viewport.
     // chrome=false (print/export rendering) draws content only: no selection highlights, caret
     // geometry, IME preedit, image borders/resize handles, or handle-registry writes.
     private (Point? caretPoint, double caretHeight, Rect? blockCaretRect) DrawDocumentBlocks(
-        DrawingContext context, double maxWidth, double visTop, double visBottom, bool chrome = true)
+        DrawingContext context, double maxWidth, double visTop, double visBottom, bool chrome = true, int onlyBlockIndex = -1)
     {
         // In page view a table, picture or divider that starts at the slice's end belongs to the next page (it moved there
         // whole), and one that ends at the slice's top to the previous one. Drawn here — selected, or only touching the edge —
         // it left its edge as a 1-px line on this page and its selection frame in the room it left (2026-11-08).
-        bool OnOtherPage(double top, double bottom) => IsPaged && (top >= visBottom - 0.5 || bottom <= visTop + 0.5);
+        bool OnOtherPage(double top, double bottom) => onlyBlockIndex < 0 && IsPaged && (top >= visBottom - 0.5 || bottom <= visTop + 0.5);
         TextPointer? selStart = null, selEnd = null;
         Dictionary<Paragraph, (int From, int To)>? selectedParagraphs = null;
         int selCmp = _selectionStart.Paragraph != null && _selectionEnd.Paragraph != null
@@ -422,7 +458,13 @@ public partial class RichEditor
             && BlockMapUsable(maxWidth)
             && string.IsNullOrEmpty(_preeditText)
             && _blockMapBlocks != null;
-        if (useBlockMap)
+        if (onlyBlockIndex >= 0 && onlyBlockIndex < nBlocks && BlockMapUsable(maxWidth))
+        {
+            useBlockMap = true;
+            startIdx = onlyBlockIndex;
+            endIdx = onlyBlockIndex;
+        }
+        else if (useBlockMap)
         {
             var starts = _blockStarts!;
             // Smallest index whose bottom (starts[i + 1]) reaches visTop.
@@ -454,7 +496,7 @@ public partial class RichEditor
             }
         }
 
-        if (useBlockMap && startIdx > 0)
+        if (useBlockMap && onlyBlockIndex < 0 && startIdx > 0)
         {
             // Replay ordered-list numbering from the start of the enclosing contiguous list run so
             // list markers at startIdx get their exact number (counting hard line breaks per item,
@@ -476,6 +518,10 @@ public partial class RichEditor
             int to = pass == 0 ? endIdx : extraCaretIdx;
             if (from > to || from < 0 || to >= nBlocks) continue;
             if (useBlockMap) yOffset = _blockStarts![from];
+            var savedPassMarkers = pass > 0 ? DrawnListMarkers : null;
+            if (pass > 0) DrawnListMarkers = null;
+            try
+            {
             for (int bi = from; bi <= to; bi++)
             {
                 var block = blocks[bi];
@@ -499,7 +545,7 @@ public partial class RichEditor
                 // yOffset advances identically. A table being edited (caret in a cell) always draws.
                 bool tbVisible = !OnOtherPage(tableTop, tableTop + tl.TotalHeight)
                     && ((tableTop + tl.TotalHeight >= visTop && tableTop <= visBottom)
-                    || (_caretPosition?.Paragraph?.Parent as TableCell)?.Parent == tb
+                    || IsWithin(_caretPosition?.Paragraph, tb)
                     || ReferenceEquals(tb, _caretBlock) || ReferenceEquals(tb, _selectedBlock));
                 if (!tbVisible)
                 {
@@ -604,7 +650,7 @@ public partial class RichEditor
                 // anyway, so every render kept the whole document's layouts alive. The caret paragraph always
                 // draws, and it is the only one an IME composition can make taller than its height.
                 bool pVisible = (yOffset + beHeight >= visTop && yOffset <= visBottom)
-                    || (_caretPosition != null && _caretPosition.Paragraph == paragraph);
+                    || (_caretPosition != null && (_caretPosition.Paragraph == paragraph || IsWithin(_caretPosition.Paragraph, paragraph)));
                 if (!pVisible)
                 {
                     // The numbering still advances, one item per hard line, so visible numbering holds — bullets too:
@@ -736,6 +782,8 @@ public partial class RichEditor
                 yOffset += beHeight + dv.MarginBottom;
             }
             }
+            }
+            finally { if (pass > 0) DrawnListMarkers = savedPassMarkers; }
         }
 
         return (caretPoint, caretHeight, blockCaretRect);

@@ -180,6 +180,8 @@ public partial class RichEditorToolbar
             MinWidth = 16,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        ToolTip.SetTip(presets, Loc("MarginTip"));
+        Avalonia.Automation.AutomationProperties.SetName(presets, Loc("MarginTip"));
         var flyout = PickerFlyout(new Flyout { Placement = Avalonia.Controls.PlacementMode.BottomEdgeAlignedLeft });
         var panel = new StackPanel { MinWidth = 120 };
         _marginItems.Clear();
