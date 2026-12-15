@@ -26,7 +26,7 @@ public partial class RichEditor : Control
 {
 
     private DispatcherTimer _caretTimer;
-    private UndoManager _undoManager = new UndoManager();
+    private UndoManager _undoManager;
     private bool _isCaretVisible;
     private TextPointer _caretPosition = new TextPointer(null, 0);
     private TextPointer _selectionStart = new TextPointer(null, 0);
@@ -359,9 +359,12 @@ public partial class RichEditor : Control
     // every cell (the expensive part, which depends on width/content, not on top).
     private readonly Dictionary<TableBlock, (double startX, double top, double[] rowH, TableLayout layout)> _tableLayoutCache = new();
 
+    private UndoManager NewUndoManager() => new(_displayImages.CachedFor);
+
     /// <summary>Initializes a new <see cref="RichEditor"/> with a single empty paragraph and default settings.</summary>
     public RichEditor()
     {
+        _undoManager = NewUndoManager();
         Focusable = true;
         Cursor = IbeamCursor;
 
@@ -432,7 +435,7 @@ public partial class RichEditor : Control
             // A new document starts a new history. Undo and redo swap documents through this property too, and
             // only those keep it: a host that opened a file by assigning it left the previous file's edits
             // undoable, so Ctrl+Z brought the OLD file back into the new one, for the next save to write (round 35).
-            if (!_swappingHistoryState) _undoManager = new UndoManager();
+            if (!_swappingHistoryState) _undoManager = NewUndoManager();
             SyncPageSetupOnDocumentChanged(); // apply the loaded doc's page setup to the page properties
             _textChangedPending = true; // wholesale content swap
             SetModified(true);          // a raw Document assignment is a change; Load*/Clear reset it below
@@ -1168,6 +1171,7 @@ public partial class RichEditor : Control
         _selectionStart = new TextPointer(p, 0);
         _selectionEnd = new TextPointer(p, 0);
         InvalidateVisual();
+        NotifyStatus();
         return true;
     }
 

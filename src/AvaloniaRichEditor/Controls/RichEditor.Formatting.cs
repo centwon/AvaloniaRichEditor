@@ -297,24 +297,42 @@ public partial class RichEditor
             UpdateParents(Document);
             InvalidateMeasure(); // the list gutter moves the wrap width, and so the height
             InvalidateVisual();
+            NotifyStatus();
             return;
         }
-        // Only top-level paragraphs can take the hard-line splitting path below — it splices Document.Blocks —
-        // so paragraphs living in a table cell are set in place here, however many are selected.
-        var targets = new List<Paragraph>();
+        // Build a single O(B) index map for top-level blocks so multi-paragraph list toggling stays O(B + N log N)
+        // instead of repeating Document.Blocks.Contains / IndexOf per paragraph.
+        var topIndex = new Dictionary<Block, int>(Document.Blocks.Count);
+        for (int i = 0; i < Document.Blocks.Count; i++) topIndex[Document.Blocks[i]] = i;
+
+        static bool HasEmbeddedNewline(Paragraph par)
+        {
+            foreach (var inl in par.Inlines)
+                if (inl is Run r && r.Text != null && r.Text.Contains('\n')) return true;
+            return false;
+        }
+
+        // Only top-level paragraphs with embedded hard lines (\n) need to splice Document.Blocks;
+        // cell paragraphs and single-line top-level paragraphs are updated directly in place.
+        var targetsToSplit = new List<(Paragraph Para, int Index)>();
         foreach (var p in selected)
         {
-            if (Document.Blocks.Contains(p)) { targets.Add(p); continue; }
+            if (topIndex.TryGetValue(p, out int bIdx) && HasEmbeddedNewline(p))
+            {
+                targetsToSplit.Add((p, bIdx));
+                continue;
+            }
             p.ListType = kind;
             ApplyMarker(p);
         }
-        if (targets.Count == 0)
+        if (targetsToSplit.Count == 0)
         {
             InvalidateMeasure(); // the list gutter moves the wrap width, and so the height
             InvalidateVisual();
+            NotifyStatus();
             return;
         }
-        // Turning a list on: split each target's hard lines (\n) into independent list-item paragraphs.
+        // Turning a list on: split each multi-line target's hard lines (\n) into independent list-item paragraphs.
         // Process from the bottom up so earlier block indices stay valid while we splice. The selection
         // anchors and caret are re-mapped onto the split items so the highlight (and caret) are kept.
         var ssP = _selectionStart.Paragraph; int ssO = _selectionStart.Offset;
@@ -332,10 +350,9 @@ public partial class RichEditor
             return (it, Math.Min(off - lineStart, GetParagraphLength(it)));
         }
 
-        foreach (var tp in targets.OrderByDescending(t => Document.Blocks.IndexOf(t)))
+        targetsToSplit.Sort((a, b) => b.Index.CompareTo(a.Index));
+        foreach (var (tp, idx) in targetsToSplit)
         {
-            int idx = Document.Blocks.IndexOf(tp);
-            if (idx < 0) { tp.ListType = kind; ApplyMarker(tp); continue; }
             var items = SplitByNewlines(tp);
             foreach (var it in items) { it.ListType = kind; ApplyMarker(it); it.Parent = Document; }
             Document.Blocks.RemoveAt(idx);
@@ -354,6 +371,7 @@ public partial class RichEditor
         if (_selectedInline is { } si && si.img.Parent is Paragraph ih) _selectedInline = (ih, si.img);
         InvalidateMeasure(); // the list gutter moves the wrap width, and so the height
         InvalidateVisual();
+        NotifyStatus();
     }
 
     // Every paragraph the current selection touches, in document order and at ANY depth — table cells

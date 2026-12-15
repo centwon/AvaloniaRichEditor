@@ -399,11 +399,11 @@ public partial class RichEditorToolbar
             DefaultExtension = "json",
             FileTypeChoices = new[]
             {
-                new FilePickerFileType("JSON document") { Patterns = new[] { "*.json" } },
-                new FilePickerFileType("Flow package") { Patterns = new[] { "*.flow" } },
-                new FilePickerFileType("HTML document") { Patterns = new[] { "*.html", "*.htm" } },
-                new FilePickerFileType("RTF document") { Patterns = new[] { "*.rtf" } },
-                new FilePickerFileType("PDF document") { Patterns = new[] { "*.pdf" } },
+                new FilePickerFileType(Loc("FileFilterJson")) { Patterns = new[] { "*.json" } },
+                new FilePickerFileType(Loc("FileFilterFlow")) { Patterns = new[] { "*.flow" } },
+                new FilePickerFileType(Loc("FileFilterHtml")) { Patterns = new[] { "*.html", "*.htm" } },
+                new FilePickerFileType(Loc("FileFilterRtf")) { Patterns = new[] { "*.rtf" } },
+                new FilePickerFileType(Loc("FileFilterPdf")) { Patterns = new[] { "*.pdf" } },
             }
         });
         if (file == null) return;
@@ -446,9 +446,11 @@ public partial class RichEditorToolbar
         Target.MarkSaved(); // persisted → clear the modified flag (all export formats here are reloadable)
     }
 
-    internal static readonly FilePickerFileType[] ImportFileTypes =
+    internal static FilePickerFileType[] ImportFileTypes => BuildImportFileTypes();
+
+    private static FilePickerFileType[] BuildImportFileTypes() => new FilePickerFileType[]
     {
-        new("Documents") { Patterns = new[] { "*.flow", "*.json", "*.html", "*.htm", "*.rtf" } },
+        new(Loc("FileFilterDocuments")) { Patterns = new[] { "*.flow", "*.json", "*.html", "*.htm", "*.rtf" } },
     };
 
     private async Task ImportAsync()
@@ -469,7 +471,7 @@ public partial class RichEditorToolbar
         {
             Title = Loc("Import"),
             AllowMultiple = false,
-            FileTypeFilter = ImportFileTypes, // only what Import can read (it listed every file), as the WinUI view
+            FileTypeFilter = BuildImportFileTypes(), // only what Import can read (it listed every file), as the WinUI view
         });
         if (files == null || files.Count == 0) return;
 

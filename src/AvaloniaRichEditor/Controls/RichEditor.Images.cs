@@ -378,21 +378,23 @@ public partial class RichEditor
     /// <summary>Opens a file picker and inserts the chosen image at the caret.</summary>
     public async Task InsertImageFromFileAsync()
     {
-        if (IsReadOnly || !AllowImages) return;
+        if (Document == null || IsReadOnly || !AllowImages) return;
         var top = TopLevel.GetTopLevel(this);
         if (top == null) return;
+        var doc = Document;
         var files = await top.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
         {
             Title = Loc("SelectImage"),
             AllowMultiple = false,
             FileTypeFilter = new[] { Avalonia.Platform.Storage.FilePickerFileTypes.ImageAll }
         });
-        if (files.Count == 0) return;
+        if (files.Count == 0 || !ReferenceEquals(Document, doc) || IsReadOnly || !AllowImages) return;
         try
         {
             await using var s = await files[0].OpenReadAsync();
             using var ms = new System.IO.MemoryStream();
             await s.CopyToAsync(ms);
+            if (!ReferenceEquals(Document, doc) || IsReadOnly || !AllowImages) return;
             InsertImageBytes(ms.ToArray()); // keep the file's original encoding (no PNG re-encode on save)
         }
         catch (Exception ex) { RichEditorDiagnostics.Report(ex); }

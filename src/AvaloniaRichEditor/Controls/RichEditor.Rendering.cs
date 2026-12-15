@@ -414,8 +414,71 @@ public partial class RichEditor
         Rect? blockCaretRect = null; // when a block caret is active, the image/table it sits in front of
         var numbering = new ListNumbering(); // ordered numbering, one count per list level (#104)
 
-        foreach (var block in Document!.Blocks)
+        var blocks = Document!.Blocks;
+        int nBlocks = blocks.Count;
+        int startIdx = 0, endIdx = nBlocks - 1;
+        int extraCaretIdx = -1;
+        bool useBlockMap = nBlocks > 0
+            && BlockMapUsable(maxWidth)
+            && string.IsNullOrEmpty(_preeditText)
+            && _blockMapBlocks != null;
+        if (useBlockMap)
         {
+            var starts = _blockStarts!;
+            // Smallest index whose bottom (starts[i + 1]) reaches visTop.
+            int lo = 0, hi = nBlocks;
+            while (lo < hi) { int mid = (lo + hi) >> 1; if (starts[mid + 1] < visTop) lo = mid + 1; else hi = mid; }
+            startIdx = lo;
+            // Largest index whose top (starts[i]) does not exceed visBottom.
+            int lo2 = startIdx, hi2 = nBlocks;
+            while (lo2 < hi2) { int mid = (lo2 + hi2) >> 1; if (starts[mid] <= visBottom) lo2 = mid + 1; else hi2 = mid; }
+            endIdx = lo2 - 1;
+
+            // Sanity check that the cached block array still matches Document.Blocks at the slice ends.
+            if (startIdx <= endIdx
+                && (!ReferenceEquals(_blockMapBlocks![startIdx], blocks[startIdx])
+                    || !ReferenceEquals(_blockMapBlocks[endIdx], blocks[endIdx])))
+            {
+                useBlockMap = false;
+                startIdx = 0;
+                endIdx = nBlocks - 1;
+            }
+            else if (chrome && !IsPaged)
+            {
+                // Preserve _lastCaretPoint / BringIntoView when the caret sits in an off-screen block.
+                Block? caretTop = _caretBlock
+                    ?? (_caretPosition?.Paragraph is { } cp ? TextRange.TopLevelBlockOf(Document!, cp) : null);
+                if (caretTop != null && BlockStartFromMap(caretTop, maxWidth, out int cIdx) != null
+                    && (cIdx < startIdx || cIdx > endIdx))
+                    extraCaretIdx = cIdx;
+            }
+        }
+
+        if (useBlockMap && startIdx > 0)
+        {
+            // Replay ordered-list numbering from the start of the enclosing contiguous list run so
+            // list markers at startIdx get their exact number (counting hard line breaks per item,
+            // matching the culled paragraph loop below) without laying out skipped blocks.
+            int listEnd = Math.Min(startIdx, nBlocks);
+            int listStart = listEnd;
+            while (listStart > 0 && blocks[listStart - 1] is Paragraph { IsListItem: true }) listStart--;
+            for (int k = listStart; k < listEnd; k++)
+            {
+                var lp = (Paragraph)blocks[k];
+                for (int h = HardLineBreaks(lp) + 1; h > 0; h--) numbering.Next(lp);
+            }
+        }
+
+        int passCount = extraCaretIdx >= 0 ? 2 : 1;
+        for (int pass = 0; pass < passCount; pass++)
+        {
+            int from = pass == 0 ? startIdx : extraCaretIdx;
+            int to = pass == 0 ? endIdx : extraCaretIdx;
+            if (from > to || from < 0 || to >= nBlocks) continue;
+            if (useBlockMap) yOffset = _blockStarts![from];
+            for (int bi = from; bi <= to; bi++)
+            {
+                var block = blocks[bi];
             yOffset += TopGapOf(block);
             // G1 P5: source each block's height + layout objects from the single BlockExtent pass — the
             // same one measure/hit-tests/pagination consume — so the render walk can never drift from
@@ -671,6 +734,7 @@ public partial class RichEditor
                     context.DrawLine(GrayBorderPen, new Point(listIndent, y), new Point(Math.Max(listIndent + 1, maxWidth - 10), y));
                 }
                 yOffset += beHeight + dv.MarginBottom;
+            }
             }
         }
 

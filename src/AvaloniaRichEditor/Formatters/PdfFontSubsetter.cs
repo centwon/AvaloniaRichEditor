@@ -109,19 +109,80 @@ internal static class PdfFontSubsetter
             if (byNumber.TryGetValue(tu, out var cmap) && Inflate(pdf, cmap) is string c)
                 AddCMapSources(c, used[fontFileOfType0[type0]]);
 
-        // Resource names → Type0 fonts, from every /Font resource dictionary in the file.
-        var fontByName = new Dictionary<string, int>();
+        // Resource names → Type0 fonts, scoped per Page/Form XObject so `/F1` on page 1 and `/F1` on page 2
+        // don't overwrite each other. Fallback map holds all candidates for any stream not linked to a page/form.
+        var fallbackFonts = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        void AddFontEntries(string fontDictBody, Dictionary<string, int>? target)
+        {
+            foreach (Match r in Regex.Matches(fontDictBody, @"/([^\s/<>\[\]()]+)\s+(\d+)\s+0\s+R"))
+            {
+                if (!int.TryParse(r.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int f)
+                    || !fontFileOfType0.ContainsKey(f))
+                    continue;
+                string fname = r.Groups[1].Value;
+                if (target != null) target[fname] = f;
+                if (!fallbackFonts.TryGetValue(fname, out var list)) fallbackFonts[fname] = list = new List<int>();
+                if (!list.Contains(f)) list.Add(f);
+            }
+        }
+        Dictionary<string, int>? ExtractFontsFromResources(string dict)
+        {
+            string? resText = null;
+            if (Ref(dict, @"/Resources\s+(\d+)\s+0\s+R") is int resNum && byNumber.TryGetValue(resNum, out var resObj))
+                resText = resObj.Dict;
+            else
+            {
+                int ri = dict.IndexOf("/Resources", StringComparison.Ordinal);
+                if (ri >= 0) resText = dict.Substring(ri);
+            }
+            if (resText == null) return null;
+            string? fontBody = null;
+            if (Regex.Match(resText, @"/Font\s*<<([^<>]*)>>") is { Success: true } direct)
+                fontBody = direct.Groups[1].Value;
+            else if (Ref(resText, @"/Font\s+(\d+)\s+0\s+R") is int fontObjNum && byNumber.TryGetValue(fontObjNum, out var fontObj))
+                fontBody = fontObj.Dict;
+            if (fontBody == null) return null;
+            var map = new Dictionary<string, int>(StringComparer.Ordinal);
+            AddFontEntries(fontBody, map);
+            return map.Count > 0 ? map : null;
+        }
+
+        // Seed fallback from all inline /Font dictionaries in case a stream isn't reached via /Page or /Form.
         foreach (Match res in Regex.Matches(text, @"/Font\s*<<([^<>]*)>>"))
-            foreach (Match r in Regex.Matches(res.Groups[1].Value, @"/([^\s/<>\[\]()]+)\s+(\d+)\s+0\s+R"))
-                if (int.TryParse(r.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int f) && fontFileOfType0.ContainsKey(f))
-                    fontByName[r.Groups[1].Value] = f;
+            AddFontEntries(res.Groups[1].Value, target: null);
+
+        var fontsForStream = new Dictionary<int, Dictionary<string, int>>();
+        foreach (var o in objects)
+        {
+            if (Has(o.Dict, @"/Type\s*/Page(?![\w])"))
+            {
+                var pageFonts = ExtractFontsFromResources(o.Dict);
+                if (pageFonts == null) continue;
+                if (Ref(o.Dict, @"/Contents\s+(\d+)\s+0\s+R") is int single)
+                    fontsForStream[single] = pageFonts;
+                else if (Regex.Match(o.Dict, @"/Contents\s*\[([^\]]*)\]") is { Success: true } arr)
+                    foreach (Match cm in Regex.Matches(arr.Groups[1].Value, @"(\d+)\s+0\s+R"))
+                        if (int.TryParse(cm.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int cNum))
+                            fontsForStream[cNum] = pageFonts;
+            }
+            else if (o.DataStart >= 0 && Has(o.Dict, @"/Subtype\s*/Form(?![\w])"))
+            {
+                if (ExtractFontsFromResources(o.Dict) is { } formFonts)
+                    fontsForStream[o.Number] = formFonts;
+            }
+        }
 
         var fontFiles = new HashSet<int>(fontFileOfType0.Values);
         foreach (var o in objects)
         {
             if (o.DataStart < 0 || fontFiles.Contains(o.Number) || Has(o.Dict, @"/Subtype\s*/Image")) continue;
             if (Inflate(pdf, o) is string content && content.Contains("Tf", StringComparison.Ordinal))
-                CollectShownGlyphs(content, fontByName, type0 => used[fontFileOfType0[type0]]);
+            {
+                if (fontsForStream.TryGetValue(o.Number, out var scoped))
+                    CollectShownGlyphs(content, scoped, type0 => used[fontFileOfType0[type0]]);
+                else
+                    CollectShownGlyphsFallback(content, fallbackFonts, type0 => used[fontFileOfType0[type0]]);
+            }
         }
 
         // ---- subset each font program ----
@@ -322,8 +383,19 @@ internal static class PdfFontSubsetter
     // The codes shown in a content stream: a small tokenizer that follows the font selected by Tf and reads
     // the 2-byte codes of every hex string (Skia writes glyph ids as <hhhh…>, alone or inside TJ arrays).
     private static void CollectShownGlyphs(string content, Dictionary<string, int> fontByName, Func<int, HashSet<int>> glyphsOf)
+        => CollectShownGlyphsCore(content, name => fontByName.TryGetValue(name, out int obj) ? obj : -1, null, glyphsOf);
+
+    private static void CollectShownGlyphsFallback(string content, Dictionary<string, List<int>> fontByName, Func<int, HashSet<int>> glyphsOf)
+        => CollectShownGlyphsCore(content, null, name => fontByName.TryGetValue(name, out var list) ? list : null, glyphsOf);
+
+    private static void CollectShownGlyphsCore(
+        string content,
+        Func<string, int>? singleResolver,
+        Func<string, List<int>?>? multiResolver,
+        Func<int, HashSet<int>> glyphsOf)
     {
-        int? font = null;
+        int singleFont = -1;
+        List<int>? multiFonts = null;
         string? lastName = null;
         for (int i = 0; i < content.Length; i++)
         {
@@ -346,13 +418,24 @@ internal static class PdfFontSubsetter
                 if (i + 1 < content.Length && content[i + 1] == '<') { i++; continue; }
                 int close = content.IndexOf('>', i + 1);
                 if (close < 0) return;
-                if (font is int f)
+                if (singleFont >= 0 || (multiFonts != null && multiFonts.Count > 0))
                 {
                     var hex = new StringBuilder();
                     for (int k = i + 1; k < close; k++) if (Uri.IsHexDigit(content[k])) hex.Append(content[k]);
-                    var set = glyphsOf(f);
-                    for (int k = 0; k + 4 <= hex.Length; k += 4)
-                        set.Add(int.Parse(hex.ToString(k, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+                    if (singleFont >= 0)
+                    {
+                        var set = glyphsOf(singleFont);
+                        for (int k = 0; k + 4 <= hex.Length; k += 4)
+                            set.Add(int.Parse(hex.ToString(k, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+                    }
+                    else if (multiFonts != null)
+                    {
+                        for (int k = 0; k + 4 <= hex.Length; k += 4)
+                        {
+                            int gid = int.Parse(hex.ToString(k, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                            foreach (int f in multiFonts) glyphsOf(f).Add(gid);
+                        }
+                    }
                 }
                 i = close;
                 continue;
@@ -369,7 +452,8 @@ internal static class PdfFontSubsetter
                 && (i + 2 >= content.Length || char.IsWhiteSpace(content[i + 2]))
                 && (i == 0 || char.IsWhiteSpace(content[i - 1])))
             {
-                font = lastName != null && fontByName.TryGetValue(lastName, out int obj) ? obj : null;
+                singleFont = lastName != null && singleResolver != null ? singleResolver(lastName) : -1;
+                multiFonts = lastName != null && multiResolver != null ? multiResolver(lastName) : null;
                 i++;
             }
         }

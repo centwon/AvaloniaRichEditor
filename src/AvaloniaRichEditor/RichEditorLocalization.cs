@@ -166,6 +166,14 @@ public static class RichEditorLocalization
             ["Print"] = "Print",
             ["PageCountFormat"] = "{0} page(s)",
             ["ImageLimitWarning"] = "⚠ {0} images — exceeds the recommended {1} (may slow down)",
+            // Accessibility & file filters
+            ["RichTextEditor"] = "Rich text editor",
+            ["FileFilterDocuments"] = "Documents",
+            ["FileFilterJson"] = "JSON document",
+            ["FileFilterFlow"] = "Flow package",
+            ["FileFilterHtml"] = "HTML document",
+            ["FileFilterRtf"] = "RTF document",
+            ["FileFilterPdf"] = "PDF document",
         },
         ["ko"] = new()
         {
@@ -314,6 +322,14 @@ public static class RichEditorLocalization
             ["Print"] = "인쇄",
             ["PageCountFormat"] = "{0}페이지",
             ["ImageLimitWarning"] = "⚠ 이미지 {0}개 — 권장 {1}개 초과 (성능 저하 가능)",
+            // Accessibility & file filters
+            ["RichTextEditor"] = "서식 있는 텍스트 편집기",
+            ["FileFilterDocuments"] = "문서",
+            ["FileFilterJson"] = "JSON 문서",
+            ["FileFilterFlow"] = "Flow 패키지",
+            ["FileFilterHtml"] = "HTML 문서",
+            ["FileFilterRtf"] = "RTF 문서",
+            ["FileFilterPdf"] = "PDF 문서",
         },
         ["es"] = new()
         {
@@ -462,6 +478,14 @@ public static class RichEditorLocalization
             ["Print"] = "Imprimir",
             ["PageCountFormat"] = "{0} página(s)",
             ["ImageLimitWarning"] = "⚠ {0} imágenes: supera las {1} recomendadas y puede volverse lento",
+            // Accessibility & file filters
+            ["RichTextEditor"] = "Editor de texto enriquecido",
+            ["FileFilterDocuments"] = "Documentos",
+            ["FileFilterJson"] = "Documento JSON",
+            ["FileFilterFlow"] = "Paquete Flow",
+            ["FileFilterHtml"] = "Documento HTML",
+            ["FileFilterRtf"] = "Documento RTF",
+            ["FileFilterPdf"] = "Documento PDF",
         },
     };
 

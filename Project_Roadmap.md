@@ -12,6 +12,11 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
 
 ## ✅ 현재 상태 (2026-12-15)
 
+- **전수조사 잔여 보안·Medium/Low 세부 결함·성능·현지화 보완**(2026-12-15, 미릴리스 — API 변경 없음):
+  ① 보안: `HtmlDocumentFormatter` 원격 이미지 자동 리다이렉트 해제·홉별 SSRF 검증(사설/루프백/링크로컬/메타데이터/IPv6 ULA/비http(s)/userinfo 차단), `IsTempPath` 심볼릭 링크·재분석 지점(`ReparsePoint`) 탈출 차단.
+  ② 이미지·PDF·포매터·모델: `ImageInfo` OS/2 BMP(`BITMAPCOREHEADER`)·JPEG DNL(`0xFFDC`)·`.ico` 내부 PNG/DIB 크기 파싱(100 MP 우회 차단), `PdfFontSubsetter` 페이지/Form XObject별 `/Font` 매핑 분리, HTML `<p>`/`<h1>`..`<h6>`/`<li>` 인라인 글자 스타일 상속·미디어 포함 제목 크기/굵기·겹친 병합 `EnsureSpanConsistency()`, RTF DIB 팔레트 오버플로 방어·문단 `\cbpat`·검정 셀 배경(`#FF000000`)·셀 후속 문단 `\par \pard\intbl`, `TextRange.CoalesceRuns` `Opacity`/`Overline`/`Baseline` 비교.
+  ③ 성능·코어·현지화·접근성: `DrawDocumentBlocks` `_blockStarts` 이진 탐색 스킵(목록 `HardLineBreaks` 되감기·오프스크린 캐럿 보존), `SetListType` O(B+N log N)·단일 줄 제자리 갱신, `SetListType`/`TryAutoList`/표 행·열 명령 `NotifyStatus()` 추가, 비동기 로드/붙여넣기 세대 번호·`InsertImageFromFileAsync` 문서 스냅샷·`TryGetTextAsync` 예외 방어, `UndoManager` Undo+Redo 통합 예산 및 `ImageDisplayCache` 비트맵 합산, `ImageDisplayCache` 크기 오버플로 클램프·대형 비트맵 다운그레이드, `RichEditorAutomationPeer`·파일 대화상자 필터 3개 언어(`en`/`ko`/`es`) 현지화, 표 크기 피커 키보드 조작·찾기 막대 `Alt+C`.
+  `AuditRemainingFixesTests` 34건 추가(단위 1,670 + 렌더 93 = 1,763건 전량 통과, 솔루션 경고 0).
 - **전수조사 P2 테스트 위생·구조 리팩토링·데모 정리**(2026-12-15, 미릴리스 — API 변경 없음):
   ① 테스트: `LinkLookTests`/`SelectionEditRulesTests` nullable 경고 3건 제거(전체 솔루션 경고 0), `ImageDisplayDecodeRenderTests` `window.Close()` 제거(Headless 수명주기 통일), `UndoBudgetProbeTests` `RICHEDITOR_PERF=1` 환경변수 가드, `InteractionHost` 이전 미해제 호스트 자동 정리 + `Release13AuditTests` `using var` 전환.
   ② 구조·모델·코어: `RtfDocumentFormatter.Writer.cs`·`HtmlDocumentFormatter.Writer.cs` 출력기 분리, `RichEditor.CancelAllInteractiveModes()` 통합, `RichEditor.Formatting.cs` 미사용 `SelectedTopLevelParagraphs` 제거, `ImageBlock`/`InlineImage` `SetImageData` null 가드·`Clone()` `_decodeFailed` 보존, `TableBlock.Extract()` `Skeleton` 전환 및 `Clone()` 중복 `Clear()` 정리, `TableCell` 미사용 `using` 제거.

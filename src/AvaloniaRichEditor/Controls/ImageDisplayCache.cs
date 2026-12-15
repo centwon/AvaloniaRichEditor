@@ -30,20 +30,34 @@ internal sealed class ImageDisplayCache
     // Decodes aim this much above the requested size, so a slow zoom doesn't re-decode on every notch.
     internal const double Headroom = 1.25;
 
+    private const int MaxDisplayDim = 16384; // 16384x16384 = 268 MP > MaxDecodePixels; prevents int overflow
+    private const long DowngradePixelThreshold = 1_000_000; // > ~4 MB decoded bitmap before considering downgrade
+
     /// <summary>The bitmap to draw <paramref name="rawBytes"/> with at <paramref name="pixelWidth"/> ×
     /// <paramref name="pixelHeight"/> device pixels. <paramref name="modelBitmap"/> is the element's own decoded
     /// bitmap if it already has one (read without decoding); it is used when it is sharp enough, since it costs
     /// nothing more.</summary>
     public Bitmap? Get(byte[] rawBytes, Bitmap? modelBitmap, int pixelWidth, int pixelHeight)
     {
-        if (modelBitmap != null && !Smaller(modelBitmap, pixelWidth, pixelHeight)) return modelBitmap;
+        int clampedW = Math.Clamp(pixelWidth, 1, MaxDisplayDim);
+        int clampedH = Math.Clamp(pixelHeight, 1, MaxDisplayDim);
+        if (modelBitmap != null && !Smaller(modelBitmap, clampedW, clampedH)) return modelBitmap;
 
-        if (_entries.TryGetValue(rawBytes, out var entry)
-            && (entry.Bitmap == null || entry.AtSourceSize
-                || (pixelWidth <= entry.TargetWidth && pixelHeight <= entry.TargetHeight)))
-            return entry.Bitmap ?? modelBitmap;
+        int tw = (int)Math.Min(MaxDisplayDim, Math.Ceiling(clampedW * Headroom));
+        int th = (int)Math.Min(MaxDisplayDim, Math.Ceiling(clampedH * Headroom));
 
-        int tw = (int)Math.Ceiling(Math.Max(1, pixelWidth) * Headroom), th = (int)Math.Ceiling(Math.Max(1, pixelHeight) * Headroom);
+        if (_entries.TryGetValue(rawBytes, out var entry))
+        {
+            if (entry.Bitmap == null) return modelBitmap;
+            bool sharpEnough = entry.AtSourceSize || (clampedW <= entry.TargetWidth && clampedH <= entry.TargetHeight);
+            // If a prior 300-DPI print or deep zoom cached a huge bitmap (>4 MB) that is now more than 2× larger
+            // than the display target on both axes, re-decode down to the display size so memory returns to normal.
+            bool vastlyOversized = (long)entry.Bitmap.PixelSize.Width * entry.Bitmap.PixelSize.Height > DowngradePixelThreshold
+                && entry.Bitmap.PixelSize.Width > tw * 2
+                && entry.Bitmap.PixelSize.Height > th * 2;
+            if (sharpEnough && !vastlyOversized) return entry.Bitmap;
+        }
+
         var decoded = Decode(rawBytes, tw, th);
         if (decoded.bitmap == null && entry?.Bitmap != null) return entry.Bitmap; // a failed upgrade keeps what it has
         _entries.AddOrUpdate(rawBytes, new Entry

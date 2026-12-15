@@ -196,6 +196,9 @@ internal sealed class RtfWriter
         else if (!double.IsNaN(p.LineHeight) && p.LineHeight > 0)
             _body.Append($@"\sl-{(int)Math.Round(p.LineHeight * 15)}\slmult0");
         else { _body.Append(@"\sl320\slmult1"); defaulted = true; }
+        // Paragraph background shading (\cbpat, read back by the parser). blackIsDefault: false so a black fill is kept.
+        int pbg = ColorIndex(p.Background, blackIsDefault: false);
+        if (pbg > 0) _body.Append($@"\cbpat{pbg}");
         // The delimiter for the last control word goes BEFORE the tag: a space after a group's `}` would be
         // content (the WinUI peer's first version showed it as a leading space in the paragraph).
         _body.Append(' ');
@@ -339,8 +342,8 @@ internal sealed class RtfWriter
                     case CellVerticalAlignment.Center: rowDef.Append(@"\clvertalc"); break;
                     case CellVerticalAlignment.Bottom: rowDef.Append(@"\clvertalb"); break;
                 }
-                // Cell shading uses the colour table, like text colour.
-                int bg = ColorIndex(tb.Cells[ar][ac].Background);
+                // Cell shading uses the colour table, like text colour. blackIsDefault: false so #000000 shading is emitted.
+                int bg = ColorIndex(tb.Cells[ar][ac].Background, blackIsDefault: false);
                 if (bg > 0) rowDef.Append($@"\clcbpat{bg}");
                 // Cell borders. Without these Word and HWP draw the grid with NO lines at all — the
                 // table is there and selectable, but invisible, so an exported document does not look
@@ -417,7 +420,13 @@ internal sealed class RtfWriter
             if (blk is not Paragraph) numbering.Reset();
             if (blk is Paragraph cpara)
             {
-                if (!first) _body.Append(@"\par ");
+                if (!first)
+                {
+                    // Reset paragraph properties on subsequent paragraphs in the cell so a previous
+                    // list item's hanging indent or shading does not leak into the next paragraph.
+                    _body.Append(@"\par \pard\intbl");
+                    if (depth > 1) _body.Append($@"\itap{depth}");
+                }
                 first = false;
                 // This paragraph's OWN alignment and indent. The cell prelude opens with `\pard\intbl` and
                 // wrote none of them, so every cell paragraph exported as left-aligned and un-indented no

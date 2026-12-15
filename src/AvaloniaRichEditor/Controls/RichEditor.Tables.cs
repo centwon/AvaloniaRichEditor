@@ -814,6 +814,7 @@ public partial class RichEditor
         // later, unrelated edit happened to invalidate it.
         InvalidateMeasure();
         InvalidateVisual();
+        NotifyStatus();
         return true;
     }
 
@@ -829,6 +830,7 @@ public partial class RichEditor
         DropDetachedObjectSelection();
         InvalidateMeasure(); // see TableInsertRow
         InvalidateVisual();
+        NotifyStatus();
         return true;
     }
 
@@ -847,6 +849,7 @@ public partial class RichEditor
         // breaks inside MeasureOverride, so it still has to run.
         InvalidateMeasure();
         InvalidateVisual();
+        NotifyStatus();
         return true;
     }
 
@@ -862,6 +865,7 @@ public partial class RichEditor
         DropDetachedObjectSelection();
         InvalidateMeasure(); // see TableInsertRow
         InvalidateVisual();
+        NotifyStatus();
         return true;
     }
 

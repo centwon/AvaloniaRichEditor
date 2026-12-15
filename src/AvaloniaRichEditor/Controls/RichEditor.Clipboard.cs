@@ -15,17 +15,22 @@ namespace AvaloniaRichEditor.Controls;
 // Part of RichEditor (split out of the main file for readability).
 public partial class RichEditor  // doc comment lives on the primary declaration in RichEditor.cs
 {
+    private int _pasteGeneration;
+
     /// <summary>Pastes from the system clipboard. Priority: internal rich → external HTML → plain text.</summary>
     public async Task PasteFromClipboardAsync()
     {
         if (Document == null || IsReadOnly) return;
         var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
         if (clipboard == null) return;
-        // Every await below can outlast a change of document or of read-only (a pasted page's pictures download
-        // for up to 5 s); the paste then landed in the newly loaded document, or in one that had gone read-only.
+        // Every await below can outlast a change of document, read-only switch, or a newer paste (a pasted
+        // page's pictures download for up to 5 s); stale pastes must not mutate the document out of order.
         var pasteInto = Document;
-        bool Stale() => !ReferenceEquals(Document, pasteInto) || IsReadOnly;
-        string? text = await clipboard.TryGetTextAsync();
+        int pasteGen = ++_pasteGeneration;
+        bool Stale() => !ReferenceEquals(Document, pasteInto) || IsReadOnly || pasteGen != _pasteGeneration;
+        string? text = null;
+        try { text = await clipboard.TryGetTextAsync(); }
+        catch (Exception ex) { RichEditorDiagnostics.Report(ex); }
         if (Stale()) return;
 
         // 1. Internal rich clipboard: if the system text still matches what we last copied

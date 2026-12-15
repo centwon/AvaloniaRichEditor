@@ -115,6 +115,13 @@ public partial class RichEditorView
             // F3 too: after Enter the focus stays in this box, so F3 never reached the editor's own handler and did
             // nothing (live check, 2026-09-19).
             if (e.Key is Key.Enter or Key.F3) { DoFind(backwards: e.KeyModifiers.HasFlag(KeyModifiers.Shift)); e.Handled = true; }
+            else if (e.Key == Key.C && e.KeyModifiers == KeyModifiers.Alt && _matchCase != null)
+            {
+                _matchCase.IsChecked = !(_matchCase.IsChecked == true);
+                Editor.SetFindHighlight(_findBox.Text, _matchCase.IsChecked == true);
+                UpdateMatchLabel();
+                e.Handled = true;
+            }
             else if (e.Key == Key.Escape) { HideFindBar(); e.Handled = true; }
         };
         // Highlight-all as the user types (browser find); the counter follows.
