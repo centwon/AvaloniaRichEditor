@@ -256,7 +256,7 @@ internal static class PdfFontSubsetter
     }
 
     // Index just past the closing ">>" of the object's top-level dictionary, skipping nested <<...>> and PDF
-    // literal strings (...). Avoids mistaking "stream" inside a font name like /BitstreamVeraSans for a stream.
+    // literal strings (...) and hex strings <...>. Avoids mistaking "stream" inside a font name like /BitstreamVeraSans for a stream.
     private static int FindDictionaryEnd(string text, int start, int end)
     {
         int i = start;
@@ -275,6 +275,8 @@ internal static class PdfFontSubsetter
             }
             if (c == '(') { paren = 1; continue; }
             if (c == '<' && i + 1 < end && text[i + 1] == '<') { depth++; i++; continue; }
+            // A hex string: its '>' followed by the dictionary's ">>" must not be read as the close itself.
+            if (c == '<') { int close = text.IndexOf('>', i + 1, end - i - 1); if (close < 0) return -1; i = close; continue; }
             if (c == '>' && i + 1 < end && text[i + 1] == '>')
             {
                 depth--;

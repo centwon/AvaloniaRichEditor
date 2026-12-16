@@ -27,5 +27,7 @@ internal static class ImageMime
         || m.Equals("image/jpg", System.StringComparison.OrdinalIgnoreCase)
         || m.Equals("image/gif", System.StringComparison.OrdinalIgnoreCase)
         || m.Equals("image/bmp", System.StringComparison.OrdinalIgnoreCase)
-        || m.Equals("image/webp", System.StringComparison.OrdinalIgnoreCase);
+        || m.Equals("image/webp", System.StringComparison.OrdinalIgnoreCase)
+        || m.Equals("image/x-icon", System.StringComparison.OrdinalIgnoreCase)
+        || m.Equals("image/vnd.microsoft.icon", System.StringComparison.OrdinalIgnoreCase);
 }
