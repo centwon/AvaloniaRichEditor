@@ -9,6 +9,8 @@
 
 HTML 입출력(`ToHtml`/`LoadHtml`)은 **교환용**이며, 이 라이브러리 자체 왕복에서는 문단 여백(`data-are-m`)·인라인 표(`data-are-inline`) 등 주요 구조를 보존하지만 일부 메타데이터(쪽 설정·행 높이·목록 기호 일부)는 손실될 수 있다. 완전한 무손실 보존이 필요하면 JSON/`.flow`를 사용한다.
 
+`Run.Tag`(호스트 표식)는 **어느 형식에도 쓰이지 않는** 실행 중 데이터다 — JSON/`.flow`·HTML 출력은 Tag가 있든 없든 같은 바이트다. 호스트가 직접 쓴 HTML의 `data-are-tag="…"` 속성만 읽을 때 `Run.Tag`로 복원된다.
+
 > 구현 소스: [`DocumentSerializer.cs`](../src/AvaloniaRichEditor/Formatters/DocumentSerializer.cs), [`DocumentPackage.cs`](../src/AvaloniaRichEditor/Formatters/DocumentPackage.cs). 이 명세와 코드가 다르면 코드가 우선이고, 이 문서를 고친다.
 
 > **WinUI 포트와 같은 형식, 같은 바이트**: WinUIRichEditor는 같은 형식을 읽고 쓰고, 2026-10-01부터 한 문서를 **같은 바이트로** 쓴다(둘 다 로드 시 같은 서식의 이웃 run을 합치고, 색은 `#AARRGGBB` 대문자, 필드 순서도 같다). 두 레포가 같은 정본 파일 [`format-1.0-interchange.json`](../tests/AvaloniaRichEditor.Tests/Fixtures/format-1.0-interchange.json)(모든 필드를 쓰는 문서)을 두고 "읽고 다시 쓰면 바이트 동일"을 각자 테스트한다 — 어느 쪽이 쓰는 방식을 바꾸면 바꾼 쪽에서 빨개진다.
@@ -192,7 +194,6 @@ FlowDocument
 | `Background` | string? | 형광펜 배경색 |
 | `Underline`, `Strikethrough` | bool? | 밑줄/취소선 (둘 다 가능). 없으면 false |
 | `NavigateUri` | string? | 하이퍼링크 URL. 항상 밑줄로 렌더하고, `Foreground`가 비어 있으면 링크 파란색으로 그린다. 기본 셸 실행은 `http`/`https`만 열며, 호스트가 `HyperlinkClicked` 이벤트를 구독하면 커스텀 스킴도 직접 처리할 수 있다 |
-| `Tag` | string? | 호스트 정의 표식(예: 앱 내부 메타데이터). null 또는 빈 문자열이면 생략. 편집(분할·병합·Undo·복사/붙여넣기)·JSON/`.flow`·HTML(`data-are-tag`) 왕복에서 보존된다 |
 
 #### `Type: "Image"` (인라인 이미지)
 

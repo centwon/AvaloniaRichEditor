@@ -174,6 +174,14 @@ public partial class RichEditor
     public void SetFontFamily(string family) { ApplyStyleToSelection(r => r.FontFamily = family); }
     /// <summary>Sets the highlight (background) brush of the current selection; pass <see langword="null"/> to clear.</summary>
     public void SetHighlight(IBrush? brush) { ApplyStyleToSelection(r => r.Background = brush); }
+    /// <summary>Sets the host marker (<see cref="Run.Tag"/>) on the current selection (or the caret word), like the other
+    /// formatting commands: runs split at the selection's edges, one undo step. <see langword="null"/> or empty clears it.
+    /// The editor never writes the marker to its own formats; persisting it is the host's.</summary>
+    public void SetRunTag(string? tag)
+    {
+        string? value = string.IsNullOrEmpty(tag) ? null : tag;
+        ApplyStyleToSelection(r => r.Tag = value);
+    }
 
     // Applies a paragraph-level change to EVERY paragraph the selection touches (just the caret's when
     // the selection is collapsed), at any depth — cell and inline-table paragraphs included. Single

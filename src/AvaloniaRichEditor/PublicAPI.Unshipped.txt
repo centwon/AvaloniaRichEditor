@@ -9,3 +9,4 @@ AvaloniaRichEditor.Controls.RichEditor.HyperlinkClicked -> System.EventHandler<A
 AvaloniaRichEditor.Controls.RichEditor.SelectAll() -> void
 AvaloniaRichEditor.Documents.Run.Tag.get -> string?
 AvaloniaRichEditor.Documents.Run.Tag.set -> void
+AvaloniaRichEditor.Controls.RichEditor.SetRunTag(string? tag) -> void

@@ -366,8 +366,7 @@ public static class DocumentSerializer
                     FontFamily = r.FontFamily,
                     NavigateUri = r.NavigateUri,
                     Underline = Unless(RunDecorations.Has(r.TextDecorations, TextDecorationLocation.Underline), false),
-                    Strikethrough = Unless(RunDecorations.Has(r.TextDecorations, TextDecorationLocation.Strikethrough), false),
-                    Tag = string.IsNullOrEmpty(r.Tag) ? null : r.Tag
+                    Strikethrough = Unless(RunDecorations.Has(r.TextDecorations, TextDecorationLocation.Strikethrough), false)
                 });
             else if (inline is InlineImage im)
                 d.Inlines.Add(new InlineDto
@@ -570,8 +569,7 @@ public static class DocumentSerializer
                         // A file is untrusted input: a script link is dropped as the HTML reader drops it
                         // (port audit, 2026-09-24).
                         NavigateUri = id.NavigateUri is { } uri ? HtmlDocumentFormatter.SafeHref(uri) : null,
-                        TextDecorations = RunDecorations.Make(id.Underline == true, id.Strikethrough == true),
-                        Tag = string.IsNullOrEmpty(id.Tag) ? null : id.Tag
+                        TextDecorations = RunDecorations.Make(id.Underline == true, id.Strikethrough == true)
                     });
                 }
             }
@@ -788,7 +786,6 @@ internal class InlineDto
     public string? NavigateUri { get; set; }
     public bool? Underline { get; set; }
     public bool? Strikethrough { get; set; }
-    public string? Tag { get; set; } // host-defined run marker; omitted when null
 
     // Inline image
     public string? ImageRef { get; set; } // v2: key into FlowDocumentDto.Images

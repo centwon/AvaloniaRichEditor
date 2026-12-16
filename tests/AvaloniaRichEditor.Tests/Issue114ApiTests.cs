@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -454,46 +454,86 @@ public class Issue114ApiTests
         Assert.Equal("gm", pastedRuns.Last().Tag);
     }
 
+    // Tag is runtime host data, like WPF's FrameworkElement.Tag: the editor's own formats (JSON, .flow, its HTML output)
+    // stay byte-identical with and without it, so the shared format does not change (2026-12-16). HTML the HOST writes
+    // can carry data-are-tag, and reading it back restores the mark.
     [Fact]
-    public void RunTag_RoundTripsThroughJson_FlowPackage_AndHtml()
+    public void RunTag_IsNotWrittenToTheEditorsFormats_ButHostHtmlRestoresIt()
     {
-        var doc = TestHelpers.Doc(TestHelpers.Para(
+        FlowDocument Make(bool tagged) => TestHelpers.Doc(TestHelpers.Para(
             new Run { Text = "plain" },
-            new Run { Text = "gm only", Tag = "gm:secret&\"1\"" },
-            new Run { Text = "bold gm", FontWeight = FontWeight.Bold, Tag = "gm" }));
+            new Run { Text = "gm only", Tag = tagged ? "gm:secret&\"1\"" : null },
+            new Run { Text = "bold gm", FontWeight = FontWeight.Bold, Tag = tagged ? "gm" : null }));
+        var doc = Make(true);
 
-        // 1) JSON round-trip (null Tag omitted from JSON)
+        // 1) JSON: same bytes as the untagged document; a "Tag" member in input is ignored.
         string json = DocumentSerializer.Serialize(doc);
-        Assert.DoesNotContain("\"Tag\":null", json);
-        var fromJson = DocumentSerializer.Deserialize(json);
-        var jRuns = fromJson.Blocks.OfType<Paragraph>().First().Inlines.OfType<Run>().ToList();
-        Assert.Null(jRuns[0].Tag);
-        Assert.Equal("gm:secret&\"1\"", jRuns[1].Tag);
-        Assert.Equal("gm", jRuns[2].Tag);
+        Assert.Equal(DocumentSerializer.Serialize(Make(false)), json);
+        Assert.DoesNotContain("\"Tag\"", json);
+        string withTag = json.Replace("\"Text\":\"bold gm\"", "\"Text\":\"bold gm\",\"Tag\":\"gm\"");
+        Assert.NotEqual(json, withTag);
+        Assert.All(DocumentSerializer.Deserialize(withTag).Blocks.OfType<Paragraph>().First().Inlines.OfType<Run>(),
+            r => Assert.Null(r.Tag));
 
-        // 2) .flow package round-trip
+        // 2) .flow package: nothing to carry it back.
         using var ms = new MemoryStream();
         DocumentPackage.Save(doc, ms);
         ms.Position = 0;
-        var fromPkg = DocumentPackage.Load(ms);
-        var pRuns = fromPkg.Blocks.OfType<Paragraph>().First().Inlines.OfType<Run>().ToList();
-        Assert.Null(pRuns[0].Tag);
-        Assert.Equal("gm:secret&\"1\"", pRuns[1].Tag);
-        Assert.Equal("gm", pRuns[2].Tag);
+        Assert.All(DocumentPackage.Load(ms).Blocks.OfType<Paragraph>().First().Inlines.OfType<Run>(), r => Assert.Null(r.Tag));
 
-        // 3) HTML round-trip (including plain-styled run with Tag only, special chars, and separator space)
+        // 3) The editor's HTML output: same bytes as the untagged document.
         string html = HtmlDocumentFormatter.ToHtml(doc);
-        Assert.Contains("data-are-tag=", html);
-        var fromHtml = HtmlDocumentFormatter.ParseHtml(html);
-        var hRuns = fromHtml.Blocks.OfType<Paragraph>().First().Inlines.OfType<Run>().ToList();
+        Assert.Equal(HtmlDocumentFormatter.ToHtml(Make(false)), html);
+        Assert.DoesNotContain("data-are-tag", html);
+
+        // 4) Host-written HTML: data-are-tag is read (entities decoded), the separator space between two inline
+        //    elements included.
+        var fromHost = HtmlDocumentFormatter.ParseHtml(
+            "<p>plain<span data-are-tag=\"gm:secret&amp;&quot;1&quot;\">gm only</span></p>");
+        var hRuns = fromHost.Blocks.OfType<Paragraph>().First().Inlines.OfType<Run>().ToList();
         Assert.Null(hRuns[0].Tag);
         Assert.Equal("gm:secret&\"1\"", hRuns[1].Tag);
-        Assert.Equal("gm", hRuns[2].Tag);
-
-        // 4) Span with data-are-tag wrapping two inline elements preserves Tag on the space between them
         var taggedSpaceDoc = HtmlDocumentFormatter.ParseHtml("<p><span data-are-tag=\"gm\"><b>a</b> <i>b</i></span></p>");
         var tsRuns = taggedSpaceDoc.Blocks.OfType<Paragraph>().First().Inlines.OfType<Run>().ToList();
         Assert.Equal("a b", string.Concat(tsRuns.Select(r => r.Text)));
         Assert.All(tsRuns, r => Assert.Equal("gm", r.Tag));
+    }
+
+    // ---- 3C. SetRunTag: the host marks the user's selection ----
+
+    [AvaloniaFact]
+    public void SetRunTag_TagsTheSelection_SplittingRuns_InOneUndoStep()
+    {
+        var p = Para("secret text");
+        var ed = new RichEditor { Document = TestHelpers.Doc(p) };
+        Select(ed, p, 0, 6);
+
+        ed.SetRunTag("gm");
+        var runs = p.Inlines.OfType<Run>().ToList();
+        Assert.Equal(new[] { "secret", " text" }, runs.Select(r => r.Text));
+        Assert.Equal("gm", runs[0].Tag);
+        Assert.Null(runs[1].Tag);
+
+        ed.Undo();
+        Assert.All(ed.Document!.Blocks.OfType<Paragraph>().First().Inlines.OfType<Run>(), r => Assert.Null(r.Tag));
+    }
+
+    [AvaloniaFact]
+    public void SetRunTag_EmptyClears_CaretWordIsTagged_AndReadOnlyDoesNothing()
+    {
+        var p = TestHelpers.Para(new Run { Text = "secret", Tag = "gm" }, new Run { Text = " text" });
+        var ed = new RichEditor { Document = TestHelpers.Doc(p) };
+        Select(ed, p, 0, 6);
+        ed.SetRunTag("");
+        Assert.All(p.Inlines.OfType<Run>(), r => Assert.Null(r.Tag));
+
+        Select(ed, p, 9, 9); // caret inside "text", no selection
+        ed.SetRunTag("gm");
+        Assert.Equal("gm", p.Inlines.OfType<Run>().Single(r => r.Text == "text").Tag);
+
+        ed.IsReadOnly = true;
+        Select(ed, p, 0, 6);
+        ed.SetRunTag("other");
+        Assert.DoesNotContain(p.Inlines.OfType<Run>(), r => r.Tag == "other");
     }
 }

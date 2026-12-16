@@ -382,14 +382,8 @@ namespace AvaloniaRichEditor.Formatters
             // used to eat the user's own choice of link colour on every save/load. The marker is what
             // tells the two apart — same idiom as data-are-inline. Emitted only where it can matter.
             bool markOwnColor = r.Foreground is ISolidColorBrush && !string.IsNullOrEmpty(r.NavigateUri);
-            bool hasTag = !string.IsNullOrEmpty(r.Tag);
-            if (styles.Count > 0 || hasTag)
-            {
-                string fgAttr = markOwnColor ? " data-are-fg=\"1\"" : "";
-                string tagAttr = hasTag ? $" data-are-tag=\"{AttrEscape(r.Tag!)}\"" : "";
-                string styleAttr = styles.Count > 0 ? $" style=\"{string.Join(";", styles)}\"" : "";
-                t = $"<span{fgAttr}{tagAttr}{styleAttr}>{t}</span>";
-            }
+            if (styles.Count > 0)
+                t = $"<span{(markOwnColor ? " data-are-fg=\"1\"" : "")} style=\"{string.Join(";", styles)}\">{t}</span>";
             // Underline/strikethrough as <u>/<s> TAGS, not CSS text-decoration: clipboard importers
             // (Word/HWP) reliably honour the tags but routinely drop CSS text-decoration — and an
             // unrecognized decoration declaration can make Word discard the whole style (losing colour).
