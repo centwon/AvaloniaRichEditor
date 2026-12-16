@@ -36,13 +36,17 @@ namespace AvaloniaRichEditor.Formatters
         // Shared across all parses: a new HttpClient per <img> leaks sockets. Auto-redirect and cookies are
         // disabled, and ConnectCallback resolves + validates the target IP directly on the socket to prevent
         // DNS rebinding (TOCTOU) and SSRF against loopback/private/link-local hosts.
-        private static readonly System.Net.Http.HttpClient Http = new(new System.Net.Http.SocketsHttpHandler
+        internal static readonly System.Net.Http.SocketsHttpHandler RemoteImageHandler = new()
         {
             AllowAutoRedirect = false,
             UseCookies = false,
+            // Through a proxy ConnectCallback gets the proxy's endpoint, so the IP check would vet the proxy and let
+            // the proxy reach any host (and block everything when the proxy itself sits on a private address).
+            UseProxy = false,
             PooledConnectionLifetime = TimeSpan.FromMinutes(2),
             ConnectCallback = ConnectSafeRemoteAsync,
-        }) { Timeout = TimeSpan.FromSeconds(5) };
+        };
+        private static readonly System.Net.Http.HttpClient Http = new(RemoteImageHandler) { Timeout = TimeSpan.FromSeconds(5) };
 
         private static async System.Threading.Tasks.ValueTask<System.IO.Stream> ConnectSafeRemoteAsync(
             System.Net.Http.SocketsHttpConnectionContext context, System.Threading.CancellationToken ct)

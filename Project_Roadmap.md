@@ -12,6 +12,7 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
 
 ## ✅ 현재 상태 (2026-12-16)
 
+- **#117 검토 — 원격 이미지 프록시 우회 차단**(2026-12-16, 미릴리스 — API 변경 없음): `ConnectCallback`은 프록시를 쓰면 프록시 주소를 받으므로, 시스템 프록시 환경에서 사설 IP로 풀리는 호스트가 검사 없이 나가고 사설망 프록시면 원격 그림이 전부 막혔다. `RemoteImageHandler.UseProxy = false`(프록시 전용 망에선 원격 그림이 안전하게 실패). `AuditV2FixesTests` 1건.
 - **2차 재전수조사(v2) 회귀·보안·다크테마·CI·문서·테스트 일괄 보완**(2026-12-16, 미릴리스 — API 변경 없음):
   ① PR #116 회귀 2건 수정: `RichEditor.Rendering` 쪽 보기(`IsPaged`) 오프스크린 캐럿 추적(`ResolveOffscreenCaret`) 및 중첩/인라인 표 `IsWithin` 컬링 복구, `ImageDisplayCache` 프레임 단위 고수위 추적(`BeginFrame()`)으로 다중 크기 스래싱·헤더 미인식 재디코드 제거 및 `PictureToDraw` `double` 클램프.
   ② 보안·포매터: `HtmlDocumentFormatter` `SocketsHttpHandler.ConnectCallback` DNS 고정 + `UseCookies=false` + IPv6 Zone ID(`ScopeId != 0`)·특수 대역(`::/96`, NAT64, 6to4, Teredo, Discard)·끝 점(`localhost.`) 차단, `IsTempPath` 전 구간 심볼릭 링크 정규화(`ResolveCanonicalPath`), `RxUnderline`/`RxLineThrough` 앵커+타임아웃, `WalkBlocks` 중첩 인라인 래퍼·`TakeSpace` 스타일 상속, `HtmlDocumentFormatter.Writer` `NaN` 여백 가드, `ImageInfo` JPEG DNL `0xFF 0x00`·ICO `>256` 차단, `RtfDocumentFormatter` `\par`/`\sect`/`\itap`/`\pn` 목적지 가드·`BuildTable` `rowCount`·`ApplyMerges` O(R×C) 단일 병합·`FinalizePict` `TooLargeToDecode`, `DocumentPackage.Load` `EnsureDocumentShape`.
