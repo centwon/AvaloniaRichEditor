@@ -10,8 +10,9 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
 
 ---
 
-## ✅ 현재 상태 (2026-12-16)
+## ✅ 현재 상태 (2026-12-17)
 
+- **HTML 목록 번호 모양 왕복**(2026-12-17, 미릴리스 — API 변경 없음): `HtmlDocumentFormatter.Writer.cs`의 `ListNesting.Sync`가 같은 수준·같은 종류면 열린 `<ol>`을 재사용해, 번호 모양만 다른 이웃 항목(`a)` 다음 `1.`)이 앞 항목의 `list-style-type`으로 돌아왔다. 열린 목록마다 쓴 CSS 값을 기억하고 다르면 닫고 새로 연다(같게 쓰는 마커끼리는 한 목록, 셀도 같은 작성기). WinUI 포트 퍼즈 시드 13779(시드 20000)에서 발견 — 포트 centwon/WinUIRichEditor#101과 같은 수정. `ListMarkerTests` 2건(본문·셀), 수정 빼면 2건 빨강.
 - **#115·#116 검토 — 작은 약점 2건**(2026-12-16, 미릴리스): ① `PdfFontSubsetter.FindDictionaryEnd`가 `<ab>>>`처럼 딕셔너리 끝 직전의 16진 문자열 `>`를 닫는 `>>`로 읽어 스트림을 못 찾던 것 — 16진 문자열을 건너뜀(Skia 출력엔 없지만 파서 정확성). ② #115가 `ImageMime.Safe`를 허용 목록으로 좁히며 ICO를 빼 `image/x-icon`이 저장 때 `image/png`로 바뀌던 것 — ICO 두 형식 허용(1.4.1·포트와 같은 바이트, `Detect`는 그대로). `AuditV2FixesTests` 3건.
 - **#114 검토 — `Run.Tag`를 저장 형식에서 제외 + `SetRunTag` 추가**(2026-12-16, 미릴리스): #115가 JSON `"Tag"`·HTML `data-are-tag` 출력을 더해 상류만 형식이 늘었다(포트·정본 fixture에 없음 — 바이트 계약 위반). 미게시라 되돌림: Tag는 실행 중 데이터(편집·Undo·앱 내 복사는 `Clone()`이라 그대로 보존), JSON/`.flow`/HTML 출력은 1.4.1과 같은 바이트, 호스트가 쓴 HTML의 `data-are-tag` **읽기**만 유지. 이슈의 실제 쓰임(선택을 GM 전용으로 표시)을 위해 `SetRunTag(string?)` 추가(`SetHighlight`와 같은 경로, 한 Undo). 포트엔 형식 영향 없음 — 구분 공백 서식 상속만 결함 수정으로 백포트 대상. `Issue114ApiTests` 3건.
 - **#117 검토 — 릴리스 게이트 BOM 오판 수정**(2026-12-16, CI만): `PublicAPI.Unshipped.txt`가 UTF-8 BOM으로 시작해 `grep -Ev '^\s*(#|$)'`가 `#nullable enable` 헤더를 기호로 셌다 — API를 Shipped로 다 옮겨도 태그 게시가 늘 실패. 첫 줄 BOM을 `sed`로 떼고 검사. 1.5.0 전 Unshipped 10줄(#115) 이동은 여전히 필요.
