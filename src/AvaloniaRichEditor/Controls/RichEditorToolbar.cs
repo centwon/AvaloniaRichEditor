@@ -171,9 +171,11 @@ public partial class RichEditorToolbar : UserControl
         base.OnAttachedToVisualTree(e);
         RichEditorLocalization.LanguageChanged += OnLanguageChanged;
         SubscribeTarget(Target);
-        // Rebuild on attach so any language, IsReadOnly, ViewMode, or Allow* change that happened
-        // before first attach or while detached (e.g. tab switch) is reflected on the strip.
-        Build();
+        // While detached the strip hears no language or target change, so on attach rebuild it if what it was built
+        // from changed meanwhile (e.g. a tab switch) — and only then: the constructor/Target already built it, and a
+        // rebuild on every attach built the first strip twice. Allow* changes need no rebuild, only the flags.
+        if (!Equals(_builtFor, BuildInputs())) Build();
+        else ApplyFlags();
         Sync();
     }
 
@@ -261,8 +263,15 @@ public partial class RichEditorToolbar : UserControl
 
     // ---------------- UI construction ----------------
 
+    // What a strip is built from that change events report only while attached (see OnAttachedToVisualTree).
+    private (string Language, RichEditor? Target, bool ReadOnly, RichEditorViewMode ViewMode, object? Fonts) _builtFor;
+    private (string, RichEditor?, bool, RichEditorViewMode, object?) BuildInputs()
+        => (RichEditorLocalization.Language, Target, Target?.IsReadOnly == true,
+            Target?.ViewMode ?? default, Target?.FontFamilyChoices);
+
     private void Build()
     {
+        _builtFor = BuildInputs();
         var items = new System.Collections.Generic.List<Control>();
         void Add(Control c) => items.Add(c);
 
