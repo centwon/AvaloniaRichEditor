@@ -12,6 +12,7 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
 
 ## ✅ 현재 상태 (2026-12-16)
 
+- **#117 검토 — 릴리스 게이트 BOM 오판 수정**(2026-12-16, CI만): `PublicAPI.Unshipped.txt`가 UTF-8 BOM으로 시작해 `grep -Ev '^\s*(#|$)'`가 `#nullable enable` 헤더를 기호로 셌다 — API를 Shipped로 다 옮겨도 태그 게시가 늘 실패. 첫 줄 BOM을 `sed`로 떼고 검사. 1.5.0 전 Unshipped 10줄(#115) 이동은 여전히 필요.
 - **#117 검토 — 툴바 이중 빌드 제거**(2026-12-16, 미릴리스 — API 변경 없음): `OnAttachedToVisualTree`가 무조건 `Build()`해 첫 표시에 두 번, 탭 전환마다 다시 빌드했다. 빌드 입력(언어·대상·읽기 전용·보기 모드·글꼴 목록)을 기억해 분리 중 바뀌었을 때만 재빌드, 아니면 `ApplyFlags()`만. `ToolbarLazyBuildTests` 1건.
 - **#117 검토 — 원격 이미지 프록시 우회 차단**(2026-12-16, 미릴리스 — API 변경 없음): `ConnectCallback`은 프록시를 쓰면 프록시 주소를 받으므로, 시스템 프록시 환경에서 사설 IP로 풀리는 호스트가 검사 없이 나가고 사설망 프록시면 원격 그림이 전부 막혔다. `RemoteImageHandler.UseProxy = false`(프록시 전용 망에선 원격 그림이 안전하게 실패). `AuditV2FixesTests` 1건.
 - **2차 재전수조사(v2) 회귀·보안·다크테마·CI·문서·테스트 일괄 보완**(2026-12-16, 미릴리스 — API 변경 없음):
