@@ -370,4 +370,35 @@ public class AuditV2FixesTests
         replaceBox!.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.C, KeyModifiers = KeyModifiers.Alt });
         Assert.False(matchCase.IsChecked == true);
     }
+
+    // ---- 8. Review of #115/#116 (2026-12-16) ----
+
+    // A hex string closing right where the dictionary does (`<ab>>>`) was read as the dictionary's own `>>`, so the
+    // stream after it went unrecognized and its glyphs could be dropped from the subset font.
+    [Fact]
+    public void PdfFontSubsetter_HexStringBeforeDictionaryClose_StillFindsTheStream()
+    {
+        var pdfObjType = typeof(PdfFontSubsetter).GetNestedType("PdfObject", BindingFlags.NonPublic)!;
+        var parseObject = typeof(PdfFontSubsetter).GetMethod("ParseObject", BindingFlags.NonPublic | BindingFlags.Static)!;
+        const string pdfText = "7 0 obj\n<< /Length 4 /ID <ab>>>stream\nabcd\nendstream\nendobj\n";
+        var obj = Activator.CreateInstance(pdfObjType)!;
+        pdfObjType.GetField("Number")!.SetValue(obj, 7);
+        pdfObjType.GetField("Start")!.SetValue(obj, 0);
+        pdfObjType.GetField("End")!.SetValue(obj, pdfText.Length);
+
+        Assert.True((bool)parseObject.Invoke(null, new object[] { pdfText, obj })!);
+        Assert.Equal(4, (int)pdfObjType.GetField("DataLength")!.GetValue(obj)!);
+        Assert.Equal(pdfText.IndexOf("abcd", StringComparison.Ordinal), (int)pdfObjType.GetField("DataStart")!.GetValue(obj)!);
+    }
+
+    // #115 narrowed the accepted picture types to a list and left the icon type out, so a stated image/x-icon was
+    // rewritten as image/png on every save — unlike 1.4.1 and the WinUI port, which keep it.
+    [Theory]
+    [InlineData("image/x-icon")]
+    [InlineData("image/vnd.microsoft.icon")]
+    public void ImageMime_Safe_KeepsTheIconType(string mime)
+    {
+        var ico = new byte[] { 0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 32, 0, 0, 0, 0, 0, 22, 0, 0, 0 };
+        Assert.Equal(mime, ImageMime.Safe(mime, ico));
+    }
 }

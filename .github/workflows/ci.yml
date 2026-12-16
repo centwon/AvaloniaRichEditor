@@ -68,7 +68,8 @@ jobs:
             echo "Tag $GITHUB_REF_NAME does not match csproj <Version>$CSPROJ_VER</Version>" >&2
             exit 1
           fi
-          if grep -Ev '^\s*(#|$)' src/AvaloniaRichEditor/PublicAPI.Unshipped.txt >/dev/null; then
+          # The file starts with a UTF-8 BOM, which \s does not match: strip it, or the "#nullable enable" header alone counts as a symbol.
+          if sed '1s/^\xEF\xBB\xBF//' src/AvaloniaRichEditor/PublicAPI.Unshipped.txt | grep -Ev '^\s*(#|$)' >/dev/null; then
             echo "PublicAPI.Unshipped.txt still has unshipped symbols; move them to PublicAPI.Shipped.txt before tagging." >&2
             exit 1
           fi

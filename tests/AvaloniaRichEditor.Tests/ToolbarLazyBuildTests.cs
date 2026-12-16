@@ -36,6 +36,40 @@ public class ToolbarLazyBuildTests : IDisposable
         return toolbar;
     }
 
+    // Re-attaching (first show, a tab switch) rebuilt the whole strip every time; it only has to when something the
+    // strip is built from changed while it was detached and deaf to the change events (2026-12-16).
+    [AvaloniaFact]
+    public void Reattach_KeepsTheStrip_UnlessItsInputsChangedWhileDetached()
+    {
+        var ed = new RichEditor();
+        var (host, tb) = InteractionHost.CreateWithToolbar(ed);
+        _hosts.Add(host);
+        var parent = Assert.IsType<DockPanel>(tb.Parent);
+        void Reattach(Action? whileDetached = null)
+        {
+            parent.Children.Remove(tb);
+            host.Pump();
+            whileDetached?.Invoke();
+            parent.Children.Insert(0, tb);
+            host.Pump();
+        }
+
+        var built = tb.Content;
+        Reattach();
+        Assert.Same(built, tb.Content);
+
+        Reattach(() => ed.IsReadOnly = true);
+        Assert.NotSame(built, tb.Content);
+        built = tb.Content;
+
+        Reattach(() => ed.ViewMode = RichEditorViewMode.Page);
+        Assert.NotSame(built, tb.Content);
+        built = tb.Content;
+
+        Reattach(() => ed.FontFamilyChoices = new[] { "Arial" });
+        Assert.NotSame(built, tb.Content);
+    }
+
     [AvaloniaFact]
     public void WithoutTarget_NoStripIsBuilt_AndTheTargetBuildsIt()
     {
