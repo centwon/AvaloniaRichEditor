@@ -77,6 +77,15 @@ public class AuditV2FixesTests
         Assert.True(HtmlDocumentFormatter.IsPrivateOrRestrictedAddress(ip));
     }
 
+    // Through a proxy, ConnectCallback sees the PROXY's endpoint, not the image host's: a host resolving to a
+    // private address went out unchecked, and a proxy on a private address blocked every remote picture.
+    [Fact]
+    public void RemoteImageHandler_BypassesProxy_SoConnectCallbackSeesTheImageHost()
+    {
+        Assert.False(HtmlDocumentFormatter.RemoteImageHandler.UseProxy);
+        Assert.NotNull(HtmlDocumentFormatter.RemoteImageHandler.ConnectCallback);
+    }
+
     // ---- 3. ImageInfo: JPEG DNL with 0xFF 0x00 stuffing, ICO > 256, ICO DIB ----
 
     [Fact]
