@@ -31,7 +31,8 @@ public partial class RichEditor : Control
     internal TextPointer _caretPosition = new TextPointer(null, 0);
     internal TextPointer _selectionStart = new TextPointer(null, 0);
     internal TextPointer _selectionEnd = new TextPointer(null, 0);
-    private bool _isSelecting = false;
+    // The one pointer gesture in progress: drag-select, a resize, an object or text drag (PointerGesture).
+    internal readonly PointerGesture _gesture = new();
     internal Point _lastCaretPoint;
     internal double _lastCaretHeight = 20; // line height at the caret (tall on lines with inline images)
     internal Block? _selectedBlock; // a block (image/table) selected by clicking it (deletable with Del/Backspace)
@@ -51,8 +52,6 @@ public partial class RichEditor : Control
 
     // Resizing state
     internal List<(Avalonia.Rect rect, TableBlock tb, int colIndex)> _columnBoundaries = new();
-    private bool _isResizingColumn;
-    private TableBlock? _resizingTable;
     private int _resizingColumnIndex;
     private double _initialMouseX;
     private double _initialColumnWidth;
@@ -61,8 +60,6 @@ public partial class RichEditor : Control
 
     // Row resize state (mirrors column resize; dragging a row's bottom edge sets its min height).
     internal List<(Avalonia.Rect rect, TableBlock tb, int rowIndex, double height)> _rowBoundaries = new();
-    private bool _isResizingRow;
-    private TableBlock? _resizingRowTable;
     private int _resizingRowIndex;
     private double _initialMouseY;
     private double _initialRowHeight;
@@ -109,8 +106,6 @@ public partial class RichEditor : Control
     // their document position is known only while they are drawn — so a hover or a click can find such a
     // table's border (NestedTableBorderAtPoint). Top-level tables are found from the block layout instead.
     internal List<(Avalonia.Rect rect, TableBlock tb)> _nestedTableRects = new();
-    internal bool _isResizingImage;
-    private ImageBlock? _resizingImage;
     private double _initialImageWidth;
     private double _initialImageHeight;
     private double _initialImageMouseX;
@@ -127,8 +122,6 @@ public partial class RichEditor : Control
     // An inline table selected as an object — its border clicked or right-clicked, a drop — as the WinUI control's
     // _selectedInlineTable. It was selected whole as text, and a key typed then emptied its cells (2026-11-09).
     internal (Paragraph host, InlineTable it)? _selectedInlineTable;
-    private bool _isResizingInline;
-    private InlineImage? _resizingInline;
 
     /// <inheritdoc cref="Document"/>
     public static readonly StyledProperty<FlowDocument?> DocumentProperty =
@@ -511,11 +504,8 @@ public partial class RichEditor : Control
         CancelFormatPainter();
         CancelObjectDrag();
         CancelTextDrag();
-        _isResizingColumn = false; _resizingTable = null;
-        _isResizingRow = false; _resizingRowTable = null;
-        _isResizingImage = false; _resizingImage = null;
-        _isResizingInline = false; _resizingInline = null;
-        _dragUndoPending = false;
+        // A resize. A drag-select goes on: a viewer selects too (ResetInteractionState ends it with the document).
+        if (!_gesture.IsSelecting) _gesture.Reset();
         _preeditText = null;
         CloseOpenContextMenu();
     }
@@ -529,8 +519,8 @@ public partial class RichEditor : Control
         _selectedInlineTable = null;
         _cellBlockMark = null; // it holds a cell of the document being replaced
         _pendingCaretStyles = null;
-        _isSelecting = false;
         CancelAllInteractiveModes();
+        _gesture.Reset(); // after: the drags end theirs in CancelAllInteractiveModes, cursor and repaint too
 
         // Registries rebuilt on the next render; clearing them now releases the old blocks immediately.
         _columnBoundaries.Clear();
@@ -724,11 +714,10 @@ public partial class RichEditor : Control
     // only when the pointer actually moves. Checkpointing on press instead made a bare click on a
     // handle — which changes nothing — push an undo step and flip IsModified, so a freshly loaded
     // document reported unsaved changes after a single click.
-    private bool _dragUndoPending;
     private void PushDragUndoOnce()
     {
-        if (!_dragUndoPending) return;
-        _dragUndoPending = false;
+        if (!_gesture.UndoPending) return;
+        _gesture.UndoPending = false;
         PushUndo();
     }
 

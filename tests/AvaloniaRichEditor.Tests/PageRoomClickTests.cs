@@ -55,7 +55,7 @@ public class PageRoomClickTests
             host.Window.MouseUp(room, MouseButton.Left);
             host.Pump();
 
-            Assert.False(ed._isResizingImage, "the click started a picture resize");
+            Assert.Null(ed._gesture.ResizingImage); // the click started no picture resize
             Assert.Null(ed._selectedBlock);
             Assert.Null(ed._caretBlock);
         }

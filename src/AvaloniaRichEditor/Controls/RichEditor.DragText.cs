@@ -13,8 +13,7 @@ namespace AvaloniaRichEditor.Controls;
 // the dropped text selected. A click that never moves past DragSlop places the caret at the click point on release.
 public partial class RichEditor
 {
-    private bool _dragTextArmed;
-    private bool _dragTextActive;
+    // Whether a text drag is armed (_gesture.IsTextDrag) and past the slop (_gesture.DragActive) is the gesture's.
     private Point _dragTextStart;
     private Point _dragTextLast;
 
@@ -46,8 +45,7 @@ public partial class RichEditor
     internal bool ArmTextDragAt(Point docPt)
     {
         if (IsReadOnly || Document == null || OrderedTextSelection() == null) return false;
-        _dragTextArmed = true;
-        _dragTextActive = false;
+        _gesture.BeginDragText();
         _dragTextStart = _dragTextLast = docPt;
         _dropPreview = null;
         return true;
@@ -55,13 +53,13 @@ public partial class RichEditor
 
     internal void DragTextMoved(Point docPt, bool copy)
     {
-        if (!_dragTextArmed) return;
+        if (!_gesture.IsTextDrag) return;
         _dragTextLast = docPt;
         _dragCopy = copy;
-        if (!_dragTextActive)
+        if (!_gesture.DragActive)
         {
             if (Math.Abs(docPt.X - _dragTextStart.X) + Math.Abs(docPt.Y - _dragTextStart.Y) < DragSlop) return;
-            _dragTextActive = true;
+            _gesture.MarkDragActive();
         }
         TextPointer tp;
         _trustLayoutCache = true;
@@ -75,8 +73,8 @@ public partial class RichEditor
 
     internal bool FinishTextDrag(Point docPt, bool copy)
     {
-        if (!_dragTextArmed) return false;
-        bool wasDrag = _dragTextActive;
+        if (!_gesture.IsTextDrag) return false;
+        bool wasDrag = _gesture.DragActive;
         var drop = _dropPreview;
         CancelTextDrag();
         if (!wasDrag)
@@ -94,10 +92,9 @@ public partial class RichEditor
 
     private void CancelTextDrag()
     {
-        if (!_dragTextArmed) return;
-        bool wasActive = _dragTextActive;
-        _dragTextArmed = false;
-        _dragTextActive = false;
+        if (!_gesture.IsTextDrag) return;
+        bool wasActive = _gesture.DragActive;
+        _gesture.Reset();
         _dropPreview = null;
         if (wasActive) { Cursor = IbeamCursor; InvalidateVisual(); }
     }

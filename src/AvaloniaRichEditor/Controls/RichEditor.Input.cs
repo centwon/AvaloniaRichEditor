@@ -201,9 +201,7 @@ public partial class RichEditor
             {
                 if (h.rect.Contains(point))
                 {
-                    _dragUndoPending = Document != null; // checkpoint on the first real move, not on the click
-                    _isResizingImage = true;
-                    _resizingImage = h.img;
+                    _gesture.BeginResizeImage(h.img, undoPending: Document != null); // checkpoint on the first real move, not on the click
                     // Start from the size the image was DRAWN at (the handle sits on that edge), not its
                     // declared size: inside a cell those differ whenever the picture is wider than the
                     // cell, and starting from the declared one made the drag do nothing visible.
@@ -223,9 +221,7 @@ public partial class RichEditor
             {
                 if (h.rect.Contains(point))
                 {
-                    _dragUndoPending = Document != null;
-                    _isResizingInline = true;
-                    _resizingInline = h.img;
+                    _gesture.BeginResizeInline(h.img, undoPending: Document != null);
                     _selectedInline = (h.p, h.img); // keep the selection chrome through the drag
                     _initialImageWidth = h.img.Width > 0 ? h.img.Width : 16;
                     _initialImageHeight = h.img.Height > 0 ? h.img.Height : 16;
@@ -246,9 +242,7 @@ public partial class RichEditor
             {
                 if (b.rect.Contains(point))
                 {
-                    _dragUndoPending = Document != null;
-                    _isResizingColumn = true;
-                    _resizingTable = b.tb;
+                    _gesture.BeginResizeColumn(b.tb, undoPending: Document != null);
                     _resizingColumnIndex = b.colIndex;
                     _resizingLastColumn = b.colIndex >= b.tb.Columns - 1;
                     _initialMouseX = point.X;
@@ -264,9 +258,7 @@ public partial class RichEditor
             {
                 if (b.rect.Contains(point))
                 {
-                    _dragUndoPending = Document != null;
-                    _isResizingRow = true;
-                    _resizingRowTable = b.tb;
+                    _gesture.BeginResizeRow(b.tb, undoPending: Document != null);
                     _resizingRowIndex = b.rowIndex;
                     _initialMouseY = surface.Y;
                     _initialRowHeight = b.height; // current rendered row height (content- or user-driven)
@@ -404,7 +396,7 @@ public partial class RichEditor
 
         ResetCaretBlink();
         e.Pointer.Capture(this);
-        _isSelecting = true;
+        _gesture.BeginSelecting();
     }
 
     // Word span [start,end) around `offset` in plain text. A "word" is a run of letters/digits/_
@@ -633,28 +625,28 @@ public partial class RichEditor
         var point = MapViewToDoc(e.GetPosition(this)); // document space, same as OnPointerPressed
         var surface = e.GetPosition(this); // resize drags: travel in view space (see OnPointerPressed)
 
-        if (_isResizingInline && _resizingInline != null)
+        if (_gesture.ResizingInline is { } resizingInline)
         {
             var (w, h, moved) = ResizedImageSize(surface, 8);
             if (moved) PushDragUndoOnce(); // the drag really moved -> now it's an edit
-            _resizingInline.Width = w;
-            _resizingInline.Height = h;
-            InvalidateResizedImageGeometry(_resizingInline.Parent as Paragraph);
+            resizingInline.Width = w;
+            resizingInline.Height = h;
+            InvalidateResizedImageGeometry(resizingInline.Parent as Paragraph);
             return;
         }
 
-        if (_isResizingImage && _resizingImage != null)
+        if (_gesture.ResizingImage is { } resizingImage)
         {
             var (w, h, moved) = ResizedImageSize(surface, 20);
             if (moved) PushDragUndoOnce();
-            _resizingImage.Width = w;
-            _resizingImage.Height = h;
+            resizingImage.Width = w;
+            resizingImage.Height = h;
             // A block image in a cell sizes that cell, and so the row: the image's parent IS the cell.
-            InvalidateResizedImageGeometry(_resizingImage.Parent as TableCell);
+            InvalidateResizedImageGeometry(resizingImage.Parent as TableCell);
             return;
         }
 
-        if (_isResizingColumn && _resizingTable != null)
+        if (_gesture.ResizingColumnTable is { } resizingTable)
         {
             const double minW = 20;
             double diff = point.X - _initialMouseX;
@@ -663,61 +655,61 @@ public partial class RichEditor
             if (_resizingLastColumn)
             {
                 // Outer-right edge: grow/shrink this column, changing the table's total width.
-                while (_resizingTable.ColumnWidths.Count <= _resizingColumnIndex)
-                    _resizingTable.ColumnWidths.Add(100);
+                while (resizingTable.ColumnWidths.Count <= _resizingColumnIndex)
+                    resizingTable.ColumnWidths.Add(100);
                 double newLast = Math.Max(minW, _initialColumnWidth + diff);
                 // A table in a cell is bound to it: cap the total width at the cell's content width so
                 // growing the last column can't overflow (shrinking stays free, down to minW). The cap never
                 // falls below the width the drag started from: a table that already overflows (a file says so)
                 // snapped its last column to the room left — the floor, 40 of 150 — on the first pixel of
                 // movement (measured 2026-09-15).
-                if (EnclosingCellInnerWidth(_resizingTable) is { } innerW)
+                if (EnclosingCellInnerWidth(resizingTable) is { } innerW)
                 {
                     double otherSum = 0;
-                    for (int k = 0; k < _resizingTable.ColumnWidths.Count; k++)
-                        if (k != _resizingColumnIndex) otherSum += _resizingTable.ColumnWidths[k];
+                    for (int k = 0; k < resizingTable.ColumnWidths.Count; k++)
+                        if (k != _resizingColumnIndex) otherSum += resizingTable.ColumnWidths[k];
                     newLast = Math.Min(newLast, Math.Max(_initialColumnWidth, innerW - otherSum));
                 }
-                _resizingTable.ColumnWidths[_resizingColumnIndex] = newLast;
+                resizingTable.ColumnWidths[_resizingColumnIndex] = newLast;
             }
             else
             {
                 // Internal edge: redistribute between the two adjacent columns, total fixed.
-                while (_resizingTable.ColumnWidths.Count <= _resizingColumnIndex + 1)
-                    _resizingTable.ColumnWidths.Add(100);
+                while (resizingTable.ColumnWidths.Count <= _resizingColumnIndex + 1)
+                    resizingTable.ColumnWidths.Add(100);
                 diff = ClampColumnDelta(diff, _initialColumnWidth, _initialNextColumnWidth, minW);
-                _resizingTable.ColumnWidths[_resizingColumnIndex] = _initialColumnWidth + diff;
-                _resizingTable.ColumnWidths[_resizingColumnIndex + 1] = _initialNextColumnWidth - diff;
+                resizingTable.ColumnWidths[_resizingColumnIndex] = _initialColumnWidth + diff;
+                resizingTable.ColumnWidths[_resizingColumnIndex + 1] = _initialNextColumnWidth - diff;
             }
 
             // The table-geometry cache keys on startX/row-count, NOT on column widths, and a drag runs as
             // a "trusted" (no-edit) layout pass after the first move — so without this the cache would
             // serve the pre-drag widths and the table would only snap to the new size once the drag ended.
             // Evicting the entry forces LayoutTable to re-measure with the new widths every move (smooth).
-            InvalidateTableChain(_resizingTable);
+            InvalidateTableChain(resizingTable);
             InvalidateMeasure(); // narrower columns reflow cell text taller -> total height changes
             InvalidateVisual();
             return;
         }
 
-        if (_isResizingRow && _resizingRowTable != null)
+        if (_gesture.ResizingRowTable is { } resizingRowTable)
         {
             double diff = surface.Y - _initialMouseY;
             if (diff != 0) PushDragUndoOnce();
-            while (_resizingRowTable.RowHeights.Count <= _resizingRowIndex)
-                _resizingRowTable.RowHeights.Add(0);
+            while (resizingRowTable.RowHeights.Count <= _resizingRowIndex)
+                resizingRowTable.RowHeights.Add(0);
             // Renderer clamps up to content height, so 20 is just a hard floor for the stored value.
-            _resizingRowTable.RowHeights[_resizingRowIndex] = Math.Max(20, _initialRowHeight + diff);
-            InvalidateTableChain(_resizingRowTable); // see the column branch — keep the drag live, not snapped
+            resizingRowTable.RowHeights[_resizingRowIndex] = Math.Max(20, _initialRowHeight + diff);
+            InvalidateTableChain(resizingRowTable); // see the column branch — keep the drag live, not snapped
             InvalidateMeasure(); // the table's total height changed -> grow the scroll extent now,
             InvalidateVisual();  // not only on the next click (otherwise the resize hitches mid-drag)
             return;
         }
 
-        if (_dragObject != null) { DragObjectMoved(point, e.KeyModifiers.HasFlag(KeyModifiers.Control)); return; }
-        if (_dragTextArmed) { DragTextMoved(point, e.KeyModifiers.HasFlag(KeyModifiers.Control)); return; }
+        if (_gesture.DraggedObject != null) { DragObjectMoved(point, e.KeyModifiers.HasFlag(KeyModifiers.Control)); return; }
+        if (_gesture.IsTextDrag) { DragTextMoved(point, e.KeyModifiers.HasFlag(KeyModifiers.Control)); return; }
 
-        if (_isSelecting)
+        if (_gesture.IsSelecting)
         {
             // Drag-select hit-testing walks the document but never mutates it, so the layout cache
             // can be trusted — skips re-hashing every paragraph on every mouse move (mirrors the
@@ -814,14 +806,9 @@ public partial class RichEditor
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
-        _dragUndoPending = false;
-        _isResizingImage = false; _resizingImage = null;
-        _isResizingInline = false; _resizingInline = null;
-        _isResizingColumn = false; _resizingTable = null;
-        _isResizingRow = false; _resizingRowTable = null;
-        _isSelecting = false;
         CancelObjectDrag(); // cancelled, not dropped: a lost capture is not a release
         CancelTextDrag();
+        _gesture.Reset(); // a resize or a drag-select
         if (_tableDrawStart != null) CancelTableDraw(); // likewise: abandoned, not inserted
     }
 
@@ -857,63 +844,34 @@ public partial class RichEditor
             return;
         }
 
-        if (_dragObject != null)
+        if (_gesture.DraggedObject != null)
         {
             FinishObjectDrag(e.KeyModifiers.HasFlag(KeyModifiers.Control));
             e.Pointer.Capture(null); // after the drag is cleared, so OnPointerCaptureLost finds nothing live
             return;
         }
 
-        if (_dragTextArmed)
+        if (_gesture.IsTextDrag)
         {
             FinishTextDrag(MapViewToDoc(e.GetPosition(this)), e.KeyModifiers.HasFlag(KeyModifiers.Control));
             e.Pointer.Capture(null);
             return;
         }
 
-        if (_isResizingImage)
+        // A picture, inline picture, column or row resize. The pre-resize state was pushed on the drag's first move,
+        // so undo restores the original size in one step; don't push the post-resize state here. A click that never
+        // moved leaves the arm pending — Reset drops it (nothing changed).
+        if (_gesture.Kind is PointerGesture.GestureKind.ResizeImage or PointerGesture.GestureKind.ResizeInline
+            or PointerGesture.GestureKind.ResizeColumn or PointerGesture.GestureKind.ResizeRow)
         {
-            // Pre-resize state pushed on the drag's first move; undo restores original size in one
-            // step. A click that never moved leaves the arm pending — drop it (nothing changed).
-            _dragUndoPending = false;
-            _isResizingImage = false;
-            _resizingImage = null;
+            _gesture.Reset();
             e.Pointer.Capture(null);
             return;
         }
 
-        if (_isResizingInline)
+        if (_gesture.IsSelecting)
         {
-            _dragUndoPending = false;
-            _isResizingInline = false;
-            _resizingInline = null;
-            e.Pointer.Capture(null);
-            return;
-        }
-
-        if (_isResizingColumn)
-        {
-            // Pre-resize state was pushed on the drag's first move, so undo restores the original
-            // width in a single step. Don't push the post-resize state here.
-            _dragUndoPending = false;
-            _isResizingColumn = false;
-            _resizingTable = null;
-            e.Pointer.Capture(null);
-            return;
-        }
-
-        if (_isResizingRow)
-        {
-            _dragUndoPending = false;
-            _isResizingRow = false;
-            _resizingRowTable = null;
-            e.Pointer.Capture(null);
-            return;
-        }
-
-        if (_isSelecting)
-        {
-            _isSelecting = false;
+            _gesture.Reset();
             e.Pointer.Capture(null);
             // Format painter: a just-completed selection receives the captured formatting, then disarms.
             ApplyFormatPainterToSelection();
