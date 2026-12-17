@@ -48,6 +48,28 @@ public class AuditFix2Tests
         Assert.Equal("one \ntwo", back.Blocks.OfType<Paragraph>().Single().Text());
     }
 
+    // ...and the space AFTER one. `"\n "` left a whitespace-only text node right behind the <br/>, where HTML
+    // (and this reader, which drops a separator after a line break) throws it away. When the run behind it was
+    // a separate " " it went out as &nbsp; and survived the first trip, but the reader coalesced it into
+    // `"\n "` and the second trip lost it — the HTML fuzz at 20000 seeds, seeds 14192 and 19657 (2026-12-17).
+    // Both shapes are checked: one run (lost on the first trip) and two runs (lost on the second).
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HtmlRoundTrip_SpaceAfterSoftBreak_Survives(bool splitRuns)
+    {
+        var para = splitRuns
+            ? TestHelpers.Para(new Run { Text = "a", FontSize = 8 }, new Run { Text = "\n" }, new Run { Text = " " }, new Run { Text = "b", FontFamily = "Arial" })
+            : TestHelpers.Para(new Run { Text = "a", FontSize = 8 }, new Run { Text = "\n " }, new Run { Text = "b", FontFamily = "Arial" });
+        var doc = TestHelpers.Doc(para);
+
+        var once = HtmlDocumentFormatter.ParseHtml(HtmlDocumentFormatter.ToHtml(doc));
+        var twice = HtmlDocumentFormatter.ParseHtml(HtmlDocumentFormatter.ToHtml(once));
+
+        Assert.Equal("a\n b", once.Blocks.OfType<Paragraph>().Single().Text());
+        Assert.Equal("a\n b", twice.Blocks.OfType<Paragraph>().Single().Text());
+    }
+
     // A cell holding only an InlineImage has no non-empty Run, and the merge tested for TEXT: the
     // image stayed in the covered cell, which LogicalCells() skips — gone from render, navigation and
     // extraction, and destroyed outright by the next unmerge.

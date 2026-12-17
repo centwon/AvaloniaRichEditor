@@ -468,12 +468,16 @@ namespace AvaloniaRichEditor.Formatters
             return sb.ToString();
         }
 
-        // Spaces that land where HTML throws whitespace away, made non-breaking so they come back. Three
+        // Spaces that land where HTML throws whitespace away, made non-breaking so they come back. Four
         // positions, all found by a fuzz rather than by reading:
         //
         // · Before a soft break. `t.Replace("\n", "<br/>")` splits the run's text, so `" \nx"` leaves a
         //   whitespace-ONLY text node in front of the <br/>; when that node opens the paragraph there is
         //   no previous inline to hang a separator on and the space is simply gone.
+        // · After a soft break. `"\n "` leaves the space at the start of a line, which HTML collapses, and
+        //   when nothing else follows in the run it is a whitespace-only node right behind the <br/>, which
+        //   the reader drops as a separator. A separate " " run survived as &nbsp;, the reader coalesced it
+        //   into `"\n "`, and the NEXT trip lost it (fuzz seeds 14192 and 19657 at 20000, 2026-12-17).
         // · At the very end of a block, which HTML drops outright. A paragraph ending in a plain `" "` run
         //   — what MergeCells leaves when it joins a covered cell — lost it on every other round trip.
         // · A run of NOTHING BUT SPACES, wherever it sits. It goes out as a whitespace-only text node and
@@ -491,12 +495,12 @@ namespace AvaloniaRichEditor.Formatters
             if (s.Length == 0) return s;
             if (s.AsSpan().TrimStart(' ').Length == 0)
                 return string.Concat(Enumerable.Repeat("&nbsp;", s.Length));
-            if (s.Contains(" \n", StringComparison.Ordinal))
+            if (s.Contains(" \n", StringComparison.Ordinal) || s.Contains("\n ", StringComparison.Ordinal))
             {
                 var sb = new StringBuilder(s.Length + 16);
                 for (int i = 0; i < s.Length; i++)
                 {
-                    if (s[i] == ' ' && i + 1 < s.Length && s[i + 1] == '\n') sb.Append("&nbsp;");
+                    if (s[i] == ' ' && ((i + 1 < s.Length && s[i + 1] == '\n') || (i > 0 && s[i - 1] == '\n'))) sb.Append("&nbsp;");
                     else sb.Append(s[i]);
                 }
                 s = sb.ToString();
