@@ -29,7 +29,7 @@
   | `Modes` | `IsReadOnly`·`Allow*` 기능 플래그·그림 소프트 제한 |
   | `Pagination` | 쪽 나눔·용지·`ViewMode`·`FlowDocument.PageSetup` 동기화·인쇄·벡터 PDF(`SKDocument`) |
 
-  내부 헬퍼: `UndoManager`(타이핑 코얼레싱), `ImageDisplayCache`, `InputDialog`, `PrintPageVisual`, `SystemFontInfo`.
+  내부 헬퍼: `PointerGesture`(진행 중인 포인터 제스처 하나 — 끌어 선택·그림/열/행 리사이즈·개체/글자 끌기, 종류+대상, `Reset()`), `UndoManager`(타이핑 코얼레싱), `ImageDisplayCache`, `InputDialog`, `PrintPageVisual`, `SystemFontInfo`.
   `RichEditorShortcuts` — Word 표준 단축키 표(키 처리·메뉴 힌트·툴바 툴팁의 단일 출처, 공개).
   접근성 `RichEditorAutomationPeer`(IValueProvider). 아이콘 훅 `RichEditorIcons`(전역 Provider)·`ToolbarIcons`.
 - 툴바 `RichEditorToolbar`(+`.PageFile`: `ToolbarLevel` 밀도·쪽/확대·Export/Import/Print, 확대는 호스트 훅).

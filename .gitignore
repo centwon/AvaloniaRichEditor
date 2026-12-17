@@ -21,3 +21,6 @@ tests/corpus/real_*.html
 
 # Roundtrip harness generated outputs
 tests/out/
+
+## Test results
+[Tt]est[Rr]esults/

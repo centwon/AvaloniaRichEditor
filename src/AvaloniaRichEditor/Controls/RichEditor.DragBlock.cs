@@ -18,8 +18,8 @@ public partial class RichEditor
     private const double DragSlop = 6;  // the port's MultiClickSlop, same Manhattan measure
     private static Cursor NoDropCursor => Cur(StandardCursorType.No);
 
-    private object? _dragObject;        // ImageBlock / TableBlock / InlineImage / InlineTable armed by the press
-    private bool _dragObjectActive;     // past the slop: the drop preview is live
+    // The object an armed drag carries, and whether it is past the slop, are the gesture's (_gesture.DraggedObject,
+    // _gesture.DragActive).
     private bool _dragCopy;             // Ctrl as last seen (pointer modifiers, Ctrl down/up) — draws the "+"
     private Point _dragObjectStart;     // press point, document space
     private Point _dragObjectLast;      // last pointer point — re-evaluated when Ctrl changes mid-drag
@@ -36,8 +36,7 @@ public partial class RichEditor
     internal bool ArmObjectDragAt(object? obj, Point docPt)
     {
         if (IsReadOnly || Document == null || obj is not (ImageBlock or TableBlock or InlineImage or InlineTable)) return false;
-        _dragObject = obj;
-        _dragObjectActive = false;
+        _gesture.BeginDragObject(obj);
         _dragObjectStart = _dragObjectLast = docPt;
         _dropPreview = null;
         return true;
@@ -47,19 +46,19 @@ public partial class RichEditor
     // point the object may not go to (a move into its own cells) shows no caret and the no-drop cursor.
     internal void DragObjectMoved(Point docPt, bool copy)
     {
-        if (_dragObject == null) return;
+        if (_gesture.DraggedObject is not { } dragged) return;
         _dragObjectLast = docPt;
         _dragCopy = copy;
-        if (!_dragObjectActive)
+        if (!_gesture.DragActive)
         {
             if (Math.Abs(docPt.X - _dragObjectStart.X) + Math.Abs(docPt.Y - _dragObjectStart.Y) < DragSlop) return;
-            _dragObjectActive = true;
+            _gesture.MarkDragActive();
         }
         TextPointer tp;
         _trustLayoutCache = true; // hit-testing only — never mutates, as on the drag-select path
         try { tp = GetPositionFromPoint(docPt); }
         finally { _trustLayoutCache = false; }
-        _dropPreview = CanDropObject(_dragObject, tp, copy) && (!copy || MayCreate(_dragObject)) ? tp : null;
+        _dropPreview = CanDropObject(dragged, tp, copy) && (!copy || MayCreate(dragged)) ? tp : null;
         Cursor = _dropPreview != null ? ArrowCursor : NoDropCursor;
         InvalidateVisual();
     }
@@ -68,8 +67,8 @@ public partial class RichEditor
     // an unmoved press changes nothing (the object keeps what the press gave it).
     internal bool FinishObjectDrag(bool copy)
     {
-        var obj = _dragObject;
-        bool wasDrag = _dragObjectActive;
+        var obj = _gesture.DraggedObject;
+        bool wasDrag = obj != null && _gesture.DragActive;
         var drop = _dropPreview;
         CancelObjectDrag();
         if (!wasDrag || obj == null || drop == null) return false;
@@ -80,22 +79,21 @@ public partial class RichEditor
     // undo) the object belongs to the document that was replaced.
     private void CancelObjectDrag()
     {
-        if (_dragObject == null) return;
-        bool wasActive = _dragObjectActive;
-        _dragObject = null;
-        _dragObjectActive = false;
+        if (_gesture.DraggedObject == null) return;
+        bool wasActive = _gesture.DragActive;
+        _gesture.Reset();
         _dropPreview = null;
         if (wasActive) { Cursor = IbeamCursor; InvalidateVisual(); }
     }
 
-    private bool DropPreviewActive => _dragObjectActive || _dragTextActive;
+    private bool DropPreviewActive => _gesture.DragActive; // an object or a text drag past the slop
 
     // Ctrl pressed or let go mid-drag: the "+" follows it, and so does whether the point is a valid drop at
     // all (a copy may go into its own cells, a move may not).
     private void OnDragModifierChanged(bool copy)
     {
-        if (_dragObjectActive) DragObjectMoved(_dragObjectLast, copy);
-        else if (_dragTextActive) DragTextMoved(_dragTextLast, copy);
+        if (_gesture.DraggedObject != null && _gesture.DragActive) DragObjectMoved(_dragObjectLast, copy);
+        else if (_gesture.IsTextDrag && _gesture.DragActive) DragTextMoved(_dragTextLast, copy);
     }
 
     private void OnDragKeyUp(object? sender, KeyEventArgs e)

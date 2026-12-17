@@ -12,6 +12,7 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
 
 ## ✅ 현재 상태 (2026-12-17)
 
+- **포인터 제스처를 한 값으로**(2026-12-17, 미릴리스 — 공개 API·동작 변경 없음): 끌어 선택·그림/글자처럼 그림/열/행 리사이즈·개체 끌기·글자 끌기가 bool+대상 필드 열 쌍(`_isResizingColumn/_resizingTable` 등, `_dragUndoPending`·`_dragObject/_dragObjectActive`·`_dragTextArmed/_dragTextActive`)으로 흩어져 놓음·캡처 잃음·모두 취소마다 손으로 비웠다. internal `PointerGesture`(종류+대상, 대상 없이 못 켬, 새 제스처가 앞 것을 끝냄, `Reset()` 하나)로 묶었다. 누름을 넘어 사는 모드 — 표 그리기 대기·포맷 페인터(끌어 선택과 함께 살다 놓을 때 적용)·IME 조합·다음 글자 서식·열린 메뉴 — 와 개체 선택(열·행 리사이즈 중에도 남음)은 따로 둔다. 읽기 전용 전환은 예전처럼 리사이즈만 끝내고 끌어 선택은 이어 간다. `PointerGestureTests` 4건 — 배타성(새 제스처가 앞 것을 안 끝냄)·`Reset`(`UndoPending` 안 비움)·읽기 전용 전환·문서 교체 정리를 일부러 망가뜨리면 각각 이 테스트만 빨강(기존 테스트는 못 잡았다). GUI 확인 남음.
 - **테스트의 비공개 반사 접근 → `internal` 직접 접근**(2026-12-17, 미릴리스 — 공개 API·동작 변경 없음): 테스트 94개 파일의 `BindingFlags.NonPublic` 반사(`GetField`/`GetMethod`/`GetNestedType` + 문자열 이름 헬퍼)를 직접 멤버 접근으로 바꿨다. 라이브러리는 그 멤버들만 `private`→`internal`(한 단어 교체 132줄 — `InternalsVisibleTo`는 이미 있음, `PdfFontSubsetter.PdfObject`/`HarfBuzz`·`RichEditor.TableLayout`/`LayoutEntry` 중첩 타입 포함). 이름을 바꾸면 이제 컴파일러가 잡는다. 남긴 반사는 메타데이터 검사뿐(`HarfBuzz` DllImport 호출 규약, 브러시 스레드 친화성의 정적 필드 열거).
 
 - **HTML 소프트 줄바꿈 뒤 공백 왕복**(2026-12-17, 미릴리스 — API 변경 없음): 퍼즈 시드 20000의 14192·19657(`main` `2b6ee1d`에서도 실패)이 같은 원인이었다. `"\n "`이 `<br/> `로 나가 줄 머리 공백이 HTML에서 접히고, run에 그 뒤가 없으면 `<br>` 뒤 whitespace-only 노드라 리더가 구분자로 버렸다. 따로 있던 `" "` run은 1회차에 `&nbsp;`로 살았다가 리더가 `"\n "`으로 합쳐 2회차에 사라졌다. `PreserveDroppableSpaces`가 줄바꿈 **앞** 공백처럼 **뒤** 공백도 `&nbsp;`로 쓴다. `AuditFix2Tests` 2건(한 run·분리 run), 수정 빼면 2건 빨강. WinUI 포트에도 같은 결함이 있어 같은 수정(centwon/WinUIRichEditor#102, 병합) — 포트 퍼즈 생성기는 이 모양에 안 닿음.
@@ -243,7 +244,7 @@ G2(문단 순회 워커 재귀화) · 1.0 준비 P1~P5(상호작용 테스트 �
 ## 🎯 남은 일
 
 **0. 지금 열린 것 (2026-12-17)**
-- **할 일(감사 후속 중기 리팩토링 잔여)**: `RichEditor` 상호작용 상태 머신 분리(1.x는 결함 수정만이라 KanuDoc 쪽 후보 — 미결정). 테스트 `BindingFlags.NonPublic`→`internal` 전환은 끝(2026-12-17, 위 현재 상태). (`RtfDocumentFormatter`/`HtmlDocumentFormatter` Writer 분할·`InteractionHost` 자동 정리는 P2에서 완료.)
+- **할 일(감사 후속 중기 리팩토링 잔여)**: `RichEditor` 상호작용 상태 분리는 포인터 제스처까지 끝(2026-12-17, 위 현재 상태). 테스트 `BindingFlags.NonPublic`→`internal` 전환은 끝(2026-12-17, 위 현재 상태). (`RtfDocumentFormatter`/`HtmlDocumentFormatter` Writer 분할·`InteractionHost` 자동 정리는 P2에서 완료.)
 - 실기 확인 대기(헤드리스 테스트 없음): 쪽 보기 세 항목·셀 안 표 클릭 화면 튐(11-09), 인라인·셀 안 표 테두리 클릭의 파란 틀과
   그 뒤 키·셀 블록 Ctrl+X·여러 문단 Tab(11-09), 선택 텍스트 끌어 옮기기/복사(#92).
 
