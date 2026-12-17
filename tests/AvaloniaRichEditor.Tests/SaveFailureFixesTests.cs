@@ -1,6 +1,5 @@
 using System.Linq;
 using System.Text;
-using System.Text.Json;
 using AvaloniaRichEditor.Documents;
 using AvaloniaRichEditor.Formatters;
 using Xunit;

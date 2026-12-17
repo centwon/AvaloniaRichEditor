@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Media;
 using AvaloniaRichEditor.Controls;
 using AvaloniaRichEditor.Documents;
@@ -42,7 +40,7 @@ public class PublicShortcutTableTests
     {
         Key.OemPeriod => ".",
         Key.OemComma => ",",
-        >= Key.D0 and <= Key.D9 => ((int)(k - Key.D0)).ToString(),
+        >= Key.D0 and <= Key.D9 => (k - Key.D0).ToString(),
         _ => k.ToString(),
     };
 

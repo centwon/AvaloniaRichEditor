@@ -1,7 +1,6 @@
 using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
-using AvaloniaRichEditor;
 using AvaloniaRichEditor.Controls;
 using Xunit;
 
@@ -13,9 +12,6 @@ public class RichEditorToolbarTests
 {
     private static Panel Strip(RichEditorToolbar tb) =>
         (Panel)((Border)(tb.Content is ThemeVariantScope s ? s.Child! : tb.Content!)).Child!;
-
-    private static Button ButtonByContent(RichEditorToolbar tb, string content) =>
-        Strip(tb).Children.OfType<Button>().First(b => Equals(b.Content, content));
 
     // Insert buttons now use vector/dropdown faces (not string content), so locate them by tooltip.
     private static Button ButtonByTip(RichEditorToolbar tb, string tipKey) =>

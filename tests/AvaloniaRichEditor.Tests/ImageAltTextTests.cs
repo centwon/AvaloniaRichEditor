@@ -1,7 +1,6 @@
 ﻿using System.IO;
 using System.Linq;
 using Avalonia.Headless.XUnit;
-using AvaloniaRichEditor.Controls;
 using AvaloniaRichEditor.Documents;
 using AvaloniaRichEditor.Formatters;
 using Xunit;

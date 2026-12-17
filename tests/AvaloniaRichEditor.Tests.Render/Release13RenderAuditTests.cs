@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
 using AvaloniaRichEditor.Controls;
-using AvaloniaRichEditor.Documents;
 using Xunit;
 
 namespace AvaloniaRichEditor.Tests.Render;

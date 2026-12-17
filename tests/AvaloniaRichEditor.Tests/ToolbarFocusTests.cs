@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.LogicalTree;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Controls;
-using AvaloniaRichEditor.Documents;
 using Xunit;
 
 namespace AvaloniaRichEditor.Tests;

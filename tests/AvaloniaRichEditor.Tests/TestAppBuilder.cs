@@ -20,5 +20,5 @@ public class TestAppBuilder
     public static AppBuilder BuildAvaloniaApp()
         => AppBuilder.Configure<Application>()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions())
-            .AfterSetup(b => ((Application)b.Instance!).Styles.Add(new FluentTheme()));
+            .AfterSetup(b => b.Instance!.Styles.Add(new FluentTheme()));
 }

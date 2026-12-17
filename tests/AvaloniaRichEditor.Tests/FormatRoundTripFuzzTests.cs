@@ -8,7 +8,6 @@ using Avalonia.Media.Immutable;
 using AvaloniaRichEditor.Controls;
 using AvaloniaRichEditor.Documents;
 using AvaloniaRichEditor.Formatters;
-using Xunit;
 
 namespace AvaloniaRichEditor.Tests;
 
