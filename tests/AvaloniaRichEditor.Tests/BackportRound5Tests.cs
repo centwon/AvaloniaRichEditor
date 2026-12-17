@@ -62,7 +62,7 @@ public class BackportRound5Tests
 
         // The cell's own fill still round-trips — the two are separate values, not one.
         var cellAfter = Assert.IsType<TableBlock>(viaFlow.Blocks[0]).Cells[0][0];
-        Assert.Equal(cellFilledToo ? Colors.Blue : (Color?)null, ColorOf(cellAfter.Background));
+        Assert.Equal(cellFilledToo ? Colors.Blue : null, ColorOf(cellAfter.Background));
     }
 
     // ---- 2. HTML: a cell's paragraphs keep their own formatting, and stay separate ----------------

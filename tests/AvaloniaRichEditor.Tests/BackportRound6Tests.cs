@@ -1,4 +1,3 @@
-using System;
 using System.Linq;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Documents;
