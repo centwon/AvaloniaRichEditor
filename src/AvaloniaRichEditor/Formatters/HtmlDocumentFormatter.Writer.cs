@@ -76,7 +76,13 @@ namespace AvaloniaRichEditor.Formatters
         private sealed class ListNesting
         {
             private readonly StringBuilder _sb;
-            private readonly List<ListKind> _open = new();
+            // Each open list with the list-style-type it was written with. The style is part of the list, not
+            // of the item: two adjacent items of the same kind and level but different number shapes ("a)" then
+            // "1.") shared one <ol style="list-style-type:lower-alpha"> when only the kind was tracked, and the
+            // second came back with the first one's shape (the WinUI port's fuzz, seed 13779 at 20000 seeds,
+            // 2026-12-17). The CSS value, not the marker, is compared, so markers HTML writes alike
+            // (Default/Disc, Default/Decimal…) stay one list.
+            private readonly List<(ListKind Kind, string Style)> _open = new();
             // Inside a <td> the pretty-printing newlines are not decoration: the cell's content is parsed
             // as inline, so each one becomes a whitespace text node and comes back as content.
             private readonly string _nl;
@@ -85,7 +91,7 @@ namespace AvaloniaRichEditor.Formatters
 
             private void CloseOne()
             {
-                _sb.Append(_open[^1] == ListKind.Ordered ? "</ol>" : "</ul>").Append(_nl);
+                _sb.Append(_open[^1].Kind == ListKind.Ordered ? "</ol>" : "</ul>").Append(_nl);
                 _open.RemoveAt(_open.Count - 1);
             }
 
@@ -97,16 +103,16 @@ namespace AvaloniaRichEditor.Formatters
                 // list and then read the top of the empty stack — an exception out of the export, and so out of
                 // every copy — and a huge level opened that many lists (round 35).
                 level = Math.Clamp(level, 0, 8);
+                string lst = CssListStyle(kind, marker);
                 while (_open.Count > level + 1) CloseOne();
-                if (_open.Count == level + 1 && _open[^1] != kind) CloseOne();
+                if (_open.Count == level + 1 && _open[^1] != (kind, lst)) CloseOne();
                 // Explicit list-style-type: Word's clipboard import otherwise renders <ol> as bullets
                 // instead of numbers. The bullet glyph / number format maps to the closest CSS value
                 // (the ")" suffix and the dash bullet have no CSS equivalent — lossy, by design for HTML).
                 while (_open.Count < level + 1)
                 {
-                    string lst = CssListStyle(kind, marker);
                     _sb.Append(kind == ListKind.Ordered ? $"<ol style=\"list-style-type:{lst}\">" : $"<ul style=\"list-style-type:{lst}\">").Append(_nl);
-                    _open.Add(kind);
+                    _open.Add((kind, lst));
                 }
             }
         }
