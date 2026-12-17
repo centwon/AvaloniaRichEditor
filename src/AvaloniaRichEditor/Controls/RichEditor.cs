@@ -425,6 +425,16 @@ public partial class RichEditor : Control
             // un-bolded is never re-bolded. See HeadingStyle.Materialize.
             if (Document != null) HeadingStyle.Materialize(Document);
             if (Document != null) UpdateParents(Document);
+            // The caret and the selection named paragraphs of the document being replaced: the next keys were typed
+            // into that one (nothing appeared, nothing was saved) and Ctrl+C copied from it. They start the new
+            // document, as after Load*. Undo and redo place theirs once the swap is done; an editor that had no caret
+            // gets none.
+            if (!_swappingHistoryState
+                && (_caretPosition.Paragraph != null || _selectionStart.Paragraph != null || _selectionEnd.Paragraph != null))
+            {
+                _caretPosition = new TextPointer(Document == null ? null : GetAllParagraphsInOrder().FirstOrDefault(), 0);
+                CollapseSelectionToCaret();
+            }
             // A new document starts a new history. Undo and redo swap documents through this property too, and
             // only those keep it: a host that opened a file by assigning it left the previous file's edits
             // undoable, so Ctrl+Z brought the OLD file back into the new one, for the next save to write (round 35).
