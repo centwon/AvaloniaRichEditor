@@ -1,13 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Avalonia.Platform;
 using AvaloniaRichEditor.Controls;
 using AvaloniaRichEditor.Documents;
 using AvaloniaRichEditor.Formatters;
@@ -26,20 +24,15 @@ public class TableCellBehaviorTests
     private static void Press(RichEditor ed, Key key, KeyModifiers mods = KeyModifiers.None)
         => ed.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = mods });
 
-    private static readonly FieldInfo CaretPositionField =
-        typeof(RichEditor).GetField("_caretPosition", BindingFlags.NonPublic | BindingFlags.Instance)!;
-
     private static void PlaceCaret(RichEditor ed, Paragraph p, int offset)
     {
-        CaretPositionField.SetValue(ed, new TextPointer(p, offset));
-        typeof(RichEditor).GetField("_selectionStart", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(ed, new TextPointer(p, offset));
-        typeof(RichEditor).GetField("_selectionEnd", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(ed, new TextPointer(p, offset));
+        ed._caretPosition = new TextPointer(p, offset);
+        ed._selectionStart = new TextPointer(p, offset);
+        ed._selectionEnd = new TextPointer(p, offset);
     }
 
     private static Paragraph CaretCell(RichEditor ed)
-        => ((TextPointer)CaretPositionField.GetValue(ed)!).Paragraph!;
+        => ed._caretPosition.Paragraph!;
 
     private static void Realize(RichEditor ed, double width = 800)
     {
@@ -136,7 +129,7 @@ public class TableCellBehaviorTests
         var img = cell.Blocks.OfType<ImageBlock>().Single();
 
         // Select the cell image (as a click would) and press Delete.
-        typeof(RichEditor).GetField("_selectedBlock", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(ed, img);
+        ed._selectedBlock = img;
         Press(ed, Key.Delete);
 
         Assert.DoesNotContain(cell.Blocks, b => b is ImageBlock); // removed from the cell, not just the doc
@@ -506,8 +499,7 @@ public class TableCellBehaviorTests
     // selection used to clone the WHOLE table (start/end top-level block both == the table) -> paste
     // reproduced the entire table. It must return null so copy falls to the inline/run clipboard.
     private static object? CaptureBlockStructure(RichEditor ed, TextRange range) =>
-        typeof(RichEditor).GetMethod("CaptureBlockStructure", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .Invoke(ed, new object[] { range });
+        ed.CaptureBlockStructure(range);
 
     [AvaloniaFact]
     public void Copy_TextWithinSingleCell_DoesNotCaptureWholeTable()
@@ -595,8 +587,7 @@ public class TableCellBehaviorTests
         PlaceCaret(ed, cell.Para, 1);
 
         var copied = new TableBlock(2, 2);
-        typeof(RichEditor).GetMethod("InsertBlocks", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .Invoke(ed, new object[] { new List<Block> { copied } });
+        ed.InsertBlocks(new List<Block> { copied });
 
         Assert.Single(ed.Document!.Blocks.OfType<TableBlock>());
         var nested = AssertSplitAroundNestedTable(cell);

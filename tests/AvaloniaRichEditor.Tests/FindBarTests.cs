@@ -1,11 +1,7 @@
 using System.Collections.Generic;
-using System.Linq;
-using System.Reflection;
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using AvaloniaRichEditor.Controls;
 using AvaloniaRichEditor.Documents;
 using Xunit;
@@ -20,7 +16,6 @@ namespace AvaloniaRichEditor.Tests;
 // of them failed on CI (2026-09-19; the same accident ToolbarLanguageThreadTests records).
 public class FindBarTests : System.IDisposable
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
     private readonly List<InteractionHost> _hosts = new();
 
     public void Dispose() { foreach (var h in _hosts) h.Dispose(); }
@@ -34,12 +29,12 @@ public class FindBarTests : System.IDisposable
 
     private static string Selected(RichEditor ed)
     {
-        var s = (TextPointer)typeof(RichEditor).GetField("_selectionStart", NP)!.GetValue(ed)!;
-        var e = (TextPointer)typeof(RichEditor).GetField("_selectionEnd", NP)!.GetValue(ed)!;
+        var s = ed._selectionStart;
+        var e = ed._selectionEnd;
         return new TextRange(s, e).GetText();
     }
 
-    private static int SelectionStart(RichEditor ed) => ((TextPointer)typeof(RichEditor).GetField("_selectionStart", NP)!.GetValue(ed)!).Offset;
+    private static int SelectionStart(RichEditor ed) => ed._selectionStart.Offset;
 
     // ---- the editor's entry points --------------------------------------------------------------------
 
@@ -89,8 +84,8 @@ public class FindBarTests : System.IDisposable
 
     // ---- the view's bar ---------------------------------------------------------------------------------
 
-    private static Border BarHost(RichEditorView v) => (Border)typeof(RichEditorView).GetField("_findBarHost", NP)!.GetValue(v)!;
-    private static TextBox FindBox(RichEditorView v) => (TextBox)typeof(RichEditorView).GetField("_findBox", NP)!.GetValue(v)!;
+    private static Border BarHost(RichEditorView v) => v._findBarHost;
+    private static TextBox FindBox(RichEditorView v) => v._findBox!;
 
     private static void KeyIn(Control c, Key key, KeyModifiers mods = KeyModifiers.None)
         => c.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = mods, Source = c });

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Controls;
@@ -18,16 +17,12 @@ namespace AvaloniaRichEditor.Tests;
 // breaks other tests' threads (see FindBarTests).
 public class ToolbarMarginPickerTests : IDisposable
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
     private readonly List<InteractionHost> _hosts = new();
     public void Dispose() { foreach (var h in _hosts) h.Dispose(); }
 
-    private static T Field<T>(RichEditorToolbar tb, string name)
-        => (T)typeof(RichEditorToolbar).GetField(name, NP)!.GetValue(tb)!;
-
-    private static string Label(RichEditorToolbar tb) => Field<TextBlock>(tb, "_marginLabel").Text ?? "";
-    private static bool Enabled(RichEditorToolbar tb) => Field<Border>(tb, "_marginBox").IsEnabled;
-    private static List<Button> Items(RichEditorToolbar tb) => Field<List<Button>>(tb, "_marginItems");
+    private static string Label(RichEditorToolbar tb) => tb._marginLabel!.Text ?? "";
+    private static bool Enabled(RichEditorToolbar tb) => tb._marginBox!.IsEnabled;
+    private static List<Button> Items(RichEditorToolbar tb) => tb._marginItems;
 
     private static FlowDocument Doc() => new() { Blocks = { new Paragraph { Inlines = { new Run { Text = "page" } } } } };
 

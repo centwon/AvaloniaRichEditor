@@ -1,7 +1,6 @@
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using AvaloniaRichEditor.Formatters;
 using HtmlAgilityPack;
@@ -46,8 +45,7 @@ public class InputTotalBoundsTests
     {
         var doc = new HtmlDocument();
         doc.LoadHtml(string.Concat(Enumerable.Range(0, 100).Select(i => $"<img src=\"http://127.0.0.1:9/p{i}.png\">")));
-        var prefetch = typeof(HtmlDocumentFormatter).GetMethod("PrefetchRemoteImagesAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var result = await (System.Threading.Tasks.Task<System.Collections.Generic.Dictionary<string, byte[]?>>)prefetch.Invoke(null, [doc])!;
+        var result = await HtmlDocumentFormatter.PrefetchRemoteImagesAsync(doc);
         Assert.Equal(HtmlDocumentFormatter.MaxRemoteImages, result.Count);
     }
 }

@@ -1,9 +1,6 @@
-using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Headless.XUnit;
-using Avalonia.Media.TextFormatting;
 using AvaloniaRichEditor.Controls;
 using AvaloniaRichEditor.Documents;
 using AvaloniaRichEditor.Formatters;
@@ -112,8 +109,6 @@ public class InlineTableTests
 
     // ---- P3a: descent — enumeration, cache invalidation, hit-test ----
 
-    private static readonly BindingFlags Priv = BindingFlags.NonPublic | BindingFlags.Instance;
-
     [AvaloniaFact]
     public void GetAllParagraphsInOrder_IncludesInlineTableCellParagraphs()
     {
@@ -124,8 +119,7 @@ public class InlineTableTests
         doc.Blocks.Add(host);
         var ed = new RichEditor { Document = doc };
 
-        var paras = (List<Paragraph>)typeof(RichEditor)
-            .GetMethod("GetAllParagraphsInOrder", Priv)!.Invoke(ed, null)!;
+        var paras = ed.GetAllParagraphsInOrder();
 
         Assert.Contains(host, paras);
         Assert.Contains(it.Table.Cells[0][0].Para, paras); // descended into the inline table
@@ -142,8 +136,7 @@ public class InlineTableTests
         doc.Blocks.Add(host);
         var ed = new RichEditor { Document = doc };
 
-        var build = typeof(RichEditor).GetMethod("BuildTextLayout", Priv)!;
-        double H() => ((TextLayout)build.Invoke(ed, new object?[] { host, 670.0, -1, null })!).Height;
+        double H() => ed.BuildTextLayout(host, 670.0, -1, null).Height;
 
         double before = H();
         it.Table.Cells[0][0].Blocks.Add(TestHelpers.Para(new Run { Text = "second" })); // taller cell
@@ -165,14 +158,12 @@ public class InlineTableTests
 
         // The inline table is the 3rd logical char (offset 2). Its painted box is bottom-aligned in the
         // line; click its centre and assert the caret descended into the cell paragraph.
-        double width = (double)typeof(RichEditor).GetProperty("ContentLayoutWidth", Priv)!.GetValue(ed)!;
-        var build = typeof(RichEditor).GetMethod("BuildTextLayout", Priv)!;
-        var layout = (TextLayout)build.Invoke(ed, new object?[] { host, width, -1, null })!;
+        double width = (double)ed.ContentLayoutWidth;
+        var layout = ed.BuildTextLayout(host, width, -1, null);
         var rect = layout.HitTestTextRange(2, 1).First();
         var click = new Point(10 + rect.X + rect.Width / 2, rect.Y + rect.Height / 2); // ParaLeft=10, paraTop=0
 
-        var hit = (TextPointer)typeof(RichEditor).GetMethod("GetPositionFromPoint", Priv)!
-            .Invoke(ed, new object?[] { click })!;
+        var hit = ed.GetPositionFromPoint(click);
 
         Assert.Same(it.Table.Cells[0][0].Para, hit.Paragraph);
     }
@@ -185,12 +176,13 @@ public class InlineTableTests
 
     private static void PlaceCaret(RichEditor ed, Paragraph p, int offset)
     {
-        foreach (var f in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            typeof(RichEditor).GetField(f, Priv)!.SetValue(ed, new TextPointer(p, offset));
+        ed._caretPosition = new TextPointer(p, offset);
+        ed._selectionStart = new TextPointer(p, offset);
+        ed._selectionEnd = new TextPointer(p, offset);
     }
 
     private static TextPointer Caret(RichEditor ed)
-        => (TextPointer)typeof(RichEditor).GetField("_caretPosition", Priv)!.GetValue(ed)!;
+        => ed._caretPosition;
 
     // Host paragraph "AB" [1x2 inline table] "CD" — the table's ObjChar is at offset 2.
     private static (RichEditor ed, Paragraph host, InlineTable it) NavDoc()
@@ -283,8 +275,7 @@ public class InlineTableTests
         var doc = new FlowDocument();
         doc.Blocks.Add(host);
         var ed = new RichEditor { Document = doc };
-        var layout = (TextLayout)typeof(RichEditor).GetMethod("BuildTextLayout", Priv)!
-            .Invoke(ed, new object?[] { host, 670.0, -1, null })!;
+        var layout = ed.BuildTextLayout(host, 670.0, -1, null);
 
         double tableLeft = layout.HitTestTextPosition(3).X;
         var raw = layout.HitTestTextPosition(4); // collapses to the table's left (the quirk)
@@ -300,9 +291,7 @@ public class InlineTableTests
         // Regression: a caret on a line made tall by an inline table was centered (extra/2), drawing it
         // above the text which sits on the baseline. It must bottom-align (full extra), like inline images.
         var host = TestHelpers.Para(new Run { Text = "AB" }, TestHelpers.Tbl("Z"));
-        double off = (double)typeof(RichEditor)
-            .GetMethod("CaretYInLine", BindingFlags.NonPublic | BindingFlags.Static)!
-            .Invoke(null, new object[] { host, 100.0, 20.0 })!;
+        double off = (double)RichEditor.CaretYInLine(host, 100.0, 20.0);
         Assert.Equal(80.0, off); // lineHeight - caretHeight (bottom), not 40 (centered)
     }
 
@@ -344,7 +333,7 @@ public class InlineTableTests
         doc.Blocks.Add(tb);
         var ed = new RichEditor { Document = doc };
 
-        typeof(RichEditor).GetMethod("ConvertTableBlockToInline", Priv)!.Invoke(ed, new object[] { tb });
+        ed.ConvertTableBlockToInline(tb);
 
         Assert.DoesNotContain(ed.Document!.Blocks, b => b is TableBlock); // no longer a block
         Assert.Single(lead.Inlines.OfType<InlineTable>());                // now inline on the lead paragraph
@@ -359,8 +348,7 @@ public class InlineTableTests
         doc.Blocks.Add(host);
         var ed = new RichEditor { Document = doc };
 
-        typeof(RichEditor).GetMethod("ConvertInlineTableToBlock", Priv)!
-            .Invoke(ed, new object[] { host, it });
+        ed.ConvertInlineTableToBlock(host, it);
 
         Assert.DoesNotContain(host.Inlines, i => i is InlineTable);     // removed from the paragraph
         Assert.Contains(ed.Document!.Blocks, b => b is TableBlock);     // promoted to a block sibling
@@ -425,8 +413,8 @@ public class InlineTableTests
     public void BeginTableDraw_ArmsPendingMode()
     {
         var ed = new RichEditor { Document = new FlowDocument() };
-        typeof(RichEditor).GetMethod("BeginTableDraw", Priv)!.Invoke(ed, new object[] { 2, 2 });
-        Assert.NotNull(typeof(RichEditor).GetField("_pendingTableDraw", Priv)!.GetValue(ed));
+        ed.BeginTableDraw(2, 2);
+        Assert.NotNull(ed._pendingTableDraw);
     }
 
     [AvaloniaFact]
@@ -438,8 +426,7 @@ public class InlineTableTests
         var ed = new RichEditor { Document = doc };
         PlaceCaret(ed, host, 0);
 
-        typeof(RichEditor).GetMethod("InsertTableDrawn", Priv)!
-            .Invoke(ed, new object[] { 2, 3, 300.0, 120.0 }); // 2 rows, 3 cols, 300x120
+        ed.InsertTableDrawn(2, 3, 300.0, 120.0); // 2 rows, 3 cols, 300x120
 
         var tb = ed.Document!.Blocks.OfType<TableBlock>().Single();
         Assert.Equal(2, tb.Rows);
@@ -449,8 +436,7 @@ public class InlineTableTests
     }
 
     private static int GetParagraphLength(RichEditor ed, Paragraph p)
-        => (int)typeof(RichEditor).GetMethod("GetParagraphLength", Priv, new[] { typeof(Paragraph) })!
-            .Invoke(ed, new object[] { p })!;
+        => ed.GetParagraphLength(p);
 
     // ---- P5: serialization ----
 

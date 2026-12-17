@@ -76,19 +76,14 @@ public class PerformanceTests
         return doc;
     }
 
-    private static T Field<T>(RichEditor ed, string name)
-        => (T)typeof(RichEditor).GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .GetValue(ed)!;
-
     private static void SetPreedit(RichEditor ed, string? text)
-        => typeof(RichEditor).GetMethod("SetPreedit", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .Invoke(ed, new object?[] { text });
+        => ed.SetPreedit(text);
 
     private static void PlaceCaret(RichEditor ed, Paragraph p)
     {
-        foreach (var n in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            typeof(RichEditor).GetField(n, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-                .SetValue(ed, new TextPointer(p, 0));
+        ed._caretPosition = new TextPointer(p, 0);
+        ed._selectionStart = new TextPointer(p, 0);
+        ed._selectionEnd = new TextPointer(p, 0);
     }
 
     [AvaloniaFact]
@@ -99,7 +94,7 @@ public class PerformanceTests
         ed.Measure(new Size(800, double.PositiveInfinity));
 
         // The cache's value tuple names an internal layout type, so count through ICollection.
-        var tables = Field<System.Collections.ICollection>(ed, "_tableLayoutCache");
+        var tables = ed._tableLayoutCache;
         int cachedBefore = tables.Count;
         Assert.True(cachedBefore > 10, $"test setup: the tables should be cached, got {cachedBefore}");
 

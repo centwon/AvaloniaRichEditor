@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -34,9 +33,9 @@ public class CaretScrollAndShiftTabTests
 
     private static void PlaceCaret(RichEditor ed, Paragraph p, int off)
     {
-        foreach (var n in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            typeof(RichEditor).GetField(n, BindingFlags.NonPublic | BindingFlags.Instance)!
-                .SetValue(ed, new TextPointer(p, off));
+        ed._caretPosition = new TextPointer(p, off);
+        ed._selectionStart = new TextPointer(p, off);
+        ed._selectionEnd = new TextPointer(p, off);
     }
 
     // BringIntoView raises a routed request; catching it is how we observe "the editor asked to scroll"

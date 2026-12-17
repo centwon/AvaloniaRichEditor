@@ -1,10 +1,8 @@
 using System.Linq;
-using System.Reflection;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input.Platform;
-using Avalonia.Threading;
 using AvaloniaRichEditor.Controls;
 using AvaloniaRichEditor.Documents;
 using AvaloniaRichEditor.Formatters;
@@ -15,15 +13,13 @@ namespace AvaloniaRichEditor.Tests;
 // Audit before 1.4.0 (2026-12-05): an outside review of v1.3.0..HEAD, its claims checked by reproduction here.
 public class Release14AuditTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
     private static string Text(Paragraph p) => string.Concat(p.Inlines.OfType<Run>().Select(r => r.Text));
 
     private static void Select(RichEditor ed, Paragraph sPara, int sOff, Paragraph ePara, int eOff)
     {
-        typeof(RichEditor).GetField("_selectionStart", NP)!.SetValue(ed, new TextPointer(sPara, sOff));
-        typeof(RichEditor).GetField("_selectionEnd", NP)!.SetValue(ed, new TextPointer(ePara, eOff));
-        typeof(RichEditor).GetField("_caretPosition", NP)!.SetValue(ed, new TextPointer(ePara, eOff));
+        ed._selectionStart = new TextPointer(sPara, sOff);
+        ed._selectionEnd = new TextPointer(ePara, eOff);
+        ed._caretPosition = new TextPointer(ePara, eOff);
     }
 
     // A viewer's caret, when shown, does not blink (ShowCaretWhenReadOnly) — and with none shown, nothing repaints.
@@ -41,7 +37,7 @@ public class Release14AuditTests
         host.Editor.Focus();
         Assert.True(host.EditorHasFocus); // precondition
 
-        var timer = (DispatcherTimer)typeof(RichEditor).GetField("_caretTimer", NP)!.GetValue(host.Editor)!;
+        var timer = host.Editor._caretTimer;
         Assert.False(timer.IsEnabled);
     }
 
@@ -58,7 +54,7 @@ public class Release14AuditTests
         var ed = new RichEditor { Document = new FlowDocument { Blocks = { before, tb, after } } };
         Select(ed, tb.Cells[0][1].Para, 1, after, 5);
 
-        typeof(RichEditor).GetMethod("InsertTableFromTsv", NP)!.Invoke(ed, new object[] { "a\tb\n" });
+        ed.InsertTableFromTsv("a\tb\n");
 
         Assert.StartsWith("x", Text(tb.Cells[0][1].Para));
         Assert.Equal("x00", Text(tb.Cells[0][0].Para));

@@ -141,9 +141,9 @@ public class Audit4Tests
     private static RichEditor Editor(Paragraph p)
     {
         var ed = new RichEditor { Document = TestHelpers.Doc(p) };
-        var f = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-        foreach (var name in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            typeof(RichEditor).GetField(name, f)!.SetValue(ed, new TextPointer(p, 0));
+        ed._caretPosition = new TextPointer(p, 0);
+        ed._selectionStart = new TextPointer(p, 0);
+        ed._selectionEnd = new TextPointer(p, 0);
         return ed;
     }
 

@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -18,7 +17,6 @@ namespace AvaloniaRichEditor.Tests.Render;
 public class ImageDisplayDecodeRenderTests
 {
     private const double W = 600, H = 800;
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
 
     // A solid-colour, bottom-up 24-bit BMP. Every test uses its OWN size so no two share bytes by accident.
     private static byte[] SolidBmp(int w, int h, byte r, byte g, byte b)
@@ -45,8 +43,8 @@ public class ImageDisplayDecodeRenderTests
 
     private static PixelSize? DisplayBitmapSize(RichEditor ed, byte[] raw)
     {
-        var cache = typeof(RichEditor).GetField("_displayImages", NP)!.GetValue(ed)!;
-        var bmp = (Bitmap?)cache.GetType().GetMethod("CachedFor", NP)!.Invoke(cache, [raw]);
+        var cache = ed._displayImages;
+        var bmp = cache.CachedFor(raw);
         return bmp?.PixelSize;
     }
 
@@ -250,7 +248,7 @@ public class ImageDisplayDecodeRenderTests
     {
         var (ed, _, block) = EditorWithPicture(1234, 567, 100, 50);
 
-        typeof(RichEditor).GetMethod("ResetImageSize", NP)!.Invoke(ed, [block]);
+        ed.ResetImageSize(block);
 
         Assert.Equal((1234.0, 567.0), (block.Width, block.Height));
         Assert.Null(block.CachedBitmap);

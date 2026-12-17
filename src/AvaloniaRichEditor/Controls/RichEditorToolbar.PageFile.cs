@@ -65,10 +65,10 @@ public partial class RichEditorToolbar
     public Func<bool>? IsFitWidthGetter { get; set; }
 
     // ---- page / zoom ------------------------------------------------------
-    private ComboBox? _zoomCombo, _paperCombo, _orientCombo;
-    private Border? _marginBox;
-    private TextBlock? _marginLabel;
-    private readonly System.Collections.Generic.List<Button> _marginItems = new();
+    internal ComboBox? _zoomCombo, _paperCombo, _orientCombo;
+    internal Border? _marginBox;
+    internal TextBlock? _marginLabel;
+    internal readonly System.Collections.Generic.List<Button> _marginItems = new();
 
     private static readonly (RichEditorPageSize size, string label)[] PaperSizes =
     {
@@ -550,7 +550,7 @@ public partial class RichEditorToolbar
     // Latin1, and the skipped set is exactly the one string.TrimStart() removes from a Latin1-decoded
     // string — HT/LF/VT/FF/CR, space, NEL (0x85) and NBSP (0xA0) are the only chars below U+0100 that
     // char.IsWhiteSpace accepts. So this answers what LooksLikeRtf(latin1) answered, without the string.
-    private static bool LooksLikeRtf(byte[] buf, int start, int len)
+    internal static bool LooksLikeRtf(byte[] buf, int start, int len)
     {
         int i = start;
         while (i < len && buf[i] is 0x09 or 0x0A or 0x0B or 0x0C or 0x0D or 0x20 or 0x85 or 0xA0) i++;

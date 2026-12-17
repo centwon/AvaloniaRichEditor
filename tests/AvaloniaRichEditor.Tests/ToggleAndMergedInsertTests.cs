@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -85,8 +84,7 @@ public class ToggleAndMergedInsertTests
         var cellPara = tb.Cells[0][0].Blocks.OfType<Paragraph>().First();
 
         var items = new List<Control>();
-        typeof(RichEditor).GetMethod("AddTableStructureItems", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .Invoke(ed, new object?[] { items, tb, cellPara, false });
+        ed.AddTableStructureItems(items, tb, cellPara, false);
         var below = items.OfType<MenuItem>()
             .Single(m => (string?)m.Header == RichEditorLocalization.GetString("InsertRowBelow"));
         below.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));

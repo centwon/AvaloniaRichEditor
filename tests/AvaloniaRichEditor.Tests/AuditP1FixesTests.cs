@@ -1,12 +1,10 @@
 using System;
 using System.Linq;
-using System.Reflection;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
-using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using AvaloniaRichEditor.Controls;
@@ -19,16 +17,14 @@ namespace AvaloniaRichEditor.Tests;
 // Regression tests for the P1 performance, model/formatter correctness, UX, theme, and accessibility improvements.
 public class AuditP1FixesTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
     private static readonly byte[] OnePixelPng = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
 
     private static void Select(RichEditor ed, Paragraph p, int from, int to)
     {
-        typeof(RichEditor).GetField("_selectionStart", NP)!.SetValue(ed, new TextPointer(p, from));
-        typeof(RichEditor).GetField("_selectionEnd", NP)!.SetValue(ed, new TextPointer(p, to));
-        typeof(RichEditor).GetField("_caretPosition", NP)!.SetValue(ed, new TextPointer(p, to));
+        ed._selectionStart = new TextPointer(p, from);
+        ed._selectionEnd = new TextPointer(p, to);
+        ed._caretPosition = new TextPointer(p, to);
     }
 
     // ---- Batch P1-A: Performance & memory ----
@@ -49,8 +45,8 @@ public class AuditP1FixesTests
         using var host = InteractionHost.Create(ed);
         host.Render();
 
-        bool valid = (bool)typeof(RichEditor).GetField("_blockMapValid", NP)!.GetValue(ed)!;
-        var starts = (double[]?)typeof(RichEditor).GetField("_blockStarts", NP)!.GetValue(ed);
+        bool valid = ed._blockMapValid;
+        var starts = ed._blockStarts;
         Assert.True(valid);
         Assert.NotNull(starts);
         Assert.Equal(ed.Document!.Blocks.Count + 1, starts!.Length);
@@ -96,10 +92,9 @@ public class AuditP1FixesTests
         Assert.Equal(800, p.Text().Length);
 
         // Exercise forward and backward hit-tests across the 400-run paragraph to verify ParagraphTextSource cursor/binary search.
-        var hitMethod = typeof(RichEditor).GetMethod("GetPositionFromPoint", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var posEnd = (TextPointer)hitMethod.Invoke(ed, [new Point(750, Math.Max(4, ed.DesiredSize.Height - 50))])!;
-        var posStart = (TextPointer)hitMethod.Invoke(ed, [new Point(12, 4)])!;
-        var posMid = (TextPointer)hitMethod.Invoke(ed, [new Point(200, Math.Max(4, ed.DesiredSize.Height / 2))])!;
+        var posEnd = ed.GetPositionFromPoint(new Point(750, Math.Max(4, ed.DesiredSize.Height - 50)));
+        var posStart = ed.GetPositionFromPoint(new Point(12, 4));
+        var posMid = ed.GetPositionFromPoint(new Point(200, Math.Max(4, ed.DesiredSize.Height / 2)));
         Assert.Same(p, posEnd.Paragraph);
         Assert.Same(p, posStart.Paragraph);
         Assert.Same(p, posMid.Paragraph);
@@ -256,14 +251,14 @@ public class AuditP1FixesTests
         using var _ = host;
         ed.MarkSaved();
         Select(ed, p, 1, 1);
-        toolbar.GetType().GetMethod("Sync", NP)!.Invoke(toolbar, null);
+        toolbar.Sync();
 
         // Off-list font size clears _sizeCombo.SelectedItem instead of keeping a stale selection.
-        var sizeCombo = (ComboBox)typeof(RichEditorToolbar).GetField("_sizeCombo", NP)!.GetValue(toolbar)!;
+        var sizeCombo = toolbar._sizeCombo!;
         Assert.Null(sizeCombo.SelectedItem);
 
         // Focusing & leaving _spacingBox on default 160% must not push an undo step or modify the document.
-        var spacingBox = (TextBox)typeof(RichEditorToolbar).GetField("_spacingBox", NP)!.GetValue(toolbar)!;
+        var spacingBox = toolbar._spacingBox!;
         spacingBox.Focus();
         host.Pump();
         ed.Focus();
@@ -302,8 +297,8 @@ public class AuditP1FixesTests
             // Open find bar with replace, switch language -> placeholders/tooltips update.
             view.ShowFindBar(withReplace: true);
             host.Pump();
-            var findBox = (TextBox)typeof(RichEditorView).GetField("_findBox", NP)!.GetValue(view)!;
-            var replaceRow = (StackPanel)typeof(RichEditorView).GetField("_replaceRow", NP)!.GetValue(view)!;
+            var findBox = view._findBox!;
+            var replaceRow = view._replaceRow!;
             Assert.Equal(RichEditorLocalization.GetString("Find"), findBox.PlaceholderText);
             Assert.True(replaceRow.IsVisible);
 

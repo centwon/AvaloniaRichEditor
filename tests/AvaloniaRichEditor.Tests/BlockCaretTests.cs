@@ -1,5 +1,4 @@
 ﻿using System.Linq;
-using System.Reflection;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using AvaloniaRichEditor.Controls;
@@ -16,13 +15,6 @@ public class BlockCaretTests
     private static void Press(RichEditor ed, Key key, KeyModifiers mods = KeyModifiers.None)
         => ed.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = mods });
 
-    private static readonly FieldInfo CaretBlockField =
-        typeof(RichEditor).GetField("_caretBlock", BindingFlags.NonPublic | BindingFlags.Instance)!;
-    private static readonly FieldInfo CaretBlockAfterField =
-        typeof(RichEditor).GetField("_caretBlockAfter", BindingFlags.NonPublic | BindingFlags.Instance)!;
-    private static readonly FieldInfo CaretPositionField =
-        typeof(RichEditor).GetField("_caretPosition", BindingFlags.NonPublic | BindingFlags.Instance)!;
-
     private static (RichEditor ed, TableBlock tb) EditorWithTable()
     {
         var ed = new RichEditor();
@@ -33,11 +25,9 @@ public class BlockCaretTests
 
     private static void PlaceCaret(RichEditor ed, Paragraph p, int offset)
     {
-        CaretPositionField.SetValue(ed, new TextPointer(p, offset));
-        typeof(RichEditor).GetField("_selectionStart", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(ed, new TextPointer(p, offset));
-        typeof(RichEditor).GetField("_selectionEnd", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(ed, new TextPointer(p, offset));
+        ed._caretPosition = new TextPointer(p, offset);
+        ed._selectionStart = new TextPointer(p, offset);
+        ed._selectionEnd = new TextPointer(p, offset);
     }
 
     [AvaloniaFact]
@@ -49,8 +39,8 @@ public class BlockCaretTests
         Press(ed, Key.Down);
 
         // HWP: out of the last row goes straight to the following paragraph, not onto a block caret.
-        Assert.Null(CaretBlockField.GetValue(ed));
-        Assert.Equal("after", ((TextPointer)CaretPositionField.GetValue(ed)!).Paragraph!.Text());
+        Assert.Null(ed._caretBlock);
+        Assert.Equal("after", ed._caretPosition.Paragraph!.Text());
     }
 
     [AvaloniaFact]
@@ -62,8 +52,8 @@ public class BlockCaretTests
         Press(ed, Key.Right); // -> after-table block caret (the horizontal route)
         Press(ed, Key.Down);  // -> paragraph after the table
 
-        Assert.Null(CaretBlockField.GetValue(ed));
-        var caret = (TextPointer)CaretPositionField.GetValue(ed)!;
+        Assert.Null(ed._caretBlock);
+        var caret = ed._caretPosition;
         Assert.Equal("after", caret.Paragraph!.Text());
         Assert.Equal(0, caret.Offset);
     }
@@ -78,8 +68,8 @@ public class BlockCaretTests
         Press(ed, Key.Down);
 
         // The merged cell already reaches the last row, so ↓ exits the table.
-        Assert.Null(CaretBlockField.GetValue(ed));
-        Assert.Equal("after", ((TextPointer)CaretPositionField.GetValue(ed)!).Paragraph!.Text());
+        Assert.Null(ed._caretBlock);
+        Assert.Equal("after", ed._caretPosition.Paragraph!.Text());
     }
 
     [AvaloniaFact]
@@ -90,12 +80,12 @@ public class BlockCaretTests
 
         Press(ed, Key.Right);
 
-        Assert.Same(tb, CaretBlockField.GetValue(ed));
-        Assert.True((bool)CaretBlockAfterField.GetValue(ed)!);
+        Assert.Same(tb, ed._caretBlock);
+        Assert.True(ed._caretBlockAfter);
 
         Press(ed, Key.Right); // and out to the following paragraph
-        Assert.Null(CaretBlockField.GetValue(ed));
-        var caret = (TextPointer)CaretPositionField.GetValue(ed)!;
+        Assert.Null(ed._caretBlock);
+        var caret = ed._caretPosition;
         Assert.Equal("after", caret.Paragraph!.Text());
     }
 
@@ -107,12 +97,12 @@ public class BlockCaretTests
 
         Press(ed, Key.Left);
 
-        Assert.Same(tb, CaretBlockField.GetValue(ed));
-        Assert.False((bool)CaretBlockAfterField.GetValue(ed)!);
+        Assert.Same(tb, ed._caretBlock);
+        Assert.False(ed._caretBlockAfter);
 
         Press(ed, Key.Left); // and out to the preceding paragraph's end
-        Assert.Null(CaretBlockField.GetValue(ed));
-        var caret = (TextPointer)CaretPositionField.GetValue(ed)!;
+        Assert.Null(ed._caretBlock);
+        var caret = ed._caretPosition;
         Assert.Equal("before", caret.Paragraph!.Text());
     }
 
@@ -124,8 +114,8 @@ public class BlockCaretTests
 
         Press(ed, Key.Right);
 
-        Assert.Null(CaretBlockField.GetValue(ed)); // no block caret: plain move into the next cell
-        var caret = (TextPointer)CaretPositionField.GetValue(ed)!;
+        Assert.Null(ed._caretBlock); // no block caret: plain move into the next cell
+        var caret = ed._caretPosition;
         Assert.Same(tb.Cells[0][1].Para, caret.Paragraph);
     }
 
@@ -139,8 +129,8 @@ public class BlockCaretTests
         Press(ed, Key.Down);
 
         // Consistent with ↓ arriving from the paragraph above: it enters, it doesn't skip past.
-        Assert.Null(CaretBlockField.GetValue(ed));
-        var caret = (TextPointer)CaretPositionField.GetValue(ed)!;
+        Assert.Null(ed._caretBlock);
+        var caret = ed._caretPosition;
         Assert.Contains(caret.Paragraph, tb.Cells[0].Select(c => c.Para));
     }
 
@@ -153,8 +143,8 @@ public class BlockCaretTests
 
         Press(ed, Key.Up);
 
-        Assert.Null(CaretBlockField.GetValue(ed));
-        var caret = (TextPointer)CaretPositionField.GetValue(ed)!;
+        Assert.Null(ed._caretBlock);
+        var caret = ed._caretPosition;
         Assert.Contains(caret.Paragraph, tb.Cells[tb.Rows - 1].Select(c => c.Para));
     }
 
@@ -167,8 +157,8 @@ public class BlockCaretTests
 
         Press(ed, Key.Right); // horizontal: walk into the cells
 
-        Assert.Null(CaretBlockField.GetValue(ed));
-        var caret = (TextPointer)CaretPositionField.GetValue(ed)!;
+        Assert.Null(ed._caretBlock);
+        var caret = ed._caretPosition;
         Assert.Same(tb.Cells[0][0].Para, caret.Paragraph);
         Assert.Equal(0, caret.Offset);
     }
@@ -182,7 +172,7 @@ public class BlockCaretTests
         Press(ed, Key.Up);
 
         // HWP: out of the first row goes straight to the preceding paragraph.
-        Assert.Null(CaretBlockField.GetValue(ed));
-        Assert.Equal("before", ((TextPointer)CaretPositionField.GetValue(ed)!).Paragraph!.Text());
+        Assert.Null(ed._caretBlock);
+        Assert.Equal("before", ed._caretPosition.Paragraph!.Text());
     }
 }

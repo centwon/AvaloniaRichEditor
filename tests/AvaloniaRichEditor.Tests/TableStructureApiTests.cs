@@ -1,5 +1,4 @@
 using System.Linq;
-using System.Reflection;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using AvaloniaRichEditor.Controls;
@@ -18,12 +17,11 @@ namespace AvaloniaRichEditor.Tests;
 // that "below/right" means past a merged area — the same rule the menu uses.
 public class TableStructureApiTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
     private static void PlaceCaret(RichEditor ed, Paragraph p, int offset = 0)
     {
-        foreach (var f in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            typeof(RichEditor).GetField(f, NP)!.SetValue(ed, new TextPointer(p, offset));
+        ed._caretPosition = new TextPointer(p, offset);
+        ed._selectionStart = new TextPointer(p, offset);
+        ed._selectionEnd = new TextPointer(p, offset);
     }
 
     private static RichEditor Editor(string html)
@@ -274,9 +272,6 @@ public class TableStructureApiTests
     private static void Press(RichEditor ed, Key key)
         => ed.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
 
-    private static object? Field(RichEditor ed, string name) => typeof(RichEditor).GetField(name, NP)!.GetValue(ed);
-    private static void SetField(RichEditor ed, string name, object? v) => typeof(RichEditor).GetField(name, NP)!.SetValue(ed, v);
-
     private const string NestedInRow2 =
         "<table><tr><td>a</td></tr><tr><td><table><tr><td>in</td></tr></table></td></tr></table>";
 
@@ -287,11 +282,11 @@ public class TableStructureApiTests
         var tb = Table(ed);
         var nested = tb.Cells[1][0].Blocks.OfType<TableBlock>().Single();
         PlaceCaret(ed, tb.Cells[0][0].Para);
-        SetField(ed, "_selectedBlock", nested);
+        ed._selectedBlock = nested;
 
         Assert.True(ed.DeleteTableRow(tb, 1));
 
-        Assert.Null(Field(ed, "_selectedBlock"));
+        Assert.Null(ed._selectedBlock);
     }
 
     [AvaloniaFact]
@@ -303,10 +298,10 @@ public class TableStructureApiTests
         var img = new InlineImage { Width = 10, Height = 10 };
         host.Inlines.Add(img);
         PlaceCaret(ed, tb.Cells[0][0].Para);
-        SetField(ed, "_selectedInline", ((Paragraph, InlineImage)?)(host, img));
+        ed._selectedInline = ((Paragraph, InlineImage)?)(host, img);
 
         Assert.True(ed.DeleteTableRow(tb, 1));
-        Assert.Null(Field(ed, "_selectedInline"));
+        Assert.Null(ed._selectedInline);
 
         // What a user does next: the key goes to the caret (it deletes "a"), not to an invisible edit of the
         // detached row that pushed an undo step and left the document as it was.
@@ -323,10 +318,10 @@ public class TableStructureApiTests
         var tb = Table(ed);
         var nested = tb.Cells[1][0].Blocks.OfType<TableBlock>().Single();
         PlaceCaret(ed, tb.Cells[0][0].Para);
-        SetField(ed, "_selectedBlock", nested);
+        ed._selectedBlock = nested;
 
         Assert.True(ed.InsertTableRow(tb, 0));
 
-        Assert.Same(nested, Field(ed, "_selectedBlock"));
+        Assert.Same(nested, ed._selectedBlock);
     }
 }

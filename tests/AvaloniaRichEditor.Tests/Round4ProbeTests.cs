@@ -1,7 +1,5 @@
-using System.Linq;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
-using Avalonia.Media;
 using AvaloniaRichEditor.Controls;
 using AvaloniaRichEditor.Documents;
 using Xunit;
@@ -43,8 +41,7 @@ public class Round4ProbeTests
         var (ed, cell, img) = InlineTableWithImageInCell();
         Assert.Contains(img, cell.Blocks);
 
-        typeof(RichEditor).GetField("_selectedBlock", System.Reflection.BindingFlags.NonPublic
-            | System.Reflection.BindingFlags.Instance)!.SetValue(ed, img);
+        ed._selectedBlock = img;
         Press(ed, Key.Delete);
 
         Assert.DoesNotContain(img, cell.Blocks);
@@ -60,11 +57,9 @@ public class Round4ProbeTests
         var (ed, _, img) = InlineTableWithImageInCell();
         var host = (Paragraph)ed.Document!.Blocks[0];
 
-        var sig = typeof(RichEditor).GetMethod("ParagraphSig", System.Reflection.BindingFlags.NonPublic
-            | System.Reflection.BindingFlags.Static)!;
-        long before = (long)sig.Invoke(null, new object[] { host })!;
+        long before = RichEditor.ParagraphSig(host);
         img.Height = 300;
-        long after = (long)sig.Invoke(null, new object[] { host })!;
+        long after = RichEditor.ParagraphSig(host);
 
         Assert.NotEqual(before, after);
     }

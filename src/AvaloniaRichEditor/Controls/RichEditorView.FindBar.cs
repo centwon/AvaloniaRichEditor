@@ -29,11 +29,11 @@ public partial class RichEditorView
         set => SetValue(ShowBuiltInFindBarProperty, value);
     }
 
-    private readonly Border _findBarHost = new() { IsVisible = false, BorderThickness = new Thickness(0, 0, 0, 1) };
+    internal readonly Border _findBarHost = new() { IsVisible = false, BorderThickness = new Thickness(0, 0, 0, 1) };
     private StackPanel? _findBar;
-    private TextBox? _findBox, _replaceBox;
-    private ToggleButton? _matchCase, _expandReplace;
-    private StackPanel? _replaceRow;
+    internal TextBox? _findBox, _replaceBox;
+    internal ToggleButton? _matchCase, _expandReplace;
+    internal StackPanel? _replaceRow;
     private TextBlock? _matchLabel;
 
     private Button? _prevBtn, _nextBtn, _closeBtn, _replaceBtn, _replaceAllBtn;

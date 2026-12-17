@@ -1,7 +1,5 @@
 using System;
-using System.Reflection;
 using Avalonia;
-using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
 using AvaloniaRichEditor.Controls;
@@ -13,7 +11,6 @@ namespace AvaloniaRichEditor.Tests.Render;
 public class AuditV2RenderTests
 {
     private const double W = 1400, H = 1400;
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
 
     private static byte[] SolidBmp(int w, int h, byte r, byte g, byte b)
     {
@@ -39,8 +36,8 @@ public class AuditV2RenderTests
 
     private static Bitmap? CachedDisplayBitmap(RichEditor ed, byte[] raw)
     {
-        var cache = typeof(RichEditor).GetField("_displayImages", NP)!.GetValue(ed)!;
-        return (Bitmap?)cache.GetType().GetMethod("CachedFor", NP)!.Invoke(cache, [raw]);
+        var cache = ed._displayImages;
+        return cache.CachedFor(raw);
     }
 
     private static void RenderOnce(RichEditor ed)

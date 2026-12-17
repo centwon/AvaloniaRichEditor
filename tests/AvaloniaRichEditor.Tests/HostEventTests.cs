@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Reflection;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -17,14 +16,11 @@ namespace AvaloniaRichEditor.Tests;
 // before it mutated — a handler saw the old text — and every open raised it twice ("modified", then not).
 public class HostEventTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
-    private static void Set(RichEditor ed, string field, object? value)
-        => typeof(RichEditor).GetField(field, NP)!.SetValue(ed, value);
-
     private static void Caret(RichEditor ed, Paragraph p, int offset)
     {
-        foreach (var f in new[] { "_selectionStart", "_selectionEnd", "_caretPosition" }) Set(ed, f, new TextPointer(p, offset));
+        ed._selectionStart = new TextPointer(p, offset);
+        ed._selectionEnd = new TextPointer(p, offset);
+        ed._caretPosition = new TextPointer(p, offset);
     }
 
     private sealed class Count
@@ -99,7 +95,7 @@ public class HostEventTests
         Settle(host);
         var n = new Count(host.Editor);
 
-        Set(host.Editor, "_caretBlock", tb);
+        host.Editor._caretBlock = tb;
         Settle(host);
 
         Assert.Equal(1, n.Selection);
@@ -131,9 +127,9 @@ public class HostEventTests
         ((Run)tb.Cells[0][0].Para.Inlines[0]).Text = "xyz";
         using var host = Host(Para(""), tb, Para(""));
         var cp = tb.Cells[0][0].Para;
-        Set(host.Editor, "_selectionStart", new TextPointer(cp, 0));
-        Set(host.Editor, "_selectionEnd", new TextPointer(cp, 3));
-        Set(host.Editor, "_caretPosition", new TextPointer(cp, 3));
+        host.Editor._selectionStart = new TextPointer(cp, 0);
+        host.Editor._selectionEnd = new TextPointer(cp, 3);
+        host.Editor._caretPosition = new TextPointer(cp, 3);
         Settle(host);
         var n = new Count(host.Editor);
 

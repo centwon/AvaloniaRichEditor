@@ -80,7 +80,7 @@ public class PortAuditBackportTests
 
     private static int Tables(RichEditor ed) => ed.Document!.Blocks.OfType<TableBlock>().Count();
     private static bool Armed(RichEditor ed)
-        => typeof(RichEditor).GetField("_pendingTableDraw", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(ed) != null;
+        => ed._pendingTableDraw != null;
 
     private static readonly Point InText = new(40, 12);
 
@@ -175,8 +175,7 @@ public class PortAuditBackportTests
         var p = new Paragraph { Inlines = { new Run { Text = "see " }, new Run { Text = "here", NavigateUri = "https://old.example/" }, new Run { Text = " now" } } };
         var host = Host(p);
         var para = host.Editor.Document!.Blocks.OfType<Paragraph>().Single();
-        typeof(RichEditor).GetField("_caretPosition", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .SetValue(host.Editor, new TextPointer(para, 6)); // inside "here"
+        host.Editor._caretPosition = new TextPointer(para, 6); // inside "here"
         Assert.Equal("https://old.example/", host.Editor.CaretLinkUri());
 
         Avalonia.Controls.Window? dialog = null;

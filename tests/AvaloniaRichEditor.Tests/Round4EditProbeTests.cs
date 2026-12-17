@@ -46,11 +46,9 @@ public class Round4EditProbeTests
 
     private static void PlaceCaret(RichEditor ed, Paragraph p, int offset)
     {
-        var f = typeof(RichEditor);
-        const System.Reflection.BindingFlags NP =
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-        foreach (var name in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            f.GetField(name, NP)!.SetValue(ed, new TextPointer(p, offset));
+        ed._caretPosition = new TextPointer(p, offset);
+        ed._selectionStart = new TextPointer(p, offset);
+        ed._selectionEnd = new TextPointer(p, offset);
     }
 
     private static Paragraph InlineCellParaOf(RichEditor ed)
@@ -72,9 +70,7 @@ public class Round4EditProbeTests
 
         // Undo swaps in a cloned document, so compare by position, not by reference.
         Assert.Equal("i0", InlineCellParaOf(ed).Text());
-        var caret = (TextPointer)typeof(RichEditor)
-            .GetField("_caretPosition", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .GetValue(ed)!;
+        var caret = ed._caretPosition;
         Assert.Same(InlineCellParaOf(ed), caret.Paragraph);
     }
 
@@ -88,9 +84,7 @@ public class Round4EditProbeTests
 
         ed.Undo();
 
-        var caret = (TextPointer)typeof(RichEditor)
-            .GetField("_caretPosition", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .GetValue(ed)!;
+        var caret = ed._caretPosition;
         var outer = ed.Document!.Blocks.OfType<TableBlock>().Single();
         var nested = outer.Cells[0][0].Blocks.OfType<TableBlock>().Single();
         Assert.Same(nested.Cells[0][0].Para, caret.Paragraph);
@@ -148,9 +142,7 @@ public class Round4EditProbeTests
 
         Assert.True(ed.FindNext("i0", matchCase: true));
 
-        var sel = (TextPointer)typeof(RichEditor)
-            .GetField("_selectionStart", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .GetValue(ed)!;
+        var sel = ed._selectionStart;
         Assert.Same(cellPara, sel.Paragraph);
     }
 

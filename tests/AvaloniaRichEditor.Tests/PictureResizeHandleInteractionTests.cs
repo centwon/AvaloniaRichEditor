@@ -1,5 +1,4 @@
 using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -106,8 +105,7 @@ public class PictureResizeHandleInteractionTests
         var p = new Paragraph { Inlines = { new Run { Text = "before " }, inline, new Run { Text = " after" } } };
         doc.Blocks.Add(p);
         var host = Host(doc);
-        typeof(RichEditor).GetField("_selectedInline", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(host.Editor, ((Paragraph, InlineImage)?)(p, inline));
+        host.Editor._selectedInline = ((Paragraph, InlineImage)?)(p, inline);
         host.Render();
 
         var right = host.InlineImageHandles.Single(h => ReferenceEquals(h.img, inline) && h.grip == "Right").rect;
@@ -126,8 +124,7 @@ public class PictureResizeHandleInteractionTests
         host.Move(HandleOf(host, img, grip).Center);
 
         // The editor caches one Cursor per type (a native handle), so identity is the comparison.
-        var cache = (System.Collections.IDictionary)typeof(RichEditor)
-            .GetField("_cursorCache", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        var cache = (System.Collections.IDictionary)RichEditor._cursorCache;
         Assert.Same(cache[expected], host.Editor.Cursor);
     }
 

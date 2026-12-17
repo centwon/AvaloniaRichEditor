@@ -105,17 +105,12 @@ public class Round2bTests
     }
 
     // ---- staged Ctrl+A inside a table (HWP/Excel) --------------------------
-    private static TextPointer Field(RichEditor ed, string name)
-        => (TextPointer)typeof(RichEditor)
-            .GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .GetValue(ed)!;
 
     private static void SetCaret(RichEditor ed, Paragraph p, int off)
     {
-        foreach (var name in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            typeof(RichEditor)
-                .GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-                .SetValue(ed, new TextPointer(p, off));
+        ed._caretPosition = new TextPointer(p, off);
+        ed._selectionStart = new TextPointer(p, off);
+        ed._selectionEnd = new TextPointer(p, off);
     }
 
     private static void CtrlA(RichEditor ed) => ed.RaiseEvent(new Avalonia.Input.KeyEventArgs
@@ -142,17 +137,17 @@ public class Round2bTests
         SetCaret(ed, (Paragraph)cell.Blocks[0], 1);
 
         CtrlA(ed); // 1st: the cell's own contents (both of its paragraphs)
-        Assert.Same(cell.Blocks[0], Field(ed, "_selectionStart").Paragraph);
-        Assert.Same(cell.Blocks[1], Field(ed, "_selectionEnd").Paragraph);
-        Assert.Equal(2, Field(ed, "_selectionEnd").Offset); // "bb"
+        Assert.Same(cell.Blocks[0], ed._selectionStart.Paragraph);
+        Assert.Same(cell.Blocks[1], ed._selectionEnd.Paragraph);
+        Assert.Equal(2, ed._selectionEnd.Offset); // "bb"
 
         CtrlA(ed); // 2nd: the whole table — first cell's start to last cell's end
-        Assert.Same(cell.Blocks[0], Field(ed, "_selectionStart").Paragraph);
-        Assert.Same(tb.Cells[1][1].Para, Field(ed, "_selectionEnd").Paragraph);
+        Assert.Same(cell.Blocks[0], ed._selectionStart.Paragraph);
+        Assert.Same(tb.Cells[1][1].Para, ed._selectionEnd.Paragraph);
 
         CtrlA(ed); // 3rd: the document
-        Assert.Same(doc.Blocks[0], Field(ed, "_selectionStart").Paragraph);
-        Assert.Same(doc.Blocks[^1], Field(ed, "_selectionEnd").Paragraph);
+        Assert.Same(doc.Blocks[0], ed._selectionStart.Paragraph);
+        Assert.Same(doc.Blocks[^1], ed._selectionEnd.Paragraph);
     }
 
     [AvaloniaFact]
@@ -172,20 +167,20 @@ public class Round2bTests
         SetCaret(ed, innerCell.Para, 0);
 
         CtrlA(ed); // 1: the inner cell
-        Assert.Same(innerCell.Para, Field(ed, "_selectionStart").Paragraph);
-        Assert.Same(innerCell.Para, Field(ed, "_selectionEnd").Paragraph);
+        Assert.Same(innerCell.Para, ed._selectionStart.Paragraph);
+        Assert.Same(innerCell.Para, ed._selectionEnd.Paragraph);
 
         CtrlA(ed); // 2: the inner table
-        Assert.Same(innerCell.Para, Field(ed, "_selectionStart").Paragraph);
-        Assert.Same(inner.Cells[0][1].Para, Field(ed, "_selectionEnd").Paragraph);
+        Assert.Same(innerCell.Para, ed._selectionStart.Paragraph);
+        Assert.Same(inner.Cells[0][1].Para, ed._selectionEnd.Paragraph);
 
         CtrlA(ed); // 3: the outer table — starts at the outer cell's own leading paragraph
-        Assert.Same(outer.Cells[0][0].Blocks[0], Field(ed, "_selectionStart").Paragraph);
-        Assert.Same(outer.Cells[0][1].Para, Field(ed, "_selectionEnd").Paragraph);
+        Assert.Same(outer.Cells[0][0].Blocks[0], ed._selectionStart.Paragraph);
+        Assert.Same(outer.Cells[0][1].Para, ed._selectionEnd.Paragraph);
 
         CtrlA(ed); // 4: the document
-        Assert.Same(doc.Blocks[0], Field(ed, "_selectionStart").Paragraph);
-        Assert.Same(doc.Blocks[^1], Field(ed, "_selectionEnd").Paragraph);
+        Assert.Same(doc.Blocks[0], ed._selectionStart.Paragraph);
+        Assert.Same(doc.Blocks[^1], ed._selectionEnd.Paragraph);
     }
 
     [AvaloniaFact]
@@ -203,15 +198,15 @@ public class Round2bTests
         SetCaret(ed, inline.Table.Cells[0][0].Para, 0);
 
         CtrlA(ed); // 1: the inline table's cell (a 1x1 table, so its table stage is skipped)
-        Assert.Same(inline.Table.Cells[0][0].Para, Field(ed, "_selectionStart").Paragraph);
+        Assert.Same(inline.Table.Cells[0][0].Para, ed._selectionStart.Paragraph);
 
         CtrlA(ed); // 2: the enclosing (outer) table, not the whole document
-        Assert.Same(outer.Cells[0][0].Para, Field(ed, "_selectionStart").Paragraph);
-        Assert.Same(outer.Cells[0][1].Para, Field(ed, "_selectionEnd").Paragraph);
+        Assert.Same(outer.Cells[0][0].Para, ed._selectionStart.Paragraph);
+        Assert.Same(outer.Cells[0][1].Para, ed._selectionEnd.Paragraph);
 
         CtrlA(ed); // 3: the document
-        Assert.Same(doc.Blocks[0], Field(ed, "_selectionStart").Paragraph);
-        Assert.Same(doc.Blocks[^1], Field(ed, "_selectionEnd").Paragraph);
+        Assert.Same(doc.Blocks[0], ed._selectionStart.Paragraph);
+        Assert.Same(doc.Blocks[^1], ed._selectionEnd.Paragraph);
     }
 
     [AvaloniaFact]
@@ -224,8 +219,8 @@ public class Round2bTests
 
         CtrlA(ed);
 
-        Assert.Same(ed.Document.Blocks[0], Field(ed, "_selectionStart").Paragraph);
-        Assert.Same(ed.Document.Blocks[^1], Field(ed, "_selectionEnd").Paragraph);
+        Assert.Same(ed.Document.Blocks[0], ed._selectionStart.Paragraph);
+        Assert.Same(ed.Document.Blocks[^1], ed._selectionEnd.Paragraph);
     }
 
     [AvaloniaFact]

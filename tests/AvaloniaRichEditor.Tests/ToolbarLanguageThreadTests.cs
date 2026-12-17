@@ -66,9 +66,7 @@ public class ToolbarLanguageThreadTests : IDisposable
         Task.Run(() => RichEditorLocalization.Language = "en").GetAwaiter().GetResult();
         Dispatcher.UIThread.RunJobs();
 
-        var bold = (Button)typeof(RichEditorToolbar)
-            .GetField("_boldBtn", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .GetValue(toolbar)!;
+        var bold = toolbar._boldBtn!;
         bold.Command?.Execute(null);
         editor.FocusDocumentEnd();
         editor.ToggleBold(); // the command path the rebuilt button is wired to

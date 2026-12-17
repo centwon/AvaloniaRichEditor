@@ -1,11 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using System.Text.RegularExpressions;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Media;
 using AvaloniaRichEditor.Controls;
 using AvaloniaRichEditor.Documents;
@@ -26,9 +24,6 @@ namespace AvaloniaRichEditor.Tests;
 /// </summary>
 public class HeadingStyleTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-    private static readonly Type T = typeof(RichEditor);
-
     private static Run Plain(string t) => new() { Text = t };
 
     private static Paragraph Para(int heading, params Inline[] inlines)
@@ -50,15 +45,16 @@ public class HeadingStyleTests
 
     private static void Caret(RichEditor ed, Paragraph p, int offset)
     {
-        foreach (var f in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            T.GetField(f, NP)!.SetValue(ed, new TextPointer(p, offset));
+        ed._caretPosition = new TextPointer(p, offset);
+        ed._selectionStart = new TextPointer(p, offset);
+        ed._selectionEnd = new TextPointer(p, offset);
     }
 
     private static void Select(RichEditor ed, Paragraph p, int a, int b)
     {
-        T.GetField("_selectionStart", NP)!.SetValue(ed, new TextPointer(p, a));
-        T.GetField("_selectionEnd", NP)!.SetValue(ed, new TextPointer(p, b));
-        T.GetField("_caretPosition", NP)!.SetValue(ed, new TextPointer(p, b));
+        ed._selectionStart = new TextPointer(p, a);
+        ed._selectionEnd = new TextPointer(p, b);
+        ed._caretPosition = new TextPointer(p, b);
     }
 
     private static void Enter(RichEditor ed)

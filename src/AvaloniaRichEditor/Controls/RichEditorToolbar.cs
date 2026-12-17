@@ -57,9 +57,9 @@ public partial class RichEditorToolbar : UserControl
     private static readonly IBrush ActiveBrush = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.Parse("#90CAF9"));
 
     // Controls that reflect caret state (assigned in Build).
-    private Button? _boldBtn, _italicBtn, _underlineBtn, _strikeBtn, _bulletBtn, _numberBtn, _quoteBtn, _undoBtn, _redoBtn;
-    private ComboBox? _fontCombo, _sizeCombo, _headingCombo, _alignCombo;
-    private TextBox? _spacingBox; // editable line-spacing %, reflects/sets the caret paragraph
+    internal Button? _boldBtn, _italicBtn, _underlineBtn, _strikeBtn, _bulletBtn, _numberBtn, _quoteBtn, _undoBtn, _redoBtn;
+    internal ComboBox? _fontCombo, _sizeCombo, _headingCombo, _alignCombo;
+    internal TextBox? _spacingBox; // editable line-spacing %, reflects/sets the caret paragraph
     private TextBlock? _bulletPreview, _numberPreview; // current list marker shown in the list combo boxes
     private static readonly int[] SpacingPercents = { 100, 110, 120, 130, 150, 160, 180, 200, 250, 300 };
 
@@ -96,7 +96,7 @@ public partial class RichEditorToolbar : UserControl
     // decimal separator of the current culture.
     private static string SizeText(double pt)
         => pt.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
-    private Control? _tableBtn, _imageBtn, _dividerBtn, _findBtn;
+    internal Control? _tableBtn, _imageBtn, _dividerBtn, _findBtn;
     // Color-picker faces, synced to the caret's run: either a swatch bar under the built-in glyph,
     // or (with a host icon) a wrapper whose Foreground tints the icon's colour-inheriting layers.
     private Border? _colorSwatch, _highlightSwatch;
@@ -143,7 +143,7 @@ public partial class RichEditorToolbar : UserControl
         Build();
     }
 
-    private RichEditor? _subscribedTarget;
+    internal RichEditor? _subscribedTarget;
 
     private void SubscribeTarget(RichEditor? rt)
     {
@@ -1022,7 +1022,7 @@ public partial class RichEditorToolbar : UserControl
     private void OnTargetFindUiChanged(object? sender, EventArgs e) => ApplyFlags();
 
     // Reflects the caret's formatting on the toolbar: active B/I/U/S, list, font, alignment, undo/redo.
-    private void Sync()
+    internal void Sync()
     {
         var rt = Target;
         if (rt == null) return;

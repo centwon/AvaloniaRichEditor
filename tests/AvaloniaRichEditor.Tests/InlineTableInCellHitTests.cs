@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
@@ -24,9 +23,7 @@ public class InlineTableInCellHitTests
     }
 
     private static TextPointer HitTest(RichEditor ed, Point p)
-        => (TextPointer)typeof(RichEditor)
-            .GetMethod("GetPositionFromPoint", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .Invoke(ed, new object[] { p })!;
+        => ed.GetPositionFromPoint(p);
 
     // Every paragraph a click anywhere in the editor can land on. Sweeping is the honest way to ask
     // "is this reachable with the mouse at all?" without hard-coding the inline table's geometry.

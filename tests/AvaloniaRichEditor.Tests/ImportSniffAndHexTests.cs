@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Reflection;
 using System.Text;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Controls;
@@ -65,9 +64,7 @@ public class ImportSniffAndHexTests
     private static bool SniffBytes(string content, Encoding? enc = null)
     {
         var buf = (enc ?? Encoding.Latin1).GetBytes(content);
-        var m = typeof(RichEditorToolbar).GetMethod("LooksLikeRtf",
-            BindingFlags.NonPublic | BindingFlags.Static)!;
-        return (bool)m.Invoke(null, new object[] { buf, 0, buf.Length })!;
+        return RichEditorToolbar.LooksLikeRtf(buf, 0, buf.Length);
     }
 
     private static void AssertAgrees(string content, Encoding? enc = null)

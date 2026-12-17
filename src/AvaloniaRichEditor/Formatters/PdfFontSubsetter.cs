@@ -41,7 +41,7 @@ internal static class PdfFontSubsetter
         catch (Exception ex) { RichEditorDiagnostics.Report(ex); return pdf; }
     }
 
-    private sealed class PdfObject
+    internal sealed class PdfObject
     {
         public int Number, Start, End;     // End = where the next object (or the xref) begins
         public string Dict = "";
@@ -232,7 +232,7 @@ internal static class PdfFontSubsetter
 
     // "N 0 obj <<dict>> [stream ... endstream] endobj": the dictionary text and, for a stream, where its
     // data lies (by its direct /Length — an indirect one is out of scope).
-    private static bool ParseObject(string text, PdfObject o)
+    internal static bool ParseObject(string text, PdfObject o)
     {
         var m = Regex.Match(text.Substring(o.Start, Math.Min(32, o.End - o.Start)), @"^(\d+)\s+0\s+obj\s*");
         if (!m.Success || int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) != o.Number) return false;
@@ -325,7 +325,7 @@ internal static class PdfFontSubsetter
     }
 
     // ToUnicode: every source code in bfchar pairs and bfrange ranges.
-    private static void AddCMapSources(string cmap, HashSet<int> glyphs)
+    internal static void AddCMapSources(string cmap, HashSet<int> glyphs)
     {
         foreach (Match block in Regex.Matches(cmap, @"beginbfchar(.*?)endbfchar", RegexOptions.Singleline))
             foreach (Match pair in Regex.Matches(block.Groups[1].Value, @"<([0-9A-Fa-f]+)>\s*<[0-9A-Fa-f]*>"))
@@ -342,7 +342,7 @@ internal static class PdfFontSubsetter
     }
 
     // The only face of a collection with this PostScript name (name ID 6, in any of its records), or -1.
-    private static int FaceIndex(byte[] font, string? fontName)
+    internal static int FaceIndex(byte[] font, string? fontName)
     {
         if (fontName == null) return -1;
         string wanted = fontName.Substring(fontName.IndexOf('+') + 1); // past the "ABCDEF+" tag
@@ -360,7 +360,7 @@ internal static class PdfFontSubsetter
         catch (ArgumentOutOfRangeException) { return -1; } // a damaged collection: this font stays, the others are still cut
     }
 
-    private static bool HasPostScriptName(byte[] font, int face, string wanted)
+    internal static bool HasPostScriptName(byte[] font, int face, string wanted)
     {
         for (int t = 0, tables = U16(font, face + 4); t < tables; t++)
         {
@@ -464,7 +464,7 @@ internal static class PdfFontSubsetter
     // hb_subset through the HarfBuzz native library Avalonia.Skia ships (its managed binding covers shaping
     // only). RETAIN_GIDS keeps every glyph at its id — removed ones become empty — so the PDF's codes need
     // no remapping.
-    private static class HarfBuzz
+    internal static class HarfBuzz
     {
         private const string Lib = "libHarfBuzzSharp";
         // RETAIN_GIDS, and NO_LAYOUT_CLOSURE: the page content is already-shaped glyph ids, so the glyphs a

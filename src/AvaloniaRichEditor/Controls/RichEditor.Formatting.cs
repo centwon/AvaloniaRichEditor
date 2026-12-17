@@ -47,7 +47,7 @@ public partial class RichEditor
         Cursor = IbeamCursor;
     }
 
-    private void ApplyFormatPainterToSelection()
+    internal void ApplyFormatPainterToSelection()
     {
         if (_painterFmt is not { } f) return;
         if (_selectionStart.Paragraph == null || _selectionStart.CompareTo(_selectionEnd) == 0) return;
@@ -585,7 +585,7 @@ public partial class RichEditor
 
     // Applies (or clears, when url is null) a hyperlink. Uses the selection if there is one;
     // otherwise falls back to the single run that was right-clicked.
-    private void SetHyperlink(string? url, Run? targetRun)
+    internal void SetHyperlink(string? url, Run? targetRun)
     {
         if (Document == null || IsReadOnly) return;
         if (targetRun != null && _selectionStart.CompareTo(_selectionEnd) == 0)
@@ -621,7 +621,7 @@ public partial class RichEditor
     // The link dialog's OK: the selection, the caret's word, or the clicked link gets the link. With none — a blank
     // spot — the address itself goes in as the link's text, as Word does: arming a link for "the next typed text"
     // showed nothing at all, so the inserted link looked lost (live check, 2026-09-14; the port does the same).
-    private void ApplyHyperlinkFromDialog(string url, Run? targetRun)
+    internal void ApplyHyperlinkFromDialog(string url, Run? targetRun)
     {
         url = url.Trim();
         if (url.Length == 0) return;

@@ -27,15 +27,13 @@ public class ClickPastEndOfLineTests
     }
 
     private static TextPointer Hit(RichEditor ed, double x, double y)
-        => (TextPointer)typeof(RichEditor)
-            .GetMethod("GetPositionFromPoint", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .Invoke(ed, new object[] { new Point(x, y) })!;
+        => ed.GetPositionFromPoint(new Point(x, y));
 
     private static void PlaceCaret(RichEditor ed, Paragraph p, int off)
     {
-        foreach (var n in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            typeof(RichEditor).GetField(n, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-                .SetValue(ed, new TextPointer(p, off));
+        ed._caretPosition = new TextPointer(p, off);
+        ed._selectionStart = new TextPointer(p, off);
+        ed._selectionEnd = new TextPointer(p, off);
     }
 
     private static (RichEditor ed, Paragraph p) OneLine(string text, FontWeight weight = FontWeight.Normal)

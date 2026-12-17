@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.Reflection;
 using System.Text;
 using Avalonia;
 using Avalonia.Headless.XUnit;
@@ -23,8 +22,6 @@ namespace AvaloniaRichEditor.Tests.Render;
 public class InteractionCostProbeTests(ITestOutputHelper output)
 {
     private static bool Enabled => Environment.GetEnvironmentVariable("RICHEDITOR_PERF") == "1";
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-    private static readonly Type T = typeof(RichEditor);
 
     private void Log(string line)
     {
@@ -58,11 +55,6 @@ public class InteractionCostProbeTests(ITestOutputHelper output)
     {
         if (!Enabled) return;
         Log($"=== [upstream] P3 interaction walks, {DateTime.Now:yyyy-MM-dd HH:mm} (µs per call; point near the END of the document)");
-        var trust = T.GetField("_trustLayoutCache", NP)!;
-        var posFromPoint = T.GetMethod("GetPositionFromPoint", NP, new[] { typeof(Point) })!;
-        var border = T.GetMethod("TableLeftOrTopBorderAtPoint", NP, new[] { typeof(Point) })!;
-        var nested = T.GetMethod("NestedTableBorderAtPoint", NP, new[] { typeof(Point) })!;
-        var link = T.GetMethod("GetLinkRunAtPoint", NP, new[] { typeof(Point) })!;
 
         foreach (int n in new[] { 1000, 4000, 16000 })
         {
@@ -74,28 +66,28 @@ public class InteractionCostProbeTests(ITestOutputHelper output)
             Dispatcher.UIThread.RunJobs();
 
             var bottom = new Point(200, ed.DesiredSize.Height - 30);
-            var args = new object[] { bottom };
 
             // As the hover path runs them: under a trusted cache, three walks.
             double hover = Micros(() =>
             {
-                trust.SetValue(ed, true);
-                try { border.Invoke(ed, args); nested.Invoke(ed, args); link.Invoke(ed, args); }
-                finally { trust.SetValue(ed, false); }
+                ed._trustLayoutCache = true;
+                try { ed.TableLeftOrTopBorderAtPoint(bottom); ed.NestedTableBorderAtPoint(bottom); ed.GetLinkRunAtPoint(bottom); }
+                finally { ed._trustLayoutCache = false; }
             });
             // As a drag-select move runs it (trusted) and as a click does (not trusted: every paragraph re-hashed).
             double dragHit = Micros(() =>
             {
-                trust.SetValue(ed, true);
-                try { posFromPoint.Invoke(ed, args); }
-                finally { trust.SetValue(ed, false); }
+                ed._trustLayoutCache = true;
+                try { ed.GetPositionFromPoint(bottom); }
+                finally { ed._trustLayoutCache = false; }
             });
-            double clickHit = Micros(() => posFromPoint.Invoke(ed, args), 50);
+            double clickHit = Micros(() => ed.GetPositionFromPoint(bottom), 50);
 
             // A caret move near the end: the key handler, then the re-measure its NotifyStatus asks for.
             var last = (Paragraph)ed.Document!.Blocks[^2];
-            foreach (var f in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-                T.GetField(f, NP)!.SetValue(ed, new TextPointer(last, 3));
+            ed._caretPosition = new TextPointer(last, 3);
+            ed._selectionStart = new TextPointer(last, 3);
+            ed._selectionEnd = new TextPointer(last, 3);
             bool down = true;
             // As an app runs them: a layout pass between two key presses (the caret move invalidated the measure), so
             // each press finds the measure — and the block map it builds — standing.

@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Headless.XUnit;
@@ -13,7 +12,6 @@ namespace AvaloniaRichEditor.Tests.Render;
 // cell lines inside it (and a "rows × cols" label), so the user sees the table that will go in (2026-11-09).
 public class TableDrawPreviewRenderTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
     private const int W = 600, H = 400;
 
     [AvaloniaFact]
@@ -23,10 +21,10 @@ public class TableDrawPreviewRenderTests
         ed.LoadHtml("<p>a</p>");
         ed.Measure(new Size(W, H));
         ed.Arrange(new Rect(0, 0, W, H));
-        typeof(RichEditor).GetMethod("BeginTableDraw", NP)!.Invoke(ed, new object[] { 2, 3 });
+        ed.BeginTableDraw(2, 3);
         // A 300 × 200 band from (20, 40): columns every 100, the row line at 140.
-        typeof(RichEditor).GetField("_tableDrawStart", NP)!.SetValue(ed, new Point(20, 40));
-        typeof(RichEditor).GetField("_tableDrawCurrent", NP)!.SetValue(ed, new Point(320, 240));
+        ed._tableDrawStart = new Point(20, 40);
+        ed._tableDrawCurrent = new Point(320, 240);
 
         using var rtb = new RenderTargetBitmap(new PixelSize(W, H));
         rtb.Render(ed);

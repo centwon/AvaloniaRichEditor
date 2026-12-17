@@ -1,8 +1,6 @@
 using System.Linq;
-using System.Reflection;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using AvaloniaRichEditor.Controls;
 using AvaloniaRichEditor.Documents;
 using Xunit;
@@ -20,16 +18,13 @@ public class BlockCaretTypingTests
     private static void Type(RichEditor ed, string text)
         => ed.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = text });
 
-    private static T? Field<T>(RichEditor ed, string n) where T : class
-        => typeof(RichEditor).GetField(n, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(ed) as T;
-
-    private static Paragraph? Caret(RichEditor ed) => Field<TextPointer>(ed, "_caretPosition")?.Paragraph;
+    private static Paragraph? Caret(RichEditor ed) => ed._caretPosition?.Paragraph;
 
     private static void PlaceCaret(RichEditor ed, Paragraph p, int offset)
     {
-        foreach (var n in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            typeof(RichEditor).GetField(n, BindingFlags.NonPublic | BindingFlags.Instance)!
-                .SetValue(ed, new TextPointer(p, offset));
+        ed._caretPosition = new TextPointer(p, offset);
+        ed._selectionStart = new TextPointer(p, offset);
+        ed._selectionEnd = new TextPointer(p, offset);
     }
 
     private static (RichEditor ed, TableBlock tb, Paragraph before, Paragraph after) Doc()
@@ -48,7 +43,7 @@ public class BlockCaretTypingTests
         var last = tb.Cells[0][tb.Columns - 1].Para;
         PlaceCaret(ed, last, last.Text().Length);
         Press(ed, Key.Right);
-        Assert.Same(tb, Field<Block>(ed, "_caretBlock")); // precondition
+        Assert.Same(tb, ed._caretBlock); // precondition
         return (ed, tb, after);
     }
 
@@ -99,7 +94,7 @@ public class BlockCaretTypingTests
         var (ed, tb, _, _) = Doc();
         PlaceCaret(ed, tb.Cells[0][0].Para, 0);
         Press(ed, Key.Left); // -> before-table block caret
-        Assert.Same(tb, Field<Block>(ed, "_caretBlock"));
+        Assert.Same(tb, ed._caretBlock);
         double indent = tb.Indent;
 
         Press(ed, Key.Space);

@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Controls;
@@ -17,12 +16,10 @@ public class CellDragSelectionInteractionTests
 {
     // The table holding the active cell block (the one the renderer fills and the commands act on), or null.
     private static TableBlock? BlockTable(RichEditor ed)
-        => (TableBlock?)typeof(RichEditor).GetMethod("CellBlockTable", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(ed, null);
+        => ed.CellBlockTable();
 
     private static List<TableCell>? SelectedCells(RichEditor ed)
-        => (List<TableCell>?)typeof(RichEditor)
-            .GetMethod("SelectedCellsBlock", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .Invoke(ed, null);
+        => ed.SelectedCellsBlock();
 
     // A grid whose every cell carries its own "r,c" text, shown in a window.
     private static (InteractionHost host, TableBlock tb) Grid(int rows, int cols)
@@ -44,12 +41,12 @@ public class CellDragSelectionInteractionTests
     private static Point InCell(InteractionHost host, TableBlock tb, int r, int c)
     {
         var target = tb.Cells[r][c].Para;
-        var hit = typeof(RichEditor).GetMethod("GetPositionFromPoint", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
         for (double y = 2; y < host.Editor.DesiredSize.Height; y += 3)
             for (double x = 2; x < host.Editor.Bounds.Width; x += 3)
             {
                 var p = new Point(x, y);
-                if (ReferenceEquals(((TextPointer)hit.Invoke(host.Editor, new object[] { p })!).Paragraph, target))
+                if (ReferenceEquals(host.Editor.GetPositionFromPoint(p).Paragraph, target))
                     return p;
             }
 
@@ -77,23 +74,22 @@ public class CellDragSelectionInteractionTests
     {
         var (host, tb) = Grid(2, 2);
         var p00 = tb.Cells[0][0].Para;
-        var set = (string f, TextPointer v) => typeof(RichEditor).GetField(f, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(host.Editor, v);
-        set("_selectionStart", new TextPointer(p00, 0));
-        set("_selectionEnd", new TextPointer(p00, 2));
-        set("_caretPosition", new TextPointer(p00, 2));
+        host.Editor._selectionStart = new TextPointer(p00, 0);
+        host.Editor._selectionEnd = new TextPointer(p00, 2);
+        host.Editor._caretPosition = new TextPointer(p00, 2);
 
         host.Click(InCell(host, tb, 1, 1), Avalonia.Input.MouseButton.Right);
 
-        var caret = Field<TextPointer>(host.Editor, "_caretPosition");
+        var caret = host.Editor._caretPosition;
         Assert.Same(p00, caret.Paragraph);
         Assert.Equal(2, caret.Offset);
-        Assert.Same(p00, Field<TextPointer>(host.Editor, "_selectionStart").Paragraph);
-        Assert.Equal(2, Field<TextPointer>(host.Editor, "_selectionEnd").Offset);
+        Assert.Same(p00, host.Editor._selectionStart.Paragraph);
+        Assert.Equal(2, host.Editor._selectionEnd.Offset);
 
         // Control: with no selection, a right-click places the caret where it lands.
-        set("_selectionStart", new TextPointer(p00, 2));
+        host.Editor._selectionStart = new TextPointer(p00, 2);
         host.Click(InCell(host, tb, 1, 1), Avalonia.Input.MouseButton.Right);
-        Assert.Same(tb.Cells[1][1].Para, Field<TextPointer>(host.Editor, "_caretPosition").Paragraph);
+        Assert.Same(tb.Cells[1][1].Para, host.Editor._caretPosition.Paragraph);
     }
 
     // …and the "Table" submenu then acts on the caret's table. Its row/column items take their cell from the caret,
@@ -114,13 +110,13 @@ public class CellDragSelectionInteractionTests
         host.Render();
 
         var pa = a.Cells[0][0].Para;
-        foreach (var f in new[] { "_selectionStart", "_selectionEnd", "_caretPosition" })
-            typeof(RichEditor).GetField(f, BindingFlags.NonPublic | BindingFlags.Instance)!
-                .SetValue(ed, new TextPointer(pa, f == "_selectionStart" ? 0 : 2));
+        ed._selectionStart = new TextPointer(pa, 0);
+        ed._selectionEnd = new TextPointer(pa, 2);
+        ed._caretPosition = new TextPointer(pa, 2);
 
         host.Click(InCell(host, b, 1, 1), Avalonia.Input.MouseButton.Right);
 
-        var menu = (Avalonia.Controls.ContextMenu)typeof(RichEditor).GetField("_openContextMenu", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(ed)!;
+        var menu = ed._openContextMenu!;
         var tableOps = (menu.ItemsSource ?? menu.Items)!.OfType<Avalonia.Controls.MenuItem>()
             .Single(m => (m.Header as string) == RichEditorLocalization.GetString("TableOps"));
         var below = (tableOps.ItemsSource ?? tableOps.Items)!.OfType<Avalonia.Controls.MenuItem>()
@@ -140,8 +136,9 @@ public class CellDragSelectionInteractionTests
         ((Run)tb.Cells[0][0].Para.Inlines[0]).Text = "";
         host.Render();
         var p00 = tb.Cells[0][0].Para;
-        foreach (var f in new[] { "_selectionStart", "_selectionEnd", "_caretPosition" })
-            typeof(RichEditor).GetField(f, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(host.Editor, new TextPointer(p00, 0));
+        host.Editor._selectionStart = new TextPointer(p00, 0);
+        host.Editor._selectionEnd = new TextPointer(p00, 0);
+        host.Editor._caretPosition = new TextPointer(p00, 0);
 
         host.Editor.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.F5 });
         Assert.Same(tb, BlockTable(host.Editor));
@@ -149,9 +146,6 @@ public class CellDragSelectionInteractionTests
         host.Click(InCell(host, tb, 1, 1), Avalonia.Input.MouseButton.Right);
         Assert.Same(tb, BlockTable(host.Editor));
     }
-
-    private static T Field<T>(RichEditor ed, string name)
-        => (T)typeof(RichEditor).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(ed)!;
 
     // A click after a cross-cell drag places a caret in the cell — no sticky mode making it select a cell (and
     // a double-click to edit); unified with the WinUI port, 2026-09-13.

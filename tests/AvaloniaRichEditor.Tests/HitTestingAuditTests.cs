@@ -40,8 +40,7 @@ public class HitTestingAuditTests
         host.Render();
         // The block caret before the table — the path that asks IsCellOf (TryEnterTableRow). It keeps the
         // text caret's last x.
-        typeof(RichEditor).GetField("_caretBlock", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .SetValue(host.Editor, outer);
+        host.Editor._caretBlock = outer;
         Assert.Same(outer, host.CaretBlock); // precondition
 
         host.Key(Key.Down);

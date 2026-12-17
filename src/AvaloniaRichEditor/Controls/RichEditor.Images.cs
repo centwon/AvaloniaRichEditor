@@ -28,7 +28,7 @@ public partial class RichEditor
     // ImageDisplayCache, sizes come from the header, and save/copy decode transiently. A host reading Image
     // still gets the full bitmap, as documented.
 
-    private readonly ImageDisplayCache _displayImages = new();
+    internal readonly ImageDisplayCache _displayImages = new();
 
     // Device pixels per DIP for the pictures drawn in the current pass. Render sets it from the screen;
     // printing raises it to print resolution for the duration.
@@ -105,7 +105,7 @@ public partial class RichEditor
     private static bool HasPicture(ImageBlock img) => img.RawBytes != null || img.Image != null;
     private static bool HasPicture(InlineImage img) => img.RawBytes != null || img.Image != null;
 
-    private void ResetImageSize(ImageBlock img)
+    internal void ResetImageSize(ImageBlock img)
     {
         if (Document == null || NaturalSize(img) is not { } natural) return;
         if (img.Width == natural.Width && img.Height == natural.Height) return; // already: no undo step that undoes nothing
@@ -122,7 +122,7 @@ public partial class RichEditor
 
     // Scales the display size by a factor relative to the CURRENT size (so presets compound),
     // falling back to natural size when no explicit size is set. Display size only — bytes untouched.
-    private void ScaleImageSize(ImageBlock img, double factor)
+    internal void ScaleImageSize(ImageBlock img, double factor)
     {
         if (Document == null || !HasPicture(img)) return;
         Size natural = img.Width > 0 && img.Height > 0 ? default : NaturalSize(img) ?? default;
@@ -292,7 +292,7 @@ public partial class RichEditor
         InvalidateVisual();
     }
 
-    private void DeleteInlineImage(Paragraph p, InlineImage img)
+    internal void DeleteInlineImage(Paragraph p, InlineImage img)
     {
         if (Document == null) return;
         int off = OffsetOfInline(p, img);
@@ -310,7 +310,7 @@ public partial class RichEditor
     // Takes a picture's one character out of its paragraph, pulling back the caret and selection ends that were
     // past it. They kept their offsets, so the caret after a trailing picture sat one past the paragraph's end and
     // the next keys went nowhere.
-    private void RemoveInlineImageCharacter(Paragraph p, InlineImage img)
+    internal void RemoveInlineImageCharacter(Paragraph p, InlineImage img)
     {
         int off = OffsetOfInline(p, img);
         p.Inlines.Remove(img);
@@ -322,7 +322,7 @@ public partial class RichEditor
         _selectionEnd = Back(_selectionEnd);
     }
 
-    private void ResetInlineImageSize(InlineImage img)
+    internal void ResetInlineImageSize(InlineImage img)
     {
         if (Document == null || NaturalSize(img) is not { } natural) return;
         if (img.Width == natural.Width && img.Height == natural.Height) return; // see ResetImageSize
@@ -335,7 +335,7 @@ public partial class RichEditor
 
     // Scales the display size by a factor relative to the CURRENT size (so presets compound),
     // mirroring the block-image presets. Display size only — the encoded bytes are untouched.
-    private void ScaleInlineImageSize(InlineImage img, double factor)
+    internal void ScaleInlineImageSize(InlineImage img, double factor)
     {
         if (Document == null || !HasPicture(img)) return;
         Size natural = img.Width > 0 && img.Height > 0 ? default : NaturalSize(img) ?? default;

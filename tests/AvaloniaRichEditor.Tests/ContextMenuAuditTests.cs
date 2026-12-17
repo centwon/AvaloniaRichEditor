@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -16,13 +15,11 @@ namespace AvaloniaRichEditor.Tests;
 // measured red before its fix.
 public class ContextMenuAuditTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
     private static string L(string key) => RichEditorLocalization.GetString(key);
 
     private static List<MenuItem> AllItems(RichEditor ed)
     {
-        var menu = (ContextMenu)typeof(RichEditor).GetField("_openContextMenu", NP)!.GetValue(ed)!;
+        var menu = ed._openContextMenu!;
         var result = new List<MenuItem>();
         void Walk(IEnumerable<object?> items)
         {
@@ -61,8 +58,8 @@ public class ContextMenuAuditTests
 
     private static Point OnLeftBorder(RichEditor ed, TableBlock tb)
     {
-        var rect = typeof(RichEditor).GetMethod("GetTableRect", NP)!.Invoke(ed, new object[] { tb })!;
-        double top = (double)rect.GetType().GetField("Item1")!.GetValue(rect)!;
+        var rect = ed.GetTableRect(tb);
+        double top = rect!.Value.top;
         return new Point(10 + tb.Indent, top + 6);
     }
 
@@ -164,7 +161,7 @@ public class ContextMenuAuditTests
     }
 
     private static void CloseMenu(RichEditor ed)
-        => ((ContextMenu)typeof(RichEditor).GetField("_openContextMenu", NP)!.GetValue(ed)!).Close();
+        => ed._openContextMenu!.Close();
 
     private static MenuItem Item(RichEditor ed, string key) => AllItems(ed).First(i => (i.Header as string) == L(key));
 
@@ -200,7 +197,7 @@ public class ContextMenuAuditTests
     }
 
     private static Rect NestedRect(RichEditor ed, TableBlock tb)
-        => ((List<(Rect rect, TableBlock tb)>)typeof(RichEditor).GetField("_nestedTableRects", NP)!.GetValue(ed)!)
+        => ed._nestedTableRects
             .Last(x => ReferenceEquals(x.tb, tb)).rect;
 
     // The same for "treat as character" unchecked on an inline table: the table is re-created as a block (a clone),
@@ -301,7 +298,7 @@ public class ContextMenuAuditTests
         outer.Cells[0][0].Blocks.Add(inner);
         outer.Cells[0][0].Blocks.Add(new Paragraph { Inlines = { new Run { Text = "after" } } });
         var host = Host(new Paragraph { Inlines = { new Run { Text = "a" } } }, outer);
-        typeof(RichEditor).GetMethod("FocusCell", NP)!.Invoke(host.Editor, new object[] { inner.Cells[1][1].Para });
+        host.Editor.FocusCell(inner.Cells[1][1].Para);
 
         host.Key(Key.Tab);
 

@@ -32,21 +32,18 @@ public class ParagraphCommandScopeTests
         return p;
     }
 
-    private static void SetField(RichEditor ed, string name, TextPointer tp)
-        => typeof(RichEditor).GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .SetValue(ed, tp);
-
     private static void Select(RichEditor ed, Paragraph from, int fromOff, Paragraph to, int toOff)
     {
-        SetField(ed, "_selectionStart", new TextPointer(from, fromOff));
-        SetField(ed, "_selectionEnd", new TextPointer(to, toOff));
-        SetField(ed, "_caretPosition", new TextPointer(to, toOff));
+        ed._selectionStart = new TextPointer(from, fromOff);
+        ed._selectionEnd = new TextPointer(to, toOff);
+        ed._caretPosition = new TextPointer(to, toOff);
     }
 
     private static void PlaceCaret(RichEditor ed, Paragraph p, int off)
     {
-        foreach (var n in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            SetField(ed, n, new TextPointer(p, off));
+        ed._caretPosition = new TextPointer(p, off);
+        ed._selectionStart = new TextPointer(p, off);
+        ed._selectionEnd = new TextPointer(p, off);
     }
 
     // ---- (5) selection scope ------------------------------------------------

@@ -141,7 +141,7 @@ public partial class RichEditorView : UserControl
     // Top-aligned so a short document anchors at the top of the scroller instead of centering
     // vertically (LayoutTransformControl centers its child in any slack it's given).
     private readonly LayoutTransformControl _zoomHost;
-    private readonly ScrollViewer _scroller;
+    internal readonly ScrollViewer _scroller;
 
     /// <summary>Creates the bundled toolbar + scrolling editor view.</summary>
     public RichEditorView()

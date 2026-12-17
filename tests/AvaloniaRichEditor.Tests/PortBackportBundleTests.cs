@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Reflection;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Avalonia;
@@ -32,19 +31,15 @@ namespace AvaloniaRichEditor.Tests;
 // (this suite has no real clipboard — see RichEditorClipboardTests).
 public class PortBackportBundleTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
     private static readonly string PngUri = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP8//8/AzJgYkAD5AsAAP//A+8DTgn2rL0AAAAASUVORK5CYII=";
 
     private static Paragraph P(string text) => TestHelpers.Para(new Run { Text = text });
 
-    private static void SetField(RichEditor ed, string name, TextPointer tp)
-        => typeof(RichEditor).GetField(name, NP)!.SetValue(ed, tp);
-
     private static void PlaceCaret(RichEditor ed, Paragraph p, int off)
     {
-        foreach (var n in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            SetField(ed, n, new TextPointer(p, off));
+        ed._caretPosition = new TextPointer(p, off);
+        ed._selectionStart = new TextPointer(p, off);
+        ed._selectionEnd = new TextPointer(p, off);
     }
 
     private static void Realize(RichEditor ed, double width = 800)
@@ -292,7 +287,7 @@ public class PortBackportBundleTests
         var ed = new RichEditor { ViewMode = RichEditorViewMode.Page, Document = new FlowDocument() };
         ed.PageSize = RichEditorPageSize.A4; // host
         var tb = new RichEditorToolbar { Target = ed, ToolbarLevel = ToolbarLevel.Maximum }; // page controls live at Maximum
-        var combo = (ComboBox?)typeof(RichEditorToolbar).GetField("_paperCombo", NP)!.GetValue(tb);
+        var combo = tb._paperCombo;
         Assert.NotNull(combo);
 
         combo!.SelectedItem = combo.Items.OfType<ComboBoxItem>().First(i => i.Tag is RichEditorPageSize s && s == RichEditorPageSize.Letter);

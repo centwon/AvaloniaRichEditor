@@ -5,12 +5,12 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using AvaloniaRichEditor.Controls;
+using AvaloniaRichEditor.Formatters;
 using Xunit;
 
 namespace AvaloniaRichEditor.Tests.Render;
@@ -175,30 +175,18 @@ public class VectorPdfTests
     // argument, which does not scale the drawing, and every line ran a third past the right edge. The same
     // per-page routine SavePdf uses draws onto a raster surface the size of an A4 page in points; the ink
     // must start at the left margin and end inside the right one — and not be drawn twice as small either.
-    // The editor's page geometry is internal to the library: read it whether it is a property, a field or
-    // a constant.
-    private static double Geometry(RichEditor ed, string name)
-    {
-        const BindingFlags any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
-        var t = typeof(RichEditor);
-        object? v = t.GetProperty(name, any)?.GetValue(ed) ?? t.GetField(name, any)?.GetValue(ed);
-        return Convert.ToDouble(v ?? throw new MissingMemberException(nameof(RichEditor), name), CultureInfo.InvariantCulture);
-    }
 
     [AvaloniaFact]
     public void TheVectorPage_FitsThePaper()
     {
         var ed = new RichEditor { DefaultFontFamily = Inter, PageSize = RichEditorPageSize.A4 };
         ed.LoadHtml("<p>" + string.Concat(Enumerable.Repeat("Justified text spreads to both margins over a couple of lines. ", 6)) + "</p>");
-        var breaks = (IReadOnlyList<double>)typeof(RichEditor)
-            .GetMethod("ComputePageBreaks", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!
-            .Invoke(ed, new object[] { Geometry(ed, "PaperContentWidth"), Geometry(ed, "PaperContentHeight") })!;
+        var breaks = (IReadOnlyList<double>)ed.ComputePageBreaks(ed.PaperContentWidth, ed.PaperContentHeight);
 
         const int W = 595, H = 842; // A4 in points
         using var surface = SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo(W, H, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Premul));
         surface.Canvas.Clear(SkiaSharp.SKColors.White);
-        typeof(RichEditor).GetMethod("DrawVectorPage", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .Invoke(ed, new object[] { surface.Canvas, 0, breaks });
+        ed.DrawVectorPage(surface.Canvas, 0, breaks);
 
         using var image = surface.Snapshot();
         using var pixmap = image.PeekPixels();
@@ -215,7 +203,7 @@ public class VectorPdfTests
         finally { handle.Free(); }
         var raster = InkColumns(buf, rw, rh);
 
-        double margin = Geometry(ed, "PagePadRight") * 72 / 96;
+        double margin = ed.PagePadRight * 72 / 96;
         Assert.True(raster.Right > 0 && vector.Right > 0, "nothing drawn");
         Assert.True(vector.Right < W - margin + 2, $"ink runs to x={vector.Right}, past the right margin at {W - margin:0}");
         // A share of the column rather than a pixel count: the content width is 794 - 2 x 56.7 DIP once
@@ -311,9 +299,8 @@ public class VectorPdfTests
     {
         var ed = new RichEditor { DefaultFontFamily = Inter };
         ed.LoadHtml(Html);
-        var whole = (byte[])typeof(RichEditor).GetMethod("RenderVectorPdf", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(ed, null)!;
-        var subset = (byte[])typeof(RichEditor).Assembly.GetType("AvaloniaRichEditor.Formatters.PdfFontSubsetter")!
-            .GetMethod("Subset", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, new object[] { whole })!;
+        var whole = ed.RenderVectorPdf();
+        var subset = PdfFontSubsetter.Subset(whole);
         Assert.True(subset.Length < whole.Length / 10, $"not subset: {subset.Length:N0} of {whole.Length:N0} bytes");
 
         var before = FontPrograms(Objects(whole));
@@ -340,16 +327,13 @@ public class VectorPdfTests
     {
         var ed = new RichEditor { DefaultFontFamily = Inter };
         ed.LoadHtml("<p>box here</p>");
-        var whole = (byte[])typeof(RichEditor).GetMethod("RenderVectorPdf", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(ed, null)!;
+        var whole = ed.RenderVectorPdf();
         var inter = FontPrograms(Objects(whole)).First(kv => kv.Key.Contains("Inter")).Value; // embedded whole
         Assert.True(Outline(inter, 0) > 0, "Inter's .notdef has no outline to keep — the premise failed");
 
         // Only .notdef is asked for. The control counts rather than naming glyphs: hb_subset keeps a composite's
         // components, and a first draft's "not asked for" glyphs (1-4) survived — Inter's .notdef keeps a few others.
-        var harfBuzz = typeof(RichEditor).Assembly.GetType("AvaloniaRichEditor.Formatters.PdfFontSubsetter")!
-            .GetNestedType("HarfBuzz", BindingFlags.NonPublic)!;
-        var cut = (byte[]?)harfBuzz.GetMethod("Subset", BindingFlags.Public | BindingFlags.Static)!
-            .Invoke(null, new object[] { inter, 0, new HashSet<int> { 0 } });
+        var cut = PdfFontSubsetter.HarfBuzz.Subset(inter, 0, new HashSet<int> { 0 });
 
         Assert.NotNull(cut);
         Assert.True(Outline(cut!, 0) > 0, ".notdef lost its outline — a missing character's box prints as a blank");
@@ -376,17 +360,13 @@ public class VectorPdfTests
     [AvaloniaFact]
     public void TheSubsetter_LeavesAnythingElseAlone()
     {
-        var subset = typeof(RichEditor).Assembly.GetType("AvaloniaRichEditor.Formatters.PdfFontSubsetter")!
-            .GetMethod("Subset", BindingFlags.Public | BindingFlags.Static)!;
         var garbage = Encoding.ASCII.GetBytes("not a pdf at all");
-        Assert.Same(garbage, subset.Invoke(null, new object[] { garbage }));
+        Assert.Same(garbage, PdfFontSubsetter.Subset(garbage));
 
         using var ms = new MemoryStream();
-        typeof(RichEditor).Assembly.GetType("AvaloniaRichEditor.Formatters.PdfWriter")!
-            .GetMethod("Write", BindingFlags.Public | BindingFlags.Static)!
-            .Invoke(null, new object[] { ms, 100.0, 100.0, 1, (Func<int, (int, int, byte[])>)(_ => (1, 1, new byte[] { 255, 255, 255 })) });
+        PdfWriter.Write(ms, 100.0, 100.0, 1, _ => (1, 1, new byte[] { 255, 255, 255 }));
         var raster = ms.ToArray();
-        Assert.Same(raster, subset.Invoke(null, new object[] { raster }));
+        Assert.Same(raster, PdfFontSubsetter.Subset(raster));
     }
 
     // ---- ToUnicode ranges (2026-11-22) ---------------------------------------------------------------
@@ -403,9 +383,7 @@ public class VectorPdfTests
     public void ToUnicodeRanges_GiveOnlyTheirSourceGlyphs(string lines, int[] expected)
     {
         var glyphs = new HashSet<int>();
-        typeof(RichEditor).Assembly.GetType("AvaloniaRichEditor.Formatters.PdfFontSubsetter")!
-            .GetMethod("AddCMapSources", BindingFlags.NonPublic | BindingFlags.Static)!
-            .Invoke(null, new object[] { $"1 beginbfrange\n{lines}\nendbfrange\n", glyphs });
+        PdfFontSubsetter.AddCMapSources($"1 beginbfrange\n{lines}\nendbfrange\n", glyphs);
         Assert.Equal(expected, glyphs.OrderBy(g => g));
     }
 
@@ -421,20 +399,19 @@ public class VectorPdfTests
     {
         var ed = new RichEditor { DefaultFontFamily = Inter };
         ed.LoadHtml("<p>ABCDEFGHIJKLM abcdefghijklm 0123456789 nopqrstuvwxyz</p>");
-        var whole = (byte[])typeof(RichEditor).GetMethod("RenderVectorPdf", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(ed, null)!;
-        var subsetter = typeof(RichEditor).Assembly.GetType("AvaloniaRichEditor.Formatters.PdfFontSubsetter")!;
-        var subset = (byte[])subsetter.GetMethod("Subset", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, new object[] { whole })!;
+        var whole = ed.RenderVectorPdf();
+        var subset = PdfFontSubsetter.Subset(whole);
 
         var objs = Objects(whole);
         Assert.True(BfRangeLines(objs) >= 2, "fewer than two bfrange lines — the premise failed");
-        var harfBuzz = subsetter.GetNestedType("HarfBuzz", BindingFlags.NonPublic)!.GetMethod("Subset", BindingFlags.Public | BindingFlags.Static)!;
+
         var before = FontPrograms(objs);
         var after = FontPrograms(Objects(subset));
         var shown = ShownGlyphs(objs);
         Assert.NotEmpty(shown);
         foreach (var (font, glyphs) in shown)
         {
-            var needed = (byte[])harfBuzz.Invoke(null, new object[] { DrawnFace(before[font], font), 0, new HashSet<int>(glyphs) { 0 } })!;
+            var needed = PdfFontSubsetter.HarfBuzz.Subset(DrawnFace(before[font], font), 0, new HashSet<int>(glyphs) { 0 })!;
             int most = GlyphStats(needed).outlined, kept = GlyphStats(after[font]).outlined;
             Assert.True(kept <= most, $"{font}: {kept} outlines kept, {most} needed for the glyphs shown");
         }
@@ -461,10 +438,6 @@ public class VectorPdfTests
         Assert.True(BfRangeLines(objs) >= 2, "fewer than two bfrange lines — the premise failed");
         Assert.True(pdf.Length < 100_000, $"PDF is {pdf.Length:N0} bytes (measured 28,772 subset to the glyphs used, 6,959,570 before)");
     }
-
-    private static MethodInfo SubsetterMethod(string name) =>
-        typeof(RichEditor).Assembly.GetType("AvaloniaRichEditor.Formatters.PdfFontSubsetter")!
-            .GetMethod(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!;
 
     // ---- font collections (.ttc) --------------------------------------------------------------------
 
@@ -524,7 +497,7 @@ public class VectorPdfTests
     private static byte[] DrawnFace(byte[] program, string font)
     {
         if (!IsCollection(program)) return program;
-        int face = (int)SubsetterMethod("FaceIndex").Invoke(null, new object[] { program, font })!;
+        int face = PdfFontSubsetter.FaceIndex(program, font);
         Assert.True(face >= 0, $"{font}: no single face of that name in its collection");
         int directory = (int)U32(program, 12 + 4 * face), tables = U16(program, directory + 4), size = 12 + 16 * tables;
         var plain = new byte[size + program.Length];
@@ -548,14 +521,13 @@ public class VectorPdfTests
     {
         var ed = new RichEditor { DefaultFontFamily = Inter };
         ed.LoadHtml("<p>regular text <b>Bold Text</b></p>");
-        var whole = (byte[])typeof(RichEditor).GetMethod("RenderVectorPdf", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(ed, null)!;
+        var whole = ed.RenderVectorPdf();
         var programs = FontPrograms(Objects(whole));
         string bold = programs.Keys.Single(k => k.EndsWith("Inter-Bold")), regular = programs.Keys.Single(k => k.EndsWith("Inter-Regular"));
         var faces = position == 0 ? new[] { programs[bold], programs[regular] } : new[] { programs[regular], programs[bold] };
 
-        var subset = SubsetterMethod("Subset");
-        var alone = FontPrograms(Objects((byte[])subset.Invoke(null, new object[] { whole })!))[bold];
-        var cut = FontPrograms(Objects((byte[])subset.Invoke(null, new object[] { WithProgram(whole, bold, Collection(faces)) })!))[bold];
+        var alone = FontPrograms(Objects(PdfFontSubsetter.Subset(whole)))[bold];
+        var cut = FontPrograms(Objects(PdfFontSubsetter.Subset(WithProgram(whole, bold, Collection(faces)))))[bold];
         Assert.False(IsCollection(cut), "the collection was embedded whole");
         Assert.Equal(alone, cut);
     }
@@ -568,12 +540,12 @@ public class VectorPdfTests
     {
         var ed = new RichEditor { DefaultFontFamily = Inter };
         ed.LoadHtml("<p>regular text <b>Bold Text</b></p>");
-        var whole = (byte[])typeof(RichEditor).GetMethod("RenderVectorPdf", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(ed, null)!;
+        var whole = ed.RenderVectorPdf();
         var programs = FontPrograms(Objects(whole));
         string bold = programs.Keys.Single(k => k.EndsWith("Inter-Bold")), regular = programs.Keys.Single(k => k.EndsWith("Inter-Regular"));
         var collection = twice ? Collection(programs[bold], programs[bold]) : Collection(programs[regular], programs[regular]);
 
-        var after = FontPrograms(Objects((byte[])SubsetterMethod("Subset").Invoke(null, new object[] { WithProgram(whole, bold, collection) })!));
+        var after = FontPrograms(Objects(PdfFontSubsetter.Subset(WithProgram(whole, bold, collection))));
         Assert.Equal(collection, after[bold]);
         Assert.True(after[regular].Length < programs[regular].Length / 2, "the other font was not cut");
     }
@@ -607,7 +579,7 @@ public class VectorPdfTests
 
         var program = FontPrograms(Objects(ms.ToArray())).Single(p => p.Key.EndsWith("+NirmalaUI-Bold")).Value;
         Assert.False(IsCollection(program), "the collection was embedded whole");
-        Assert.True((bool)SubsetterMethod("HasPostScriptName").Invoke(null, new object[] { program, 0, "NirmalaUI-Bold" })!, "cut from another face");
+        Assert.True(PdfFontSubsetter.HasPostScriptName(program, 0, "NirmalaUI-Bold"), "cut from another face");
         Assert.True(program.Length < 300_000, $"the font is {program.Length:N0} bytes");
     }
 
@@ -626,9 +598,7 @@ public class VectorPdfTests
     }
 
     private static byte[]? Cut(byte[] font, int face, IEnumerable<int> glyphs) =>
-        (byte[]?)typeof(RichEditor).Assembly.GetType("AvaloniaRichEditor.Formatters.PdfFontSubsetter")!
-            .GetNestedType("HarfBuzz", BindingFlags.NonPublic)!.GetMethod("Subset", BindingFlags.Public | BindingFlags.Static)!
-            .Invoke(null, new object[] { font, face, new HashSet<int>(glyphs) { 0 } });
+        PdfFontSubsetter.HarfBuzz.Subset(font, face, new HashSet<int>(glyphs) { 0 });
 
     private static bool HasTable(byte[] ttf, string tag) =>
         Enumerable.Range(0, U16(ttf, 4)).Any(i => Encoding.ASCII.GetString(ttf, 12 + i * 16, 4) == tag);

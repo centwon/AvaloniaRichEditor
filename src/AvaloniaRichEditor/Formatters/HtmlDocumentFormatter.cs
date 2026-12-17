@@ -253,7 +253,7 @@ namespace AvaloniaRichEditor.Formatters
 
         // Downloads every distinct remote <img src="http…"> concurrently, sharing one 5 s budget for
         // the whole batch. Failures/timeouts map to null (the image is skipped, the rest is kept).
-        private static async System.Threading.Tasks.Task<System.Collections.Generic.Dictionary<string, byte[]?>> PrefetchRemoteImagesAsync(HtmlDocument doc)
+        internal static async System.Threading.Tasks.Task<System.Collections.Generic.Dictionary<string, byte[]?>> PrefetchRemoteImagesAsync(HtmlDocument doc)
         {
             var result = new System.Collections.Generic.Dictionary<string, byte[]?>();
             var urls = doc.DocumentNode.Descendants("img")

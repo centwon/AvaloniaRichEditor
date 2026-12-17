@@ -1,4 +1,3 @@
-using System.Linq;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -24,24 +23,19 @@ public class UndoCaretRestoreTests
         rtb.Render(ed);
     }
 
-    private static void Press(RichEditor ed, Key key, KeyModifiers mods = KeyModifiers.None)
-        => ed.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = mods });
-
     private static void Type(RichEditor ed, string text)
         => ed.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = text });
 
     // The caret paragraph is internal state; the public surface reports position, not identity.
     private static Paragraph? CaretPara(RichEditor ed)
-        => ((TextPointer)typeof(RichEditor)
-            .GetField("_caretPosition", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .GetValue(ed)!).Paragraph;
+        => ed._caretPosition.Paragraph;
 
     private static void PlaceCaret(RichEditor ed, Paragraph p, int off)
     {
         var t = typeof(RichEditor);
-        foreach (var name in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            t.GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-             .SetValue(ed, new TextPointer(p, off));
+        ed._caretPosition = new TextPointer(p, off);
+        ed._selectionStart = new TextPointer(p, off);
+        ed._selectionEnd = new TextPointer(p, off);
     }
 
     private static Paragraph NewPara(string text)
@@ -56,9 +50,7 @@ public class UndoCaretRestoreTests
     private static int ParaIndexOf(RichEditor ed, Paragraph? target)
     {
         if (target == null) return -1;
-        var all = (System.Collections.IEnumerable)typeof(RichEditor)
-            .GetMethod("GetAllParagraphsInOrder", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .Invoke(ed, null)!;
+        var all = (System.Collections.IEnumerable)ed.GetAllParagraphsInOrder();
         int i = 0;
         foreach (Paragraph p in all) { if (ReferenceEquals(p, target)) return i; i++; }
         return -1;

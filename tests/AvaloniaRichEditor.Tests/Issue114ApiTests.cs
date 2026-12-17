@@ -1,8 +1,6 @@
-﻿using System;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -20,15 +18,13 @@ namespace AvaloniaRichEditor.Tests;
 // Run.Tag host marker, and ParseInline preserving surrounding formatting on separator spaces.
 public class Issue114ApiTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
     private static Paragraph Para(string text) => TestHelpers.Para(new Run { Text = text });
 
     private static void Select(RichEditor ed, Paragraph p, int from, int to)
     {
-        typeof(RichEditor).GetField("_selectionStart", NP)!.SetValue(ed, new TextPointer(p, from));
-        typeof(RichEditor).GetField("_selectionEnd", NP)!.SetValue(ed, new TextPointer(p, to));
-        typeof(RichEditor).GetField("_caretPosition", NP)!.SetValue(ed, new TextPointer(p, to));
+        ed._selectionStart = new TextPointer(p, from);
+        ed._selectionEnd = new TextPointer(p, to);
+        ed._caretPosition = new TextPointer(p, to);
     }
 
     private static Point DocPointOnLink(RichEditor ed)
@@ -174,7 +170,7 @@ public class Issue114ApiTests
         // Selected inline image
         var curPara = ed.Document!.Blocks.OfType<Paragraph>().First();
         var curInlineImg = curPara.Inlines.OfType<InlineImage>().Single();
-        typeof(RichEditor).GetField("_selectedInline", NP)!.SetValue(ed, (curPara, curInlineImg));
+        ed._selectedInline = (curPara, curInlineImg);
         ed.DeleteSelection();
         Assert.Empty(curPara.Inlines.OfType<InlineImage>());
         ed.Undo();
@@ -198,9 +194,9 @@ public class Issue114ApiTests
         var ed = new RichEditor { Document = TestHelpers.Doc(tb) };
         using var host = InteractionHost.Create(ed);
 
-        typeof(RichEditor).GetField("_selectionStart", NP)!.SetValue(ed, new TextPointer(tb.Cells[0][0].Para, 0));
-        typeof(RichEditor).GetField("_selectionEnd", NP)!.SetValue(ed, new TextPointer(tb.Cells[0][1].Para, 3));
-        typeof(RichEditor).GetField("_caretPosition", NP)!.SetValue(ed, new TextPointer(tb.Cells[0][1].Para, 3));
+        ed._selectionStart = new TextPointer(tb.Cells[0][0].Para, 0);
+        ed._selectionEnd = new TextPointer(tb.Cells[0][1].Para, 3);
+        ed._caretPosition = new TextPointer(tb.Cells[0][1].Para, 3);
 
         ed.DeleteSelection();
 
@@ -265,7 +261,7 @@ public class Issue114ApiTests
         // Context menu "Open Link" is enabled and invokes the same HyperlinkClicked event.
         var pt = DocPointOnLink(ed);
         host.Click(pt, MouseButton.Right);
-        var menu = typeof(RichEditor).GetField("_openContextMenu", NP)!.GetValue(ed) as ContextMenu;
+        var menu = ed._openContextMenu;
         Assert.NotNull(menu);
         var openItem = menu!.Items.OfType<MenuItem>().First(m => (string?)m.Header == RichEditorLocalization.GetString("OpenLink"));
         Assert.True(openItem.IsEnabled);
@@ -401,7 +397,7 @@ public class Issue114ApiTests
         Select(ed, p, 1, 1);
         ed.StartFormatPainter();
         Select(ed, p, 12, 18); // "public" (Tag == null)
-        typeof(RichEditor).GetMethod("ApplyFormatPainterToSelection", NP)!.Invoke(ed, null);
+        ed.ApplyFormatPainterToSelection();
         var publicRun = p.Inlines.OfType<Run>().First(r => r.Text!.Contains("public"));
         Assert.Equal(FontWeight.Bold, publicRun.FontWeight);
         Assert.Null(publicRun.Tag);
@@ -412,7 +408,7 @@ public class Issue114ApiTests
         Select(ed, p, 14, 14);
         ed.StartFormatPainter();
         Select(ed, p, 0, 6); // "secret" (Tag == "gm-only")
-        typeof(RichEditor).GetMethod("ApplyFormatPainterToSelection", NP)!.Invoke(ed, null);
+        ed.ApplyFormatPainterToSelection();
         var secretRun = p.Inlines.OfType<Run>().First(r => r.Text!.Contains("secret"));
         Assert.Equal(FontStyle.Italic, secretRun.FontStyle);
         Assert.Equal("gm-only", secretRun.Tag);

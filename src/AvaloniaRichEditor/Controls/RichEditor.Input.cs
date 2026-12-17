@@ -26,7 +26,7 @@ public partial class RichEditor
     // Cursors are created lazily on first use (the UI thread, platform up), not in the static
     // constructor — `new Cursor(...)` needs ICursorFactory, which isn't available if the type is
     // first touched before the (headless) platform initializes, and that would fault the whole type.
-    private static readonly System.Collections.Generic.Dictionary<StandardCursorType, Cursor> _cursorCache = new();
+    internal static readonly System.Collections.Generic.Dictionary<StandardCursorType, Cursor> _cursorCache = new();
     private static Cursor Cur(StandardCursorType t)
         => _cursorCache.TryGetValue(t, out var c) ? c : _cursorCache[t] = new Cursor(t);
     private static Cursor IbeamCursor => Cur(StandardCursorType.Ibeam);
@@ -67,14 +67,14 @@ public partial class RichEditor
                 return (w, _imageAspect > 0 ? w / _imageAspect : h, dx != 0);
         }
     }
-    private static Cursor MoveCursor => Cur(StandardCursorType.SizeAll);
+    internal static Cursor MoveCursor => Cur(StandardCursorType.SizeAll);
 
     // "Draw table" mode: the grid picker chose rows×cols, and the next drag on the control sets the
     // table's physical size. _tableDrawStart/_tableDrawCurrent are view-space (the rubber-band follows
     // the cursor regardless of page-view transforms); the start maps to document space for caret placement.
-    private (int rows, int cols)? _pendingTableDraw;
-    private Point? _tableDrawStart;
-    private Point? _tableDrawCurrent;
+    internal (int rows, int cols)? _pendingTableDraw;
+    internal Point? _tableDrawStart;
+    internal Point? _tableDrawCurrent;
 
     // Arms "draw table" mode: the next press-drag-release draws an rows×cols table at the dragged size.
     // A press with no real drag falls back to the default-sized insert. Called by the insert-table grid.
@@ -124,7 +124,7 @@ public partial class RichEditor
     // else the whole editor (the drag is already clamped to it). Only the editor clamp existed, so a table drawn
     // in a 200px cell came out as wide as the drag — 500px, over its neighbours (measured 2026-09-19). The column
     // drag had the same defect (EnclosingCellInnerWidth).
-    private double TableDrawRoom(Point startView)
+    internal double TableDrawRoom(Point startView)
     {
         if (GetPositionFromPoint(MapViewToDoc(startView)).Paragraph is { } p && FindCell(p) is { } loc)
         {
@@ -145,7 +145,7 @@ public partial class RichEditor
         return new Rect(left, Math.Min(start.Y, end.Y), width, Math.Abs(end.Y - start.Y));
     }
 
-    private void InsertTableDrawn(int rows, int cols, double totalWidth, double totalHeight)
+    internal void InsertTableDrawn(int rows, int cols, double totalWidth, double totalHeight)
     {
         if (Document == null || IsReadOnly || !AllowTables || rows < 1 || cols < 1) return; // see InsertTable
         if (!TableNesting.CanInsertAt(_caretPosition.Paragraph)) return;
@@ -582,7 +582,7 @@ public partial class RichEditor
         => url != null && (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
                         || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
 
-    private static void OpenUrl(string url)
+    internal static void OpenUrl(string url)
     {
         if (!IsOpenableUrl(url)) return;
         try
@@ -1617,7 +1617,7 @@ public partial class RichEditor
     // baseline near the bottom, so the caret bottom-aligns there. Otherwise Avalonia centers the text in a
     // line box expanded by a line-spacing/height override (extra leading split half above / half below),
     // so the caret centers too.
-    private static double CaretYInLine(Paragraph p, double lineHeight, double caretHeight)
+    internal static double CaretYInLine(Paragraph p, double lineHeight, double caretHeight)
     {
         double extra = Math.Max(0, lineHeight - caretHeight);
         foreach (var inl in p.Inlines) if (inl is not Run) return extra;
@@ -1923,7 +1923,7 @@ public partial class RichEditor
     // The image/table block whose rendered vertical span contains y, or null (used for Up/Down into a block).
     // Top of the block after top-level paragraph `p`, in BlockAtY's coordinates; null when `p` is the last
     // block or not top-level. Lets ↓ step exactly past `p`'s bottom however tall its lines/margins are.
-    private double? NextBlockTop(Paragraph p)
+    internal double? NextBlockTop(Paragraph p)
     {
         if (Document == null) return null;
         double yOffset = 0, maxWidth = ContentLayoutWidth;
@@ -1941,7 +1941,7 @@ public partial class RichEditor
         return null;
     }
 
-    private Block? BlockAtY(double y)
+    internal Block? BlockAtY(double y)
     {
         if (Document == null) return null;
         double maxWidth = ContentLayoutWidth;

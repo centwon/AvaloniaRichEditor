@@ -189,7 +189,7 @@ public partial class RichEditor  // doc comment lives on the primary declaration
     // caret paragraph's format and the caret's character format (PlainLineParagraphs, then the paste splice) — so lines
     // pasted into a list item are list items. They went into one paragraph with line breaks, where the WinUI control
     // made paragraphs (2026-11-09). The caller pushed the undo step.
-    private void InsertPlainText(string text)
+    internal void InsertPlainText(string text)
     {
         if (text.Contains('\r')) text = text.Replace("\r\n", "\n").Replace('\r', '\n');
         if (!text.Contains('\n') || Document == null || IsReadOnly) { TypeText(text); return; }
@@ -259,7 +259,7 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         return anyMultiCell;
     }
 
-    private void InsertTableFromTsv(string text)
+    internal void InsertTableFromTsv(string text)
     {
         if (Document == null) return;
         var lines = new List<string>(text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'));
@@ -497,7 +497,7 @@ public partial class RichEditor  // doc comment lives on the primary declaration
     // the default 10pt and an empty font-family, which would otherwise fall back to the consumer's own
     // defaults (Word → Calibri 11 pt) and look like the font/size was lost. Runs with explicit
     // font/size still emit overriding spans. Null when there is nothing to emit.
-    private string? BuildSelectionHtml(FlowDocument? doc)
+    internal string? BuildSelectionHtml(FlowDocument? doc)
     {
         if (doc == null || doc.Blocks.Count == 0) return null;
 
@@ -521,7 +521,7 @@ public partial class RichEditor  // doc comment lives on the primary declaration
     // each paragraph's list/heading/alignment/indent/background AND inline images — so HTML export keeps
     // bullets/numbers, headings, and pasted-back pictures. Table cells / block images flatten to
     // paragraphs (same as the plain-text path). Null when the selection is empty.
-    private FlowDocument? BuildSelectionDocument()
+    internal FlowDocument? BuildSelectionDocument()
     {
         if (_selectionStart.Paragraph == null || _selectionEnd.Paragraph == null) return null;
         int cmp = _selectionStart.CompareTo(_selectionEnd);

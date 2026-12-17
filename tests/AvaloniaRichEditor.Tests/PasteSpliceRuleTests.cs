@@ -1,5 +1,4 @@
 using System.Linq;
-using System.Reflection;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Controls;
 using AvaloniaRichEditor.Documents;
@@ -13,8 +12,6 @@ namespace AvaloniaRichEditor.Tests;
 // same place had saved as different JSON in the two controls — a list pasted onto an empty line lost its bullets here.
 public class PasteSpliceRuleTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
     private static RichEditor Editor(params Paragraph[] paragraphs)
     {
         var doc = new FlowDocument();
@@ -25,11 +22,12 @@ public class PasteSpliceRuleTests
 
     private static void PlaceCaret(RichEditor ed, Paragraph p, int offset)
     {
-        foreach (var name in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            typeof(RichEditor).GetField(name, NP)!.SetValue(ed, new TextPointer(p, offset));
+        ed._caretPosition = new TextPointer(p, offset);
+        ed._selectionStart = new TextPointer(p, offset);
+        ed._selectionEnd = new TextPointer(p, offset);
     }
 
-    private static TextPointer Caret(RichEditor ed) => (TextPointer)typeof(RichEditor).GetField("_caretPosition", NP)!.GetValue(ed)!;
+    private static TextPointer Caret(RichEditor ed) => ed._caretPosition;
 
     private static Paragraph[] Paras(RichEditor ed) => ed.Document!.Blocks.OfType<Paragraph>().ToArray();
 

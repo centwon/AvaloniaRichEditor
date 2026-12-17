@@ -1,7 +1,4 @@
-using System;
-using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -14,20 +11,18 @@ namespace AvaloniaRichEditor.Tests;
 
 public class EditingAndTableImprovementsTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-    private const BindingFlags NPS = BindingFlags.NonPublic | BindingFlags.Static;
-
     private static void PlaceCaret(RichEditor ed, Paragraph p, int off)
     {
-        foreach (var n in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            typeof(RichEditor).GetField(n, NP)!.SetValue(ed, new TextPointer(p, off));
+        ed._caretPosition = new TextPointer(p, off);
+        ed._selectionStart = new TextPointer(p, off);
+        ed._selectionEnd = new TextPointer(p, off);
     }
 
     private static void SetSelection(RichEditor ed, Paragraph sPara, int sOff, Paragraph ePara, int eOff)
     {
-        typeof(RichEditor).GetField("_selectionStart", NP)!.SetValue(ed, new TextPointer(sPara, sOff));
-        typeof(RichEditor).GetField("_selectionEnd", NP)!.SetValue(ed, new TextPointer(ePara, eOff));
-        typeof(RichEditor).GetField("_caretPosition", NP)!.SetValue(ed, new TextPointer(ePara, eOff));
+        ed._selectionStart = new TextPointer(sPara, sOff);
+        ed._selectionEnd = new TextPointer(ePara, eOff);
+        ed._caretPosition = new TextPointer(ePara, eOff);
     }
 
     private static void Type(RichEditor ed, string s)
@@ -87,17 +82,16 @@ public class EditingAndTableImprovementsTests
     [Fact]
     public void ParagraphSig_ChangesWhenInlineTableSpansOrCellVerticalAlignmentChange()
     {
-        var sigMethod = typeof(RichEditor).GetMethod("ParagraphSig", NPS)!;
         var it = new InlineTable { Table = new TableBlock(2, 2) };
         var host = new Paragraph { Inlines = { it } };
 
-        long sig0 = (long)sigMethod.Invoke(null, new object[] { host })!;
+        long sig0 = RichEditor.ParagraphSig(host);
         it.Table.Cells[0][0].VerticalAlignment = CellVerticalAlignment.Bottom;
-        long sig1 = (long)sigMethod.Invoke(null, new object[] { host })!;
+        long sig1 = RichEditor.ParagraphSig(host);
         Assert.NotEqual(sig0, sig1);
 
         it.Table.MergeCells(0, 0, 0, 1);
-        long sig2 = (long)sigMethod.Invoke(null, new object[] { host })!;
+        long sig2 = RichEditor.ParagraphSig(host);
         Assert.NotEqual(sig1, sig2);
     }
 
@@ -116,8 +110,7 @@ public class EditingAndTableImprovementsTests
 
         var ed = new RichEditor { Document = new FlowDocument { Blocks = { tb } } };
         var range = new TextRange(new TextPointer(p1, 0), new TextPointer(p2, 6));
-        var capMethod = typeof(RichEditor).GetMethod("CaptureBlockStructure", NP)!;
-        var blocks = (List<Block>?)capMethod.Invoke(ed, new object[] { range });
+        var blocks = ed.CaptureBlockStructure(range);
 
         Assert.NotNull(blocks);
         Assert.Equal(2, blocks!.Count);
@@ -135,7 +128,7 @@ public class EditingAndTableImprovementsTests
         var ed = new RichEditor { Document = new FlowDocument { Blocks = { p } } };
         PlaceCaret(ed, p, 0);
 
-        typeof(RichEditor).GetMethod("InsertTableFromTsv", NP)!.Invoke(ed, new object[] { "a\tb\n\nc\td\n" });
+        ed.InsertTableFromTsv("a\tb\n\nc\td\n");
 
         var tb = Assert.Single(ed.Document!.Blocks.OfType<TableBlock>());
         Assert.Equal(2, tb.Rows);
@@ -193,7 +186,7 @@ public class EditingAndTableImprovementsTests
         var p = new Paragraph { Inlines = { new Run { Text = "hello" } } };
         var ed = new RichEditor { Document = new FlowDocument { Blocks = { p } } };
 
-        typeof(RichEditor).GetMethod("DeleteLocalText", NP)!.Invoke(ed, new object[] { p, 0, 5 });
+        ed.DeleteLocalText(p, 0, 5);
 
         var run = Assert.Single(p.Inlines.OfType<Run>());
         Assert.Equal("", run.Text);
@@ -214,7 +207,7 @@ public class EditingAndTableImprovementsTests
         };
         var ed = new RichEditor { Document = new FlowDocument { Blocks = { p } } };
 
-        typeof(RichEditor).GetMethod("RemoveInlineImageCharacter", NP)!.Invoke(ed, new object[] { p, img });
+        ed.RemoveInlineImageCharacter(p, img);
 
         var run = Assert.Single(p.Inlines.OfType<Run>());
         Assert.Equal("hello", run.Text);
@@ -227,8 +220,7 @@ public class EditingAndTableImprovementsTests
         tb.RowHeights.Add(0);
         tb.RowHeights.Add(0);
 
-        var method = typeof(RichEditor).GetMethod("CellBlockAsTable", NPS)!;
-        var sub = (TableBlock)method.Invoke(null, new object[] { tb, (0, 0, 1, 1) })!;
+        var sub = RichEditor.CellBlockAsTable(tb, (0, 0, 1, 1));
 
         Assert.Empty(sub.RowHeights);
     }
@@ -241,8 +233,7 @@ public class EditingAndTableImprovementsTests
         var tb = new TableBlock(2, 2);
         tb.RowHeights.Add(40);
 
-        var method = typeof(RichEditor).GetMethod("CellBlockAsTable", NPS)!;
-        var sub = (TableBlock)method.Invoke(null, new object[] { tb, (0, 0, 1, 1) })!;
+        var sub = RichEditor.CellBlockAsTable(tb, (0, 0, 1, 1));
 
         Assert.Equal(new[] { 40.0, 0.0 }, sub.RowHeights);
     }
@@ -256,7 +247,7 @@ public class EditingAndTableImprovementsTests
         var ed = new RichEditor { Document = new FlowDocument { Blocks = { tb } } };
         PlaceCaret(ed, tb.Cells[0][0].Para, 0);
 
-        typeof(RichEditor).GetMethod("InsertTableFromTsv", NP)!.Invoke(ed, new object[] { "A\tB\tExtraCol\nC\tD\tExtraCol" });
+        ed.InsertTableFromTsv("A\tB\tExtraCol\nC\tD\tExtraCol");
 
         Assert.Equal(2, tb.Rows);
         Assert.Equal(2, tb.Columns);
@@ -277,7 +268,7 @@ public class EditingAndTableImprovementsTests
         var host = InteractionHost.Create(ed, 500, 400);
         host.Render();
 
-        var room = (double)typeof(RichEditor).GetMethod("TableDrawRoom", NP)!.Invoke(ed, new object[] { new Point(30, 30) })!;
+        var room = (double)ed.TableDrawRoom(new Point(30, 30));
         Assert.True(double.IsFinite(room), $"Expected finite TableDrawRoom, got {room}");
         Assert.True(room <= 500);
     }

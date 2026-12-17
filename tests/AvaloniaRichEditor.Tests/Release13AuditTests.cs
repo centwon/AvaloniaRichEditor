@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using System.Reflection;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -13,13 +12,11 @@ namespace AvaloniaRichEditor.Tests;
 // The last audit before 1.3.0 (2026-10-17): the whole of src read again after rounds 34 and 35.
 public class Release13AuditTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
     private static void SetCaret(RichEditor ed, TextPointer caret, TextPointer? anchor = null)
     {
-        typeof(RichEditor).GetField("_caretPosition", NP)!.SetValue(ed, caret);
-        typeof(RichEditor).GetField("_selectionStart", NP)!.SetValue(ed, anchor ?? new TextPointer(caret.Paragraph, caret.Offset));
-        typeof(RichEditor).GetField("_selectionEnd", NP)!.SetValue(ed, new TextPointer(caret.Paragraph, caret.Offset));
+        ed._caretPosition = caret;
+        ed._selectionStart = anchor ?? new TextPointer(caret.Paragraph, caret.Offset);
+        ed._selectionEnd = new TextPointer(caret.Paragraph, caret.Offset);
     }
 
     // ---- a selection from a line's own text into its inline table -------------------------------------------

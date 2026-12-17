@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Reflection;
 using System.Text.Json.Nodes;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Controls;
@@ -189,8 +188,7 @@ public class ModelContractTests
     {
         var ed = new RichEditor { PageSize = RichEditorPageSize.A4 };
         ed.LoadHtml("<p>x</p>");
-        typeof(RichEditor).GetMethod("EditDocumentPageSetup", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .Invoke(ed, new object[] { (Action)(() => { ed.PageSize = RichEditorPageSize.Continuous; ed.ShowPageBoundaries = false; }) });
+        ed.EditDocumentPageSetup(() => { ed.PageSize = RichEditorPageSize.Continuous; ed.ShowPageBoundaries = false; });
         string json = ed.ToJson();
 
         ed.LoadJson(json);

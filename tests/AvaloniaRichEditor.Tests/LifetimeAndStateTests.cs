@@ -1,7 +1,4 @@
-using System;
-using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using AvaloniaRichEditor.Controls;
@@ -15,14 +12,6 @@ namespace AvaloniaRichEditor.Tests;
 // act on them operate on blocks that are no longer in the tree.
 public class LifetimeAndStateTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
-    private static T Field<T>(RichEditor ed, string name)
-        => (T)typeof(RichEditor).GetField(name, NP)!.GetValue(ed)!;
-
-    private static void SetField(RichEditor ed, string name, object? value)
-        => typeof(RichEditor).GetField(name, NP)!.SetValue(ed, value);
-
     private static void Press(RichEditor ed, Key key)
         => ed.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
 
@@ -44,11 +33,11 @@ public class LifetimeAndStateTests
         var ed = new RichEditor();
         var (docA, img) = DocWithImage();
         ed.Document = docA;
-        SetField(ed, "_selectedBlock", img);
+        ed._selectedBlock = img;
 
         ed.Document = new FlowDocument();
 
-        Assert.Null(Field<Block?>(ed, "_selectedBlock"));
+        Assert.Null(ed._selectedBlock);
     }
 
     [AvaloniaFact]
@@ -57,11 +46,11 @@ public class LifetimeAndStateTests
         var ed = new RichEditor();
         var (docA, img) = DocWithImage();
         ed.Document = docA;
-        SetField(ed, "_caretBlock", img);
+        ed._caretBlock = img;
 
         ed.Document = new FlowDocument();
 
-        Assert.Null(Field<Block?>(ed, "_caretBlock"));
+        Assert.Null(ed._caretBlock);
     }
 
     [AvaloniaFact]
@@ -74,11 +63,11 @@ public class LifetimeAndStateTests
         host.Inlines.Add(im);
         doc.Blocks.Add(host);
         ed.Document = doc;
-        SetField(ed, "_selectedInline", (host, im));
+        ed._selectedInline = (host, im);
 
         ed.Document = new FlowDocument();
 
-        Assert.Null(typeof(RichEditor).GetField("_selectedInline", NP)!.GetValue(ed));
+        Assert.Null(ed._selectedInline);
     }
 
     // A one-cell block's marker holds the cell it belongs to.
@@ -90,12 +79,12 @@ public class LifetimeAndStateTests
         var tb = new TableBlock(2, 2);
         doc.Blocks.Add(tb);
         ed.Document = doc;
-        typeof(RichEditor).GetMethod("SelectCellAsBlock", NP)!.Invoke(ed, new object[] { tb, tb.Cells[0][0], false });
-        Assert.NotNull(typeof(RichEditor).GetField("_cellBlockMark", NP)!.GetValue(ed));
+        ed.SelectCellAsBlock(tb, tb.Cells[0][0], false);
+        Assert.NotNull(ed._cellBlockMark);
 
         ed.Document = new FlowDocument();
 
-        Assert.Null(typeof(RichEditor).GetField("_cellBlockMark", NP)!.GetValue(ed));
+        Assert.Null(ed._cellBlockMark);
     }
 
     // Pressing Delete with a stale selection must not damage the new document.
@@ -105,7 +94,7 @@ public class LifetimeAndStateTests
         var ed = new RichEditor();
         var (docA, img) = DocWithImage();
         ed.Document = docA;
-        SetField(ed, "_selectedBlock", img);
+        ed._selectedBlock = img;
 
         var docB = new FlowDocument();
         docB.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "kept" } } });
@@ -134,16 +123,16 @@ public class LifetimeAndStateTests
             var tb = ed.Document!.Blocks.OfType<TableBlock>().FirstOrDefault();
             if (tb != null)
             {
-                SetField(ed, "_selectedBlock", tb);
+                ed._selectedBlock = tb;
                 Press(ed, Key.Delete);
             }
             ed.Measure(new Avalonia.Size(800, double.PositiveInfinity));
         }
 
-        var tableCache = Field<System.Collections.IDictionary>(ed, "_tableLayoutCache");
+        var tableCache = ed._tableLayoutCache;
         Assert.True(tableCache.Count <= 2001,
             $"the table geometry cache grew past its ceiling ({tableCache.Count})");
-        var paraCache = Field<System.Collections.IDictionary>(ed, "_layoutCache");
+        var paraCache = ed._layoutCache;
         Assert.True(paraCache.Count <= 10001,
             $"the paragraph layout cache grew past its ceiling ({paraCache.Count})");
     }

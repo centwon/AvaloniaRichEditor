@@ -38,7 +38,7 @@ public partial class RichEditor
 
     // The currently open context menu, so an interactive submenu item (the table-size grid picker)
     // can dismiss it after acting. Set just before Open.
-    private ContextMenu? _openContextMenu;
+    internal ContextMenu? _openContextMenu;
 
     private static MenuItem Mi(string header, Action action, bool enabled = true, RichEditorIcon? icon = null, KeyGesture? gesture = null)
     {
@@ -184,7 +184,7 @@ public partial class RichEditor
         return menu;
     }
 
-    private void CollapseSelectionToCaret()
+    internal void CollapseSelectionToCaret()
     {
         _selectionStart = new TextPointer(_caretPosition.Paragraph, _caretPosition.Offset);
         _selectionEnd = new TextPointer(_caretPosition.Paragraph, _caretPosition.Offset);
@@ -338,7 +338,7 @@ public partial class RichEditor
     // clicked position, at any depth. Derived from the hit position rather than from GetBlockAtPoint,
     // which only sees top-level blocks — that is what makes it resolve an inline table, whose grid lives
     // in a paragraph's inlines and is never a block of the document.
-    private TableBlock? ContextMenuTargetTable(Point point)
+    internal TableBlock? ContextMenuTargetTable(Point point)
         => GetPositionFromPoint(point).Paragraph is { } p ? FindCell(p)?.tb : null;
 
     private ImageBlock? CellImageAtPoint(Point p)
@@ -488,7 +488,7 @@ public partial class RichEditor
     // The caret-position text menu. `cellTable` non-null means the caret is inside that table's cell:
     // the menu is identical to a top-level paragraph's, except the table-insert picker is dropped (no
     // nested tables yet) and the table-structure operations are appended as a "Table" submenu.
-    private void BuildTextMenu(List<Control> items, bool hasSelection, Run? link, TableBlock? cellTable = null)
+    internal void BuildTextMenu(List<Control> items, bool hasSelection, Run? link, TableBlock? cellTable = null)
     {
         var fmt = GetCaretFormat(); // current caret state → radio/check reflection
         AddClipboardItems(items, hasSelection);
@@ -581,7 +581,7 @@ public partial class RichEditor
     }
 
     // Concise menu shown when right-clicking a hyperlink: link actions + copy, no formatting clutter.
-    private void BuildLinkMenu(List<Control> items, bool hasSelection, Run link)
+    internal void BuildLinkMenu(List<Control> items, bool hasSelection, Run link)
     {
         items.Add(Mi(Loc("OpenLink"), () => ActivateLink(link.NavigateUri!), CanActivateLink(link.NavigateUri), RichEditorIcon.OpenLink));
         items.Add(Mi(Loc("EditLink"), () => { _ = EditHyperlinkAsync(link.NavigateUri, link); }, icon: RichEditorIcon.EditLink));
@@ -623,7 +623,7 @@ public partial class RichEditor
         items.Add(Mi(Loc("Delete"), () => DeleteInlineImage(p, img), icon: RichEditorIcon.Delete));
     }
 
-    private void BuildTableMenu(List<Control> items, TableBlock tb, Paragraph? cell, bool hasSelection)
+    internal void BuildTableMenu(List<Control> items, TableBlock tb, Paragraph? cell, bool hasSelection)
     {
         AddClipboardItems(items, hasSelection, canCopy: ReferenceEquals(_caretBlock, tb) || ReferenceEquals(_selectedBlock, tb)
             || ReferenceEquals(_selectedInlineTable?.it.Table, tb));
@@ -675,7 +675,7 @@ public partial class RichEditor
     // 셀 배경: the toolbar's palette as a swatch grid inside the submenu (as the table-size picker is), plus "none".
     // The model and every format already carried TableCell.Background; this is the way to set it here (the WinUI
     // port had it; converged 2026-09-14).
-    private MenuItem BuildCellBackgroundSub(TableBlock tb, int r, int c)
+    internal MenuItem BuildCellBackgroundSub(TableBlock tb, int r, int c)
     {
         var targets = CellBackgroundTargets(tb, r, c);
         void Apply(IBrush? brush)
@@ -727,7 +727,7 @@ public partial class RichEditor
         return result;
     }
 
-    private void AddTableStructureItems(List<Control> items, TableBlock tb, Paragraph? cell, bool hasSelection)
+    internal void AddTableStructureItems(List<Control> items, TableBlock tb, Paragraph? cell, bool hasSelection)
     {
         var loc = cell != null ? FindCell(cell) : null;
         int r = loc?.r ?? -1;

@@ -37,7 +37,7 @@ public partial class RichEditor
 
     // Total rendered height of the document at the given content width (mirrors the render advancement).
     // Reported via MeasureOverride so the hosting ScrollViewer grows its scrollable extent with content.
-    private double MeasureContentHeight(double width)
+    internal double MeasureContentHeight(double width)
     {
         if (Document == null) return 0;
         double yOffset = 0;
