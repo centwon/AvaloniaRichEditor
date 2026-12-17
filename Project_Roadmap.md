@@ -242,12 +242,10 @@ G2(문단 순회 워커 재귀화) · 1.0 준비 P1~P5(상호작용 테스트 �
 
 ## 🎯 남은 일
 
-**0. 지금 열린 것 (2026-12-15)**
-- **할 일(이슈 #114 답변 보류)**: 코드는 `main` 병합 완료(다음 마이너 릴리스 대상). 이슈 #114 답변 코멘트 게시만 보류 중(버전 번호 미지정 문구 확정: `"are now implemented and queued for the next minor release:"`).
+**0. 지금 열린 것 (2026-12-17)**
 - **할 일(감사 후속 중기 리팩토링 잔여)**: `RichEditor` 상호작용 상태 머신 분리(1.x는 결함 수정만이라 KanuDoc 쪽 후보 — 미결정). 테스트 `BindingFlags.NonPublic`→`internal` 전환은 끝(2026-12-17, 위 현재 상태). (`RtfDocumentFormatter`/`HtmlDocumentFormatter` Writer 분할·`InteractionHost` 자동 정리는 P2에서 완료.)
 - 실기 확인 대기(헤드리스 테스트 없음): 쪽 보기 세 항목·셀 안 표 클릭 화면 튐(11-09), 인라인·셀 안 표 테두리 클릭의 파란 틀과
   그 뒤 키·셀 블록 Ctrl+X·여러 문단 Tab(11-09), 선택 텍스트 끌어 옮기기/복사(#92).
-- 정리: 병합 끝난 로컬 브랜치 다수, 원격 `fix/save-failures-2026-11-08`·`fix/backport-1x-2026-11-09`(자동 모드에서 삭제 막힘).
 
 **1. 1.3.0 게시 — 끝(2026-10-17)**: PR #72 머지 → `v1.3.0` 태그(`7d76812`) → 3-OS CI + Trusted Publishing 게시 성공 →
 nuget.org 공개(약 4분 뒤), 패키지 페이지 육안 확인(README 그림 3장·링크 정상). 게시 절차는 그대로: `<Version>` → Unshipped를 Shipped로 →
