@@ -1,6 +1,5 @@
 ﻿using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -21,8 +20,7 @@ public class ContextMenuInteractionTests
     private static string RowMenuLabel => RichEditorLocalization.GetString("InsertRowAbove");
 
     private static ContextMenu? OpenMenu(RichEditor ed)
-        => typeof(RichEditor).GetField("_openContextMenu", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .GetValue(ed) as ContextMenu;
+        => ed._openContextMenu;
 
     private static IEnumerable<string> Headers(ContextMenu menu)
         => (menu.ItemsSource ?? menu.Items)!.OfType<MenuItem>().Select(mi => mi.Header?.ToString() ?? "");

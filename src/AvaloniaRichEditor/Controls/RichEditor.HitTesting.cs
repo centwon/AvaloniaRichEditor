@@ -66,12 +66,12 @@ public partial class RichEditor
     // edit pending (the flag every edit raises at its start, before it reaches InvalidateMeasure), the same width
     // and the same blocks. Otherwise the walks go from the top as before. The WinUI port keeps the same map
     // (EnsureBlockLayout), built lazily there.
-    private double[]? _blockStarts;
+    internal double[]? _blockStarts;
     private Block[]? _blockMapBlocks;
     private double _blockMapWidth = double.NaN;
-    private bool _blockMapValid;
+    internal bool _blockMapValid;
 
-    private bool BlockMapUsable(double width)
+    internal bool BlockMapUsable(double width)
         => _blockMapValid && IsMeasureValid && !_textChangedPending && _blockMapWidth == width
            && Document != null && _blockStarts != null && _blockStarts.Length == Document.Blocks.Count + 1;
 
@@ -100,7 +100,7 @@ public partial class RichEditor
         return index >= 0 && ReferenceEquals(_blockMapBlocks![index], block) ? _blockStarts![index] : null;
     }
 
-    private Run? GetLinkRunAtPoint(Point p)
+    internal Run? GetLinkRunAtPoint(Point p)
     {
         if (Document == null) return null;
         double maxWidth = ContentLayoutWidth;
@@ -156,7 +156,7 @@ public partial class RichEditor
 
     // Pixel geometry of one table. Anchor cells get a rect spanning their merged columns/rows;
     // covered cells are absorbed into their anchor and never appear here.
-    private readonly struct TableLayout
+    internal readonly struct TableLayout
     {
         public readonly double[] ColX;       // length Columns+1: left edge of each column + right end
         public readonly double[] RowY;       // length Rows+1: top edge of each row + bottom end
@@ -396,7 +396,7 @@ public partial class RichEditor
         => BuildTextLayout(p, ParagraphWrapWidth(p, maxWidth));
 
     // The block (image or table) whose rendered rectangle contains the point, or null.
-    private Block? GetBlockAtPoint(Point p)
+    internal Block? GetBlockAtPoint(Point p)
     {
         if (Document == null) return null;
         double listIndent = 10, maxWidth = ContentLayoutWidth;
@@ -422,7 +422,7 @@ public partial class RichEditor
     }
 
     // Top y and geometry of a given table, mirroring the block advancement used by the hit-tests.
-    private (double top, TableLayout tl)? GetTableRect(TableBlock target)
+    internal (double top, TableLayout tl)? GetTableRect(TableBlock target)
     {
         if (Document == null) return null;
         double yOffset = 0, maxWidth = ContentLayoutWidth;
@@ -450,7 +450,7 @@ public partial class RichEditor
     // the rects the last render drew them at. Walked from the end: a table is recorded before the tables in
     // its cells, so the innermost wins — and callers ask this BEFORE the top-level lookup, so where a nested
     // table's band overlaps its outer table's (a cell's padding apart), click, right-click and viewer agree.
-    private TableBlock? NestedTableBorderAtPoint(Point p)
+    internal TableBlock? NestedTableBorderAtPoint(Point p)
     {
         const double m = 4;
         for (int i = _nestedTableRects.Count - 1; i >= 0; i--)
@@ -476,7 +476,7 @@ public partial class RichEditor
     // The table whose outer left/top border the point sits on, else null — in ONE document walk.
     // The hover path used GetBlockAtPoint + IsOnTableLeftOrTopBorder (which re-walks via GetTableRect),
     // so this folds two of the per-mouse-move walks into one. Geometry matches IsOnTableLeftOrTopBorder.
-    private TableBlock? TableLeftOrTopBorderAtPoint(Point p)
+    internal TableBlock? TableLeftOrTopBorderAtPoint(Point p)
     {
         if (Document == null) return null;
         double maxWidth = ContentLayoutWidth;
@@ -762,7 +762,7 @@ public partial class RichEditor
         return null;
     }
 
-    private TextPointer GetPositionFromPoint(Point p)
+    internal TextPointer GetPositionFromPoint(Point p)
     {
         if (Document == null || Document.Blocks.Count == 0)
             return new TextPointer(null, 0);

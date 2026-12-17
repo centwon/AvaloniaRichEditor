@@ -13,7 +13,7 @@ public partial class RichEditor
     // (Paragraph -> TableCell -> TableBlock, wired by UpdateParents at any nesting depth, inline
     // tables included). Was a full-document scan that recursed into every table and every inline
     // table on each call — and this runs per keystroke, per pointer move and per menu build.
-    private static (TableBlock tb, int r, int c)? FindCell(Paragraph p)
+    internal static (TableBlock tb, int r, int c)? FindCell(Paragraph p)
     {
         if (p.Parent is not TableCell cell || cell.Parent is not TableBlock tb) return null;
         for (int r = 0; r < tb.Rows; r++)
@@ -58,7 +58,7 @@ public partial class RichEditor
     // table cache alone was evicted, so a resized inline table kept its old line box and the paragraph
     // only reflowed on the next real edit (measured: 80 -> 80 on resize, 80 -> 206 once the host
     // paragraph is evicted too).
-    private void InvalidateTableChain(TableBlock t)
+    internal void InvalidateTableChain(TableBlock t)
     {
         for (var cur = t; cur != null; cur = EnclosingTableOf(cur))
         {
@@ -138,7 +138,7 @@ public partial class RichEditor
     // (SelectWholeTableForCopy) leaves it — else null. Copy takes that table itself: the top-level block
     // capture copies the OUTERMOST block, so a nested table came out as the table around it, and a one-cell
     // table (whose "whole" is a single-cell block) as bare text.
-    private TableBlock? SelectedWholeTable()
+    internal TableBlock? SelectedWholeTable()
         => MarkedCell() is { } mk ? (mk.whole ? mk.tb : null) // a one-cell table's only cell, selected as the table
          : TableSelectedWhole();
 
@@ -236,7 +236,7 @@ public partial class RichEditor
     // Selects a nested or inline table as an object, leaving the caret where it is — as a click selects a picture.
     // A nested or inline table's border selected the whole table as text (the cell fill of a staged Ctrl+A), so a key
     // typed then emptied its cells (as on the WinUI control, 2026-11-09).
-    private bool SelectTableObject(TableBlock tb)
+    internal bool SelectTableObject(TableBlock tb)
     {
         _selectedBlock = null;
         _selectedInline = null;
@@ -282,7 +282,7 @@ public partial class RichEditor
     // Selects every cell of `tb`. The endpoints in its first and last cells make that a cell block, which the
     // renderer fills (the same chrome a multi-cell drag produces). False for a single-cell table, where this
     // would repeat the cell stage — the caller then moves on to the next level out.
-    private bool SelectWholeTable(TableBlock tb)
+    internal bool SelectWholeTable(TableBlock tb)
     {
         if (TableEnds(tb) is not { } e) return false;
         SetSelection(e.first, e.last);
@@ -328,7 +328,7 @@ public partial class RichEditor
     // The table holding the active cell block — the marked cell's, or the one whose two different cells the
     // selection endpoints are in — else null. The renderer's fill, the commands and the menu all read the block
     // through SelectedCellRange of this table: one source, so the painted block is the operated-on one.
-    private TableBlock? CellBlockTable()
+    internal TableBlock? CellBlockTable()
     {
         if (MarkedCell() is { } mk) return mk.tb;
         if (_selectionStart.Paragraph is not { } sp || _selectionEnd.Paragraph is not { } ep) return null;
@@ -370,7 +370,7 @@ public partial class RichEditor
 
     // A cell block as a table of its own — what Copy puts on the clipboard (CopySelectionToClipboard). See
     // TableBlock.Extract.
-    private static TableBlock CellBlockAsTable(TableBlock tb, (int r0, int c0, int r1, int c1) rg)
+    internal static TableBlock CellBlockAsTable(TableBlock tb, (int r0, int c0, int r1, int c1) rg)
         => tb.Extract(rg.r0, rg.c0, rg.r1, rg.c1);
 
     // A table's plain text: a tab between cells, a newline between rows, a cell's paragraphs joined by a space —
@@ -396,7 +396,7 @@ public partial class RichEditor
     // the endpoints (not every cell the linear text selection passes through) makes a vertical drag select a
     // vertical block, so up/down cells can be merged. Returns null unless `tb` holds the marked cell, or both
     // endpoints are cells of `tb` and they differ.
-    private (int r0, int c0, int r1, int c1)? SelectedCellRange(TableBlock tb)
+    internal (int r0, int c0, int r1, int c1)? SelectedCellRange(TableBlock tb)
     {
         if (MarkedCell() is { } mk) return ReferenceEquals(mk.tb, tb) ? SpanRect(tb, mk.r, mk.c) : null;
         if (_selectionStart.Paragraph == null || _selectionEnd.Paragraph == null) return null;
@@ -447,7 +447,7 @@ public partial class RichEditor
     // (so the text before it survived a Delete), and document order between two corners sweeps in cells
     // that lie OUTSIDE the rectangle (a vertical block in a 3-column table also caught the cells to its
     // right). Every command now consults this first.
-    private List<TableCell>? SelectedCellsBlock()
+    internal List<TableCell>? SelectedCellsBlock()
     {
         if (CellBlockTable() is not { } tb) return null;
         if (SelectedCellRange(tb) is not { } rg) return null;
@@ -475,7 +475,7 @@ public partial class RichEditor
     // takes it as a 1×1 table, Shift+arrow grows it by cells; any caret move ends it. SelectCellContents is the
     // text counterpart (staged Ctrl+A) — the same range, as text. `wholeTable`: the cell is a one-cell table
     // selected whole (SelectWholeTableForCopy), so Copy/Cut/Delete take the table itself (SelectedWholeTable).
-    private bool SelectCellAsBlock(TableBlock tb, TableCell cell, bool wholeTable = false)
+    internal bool SelectCellAsBlock(TableBlock tb, TableCell cell, bool wholeTable = false)
     {
         if (CellEnds(cell) is not { } e) return false;
         SetSelection(e.first, e.last);
@@ -503,7 +503,7 @@ public partial class RichEditor
 
     // True when the box is a mergeable rectangle: spans more than one cell and no anchor inside it
     // reaches outside the box (no partial overlap with an existing merge).
-    private static bool IsCleanRect(TableBlock tb, int r0, int c0, int r1, int c1)
+    internal static bool IsCleanRect(TableBlock tb, int r0, int c0, int r1, int c1)
     {
         if (r0 < 0 || c0 < 0 || r1 >= tb.Rows || c1 >= tb.Columns) return false;
         if (r0 == r1 && c0 == c1) return false;
@@ -767,7 +767,7 @@ public partial class RichEditor
         InvalidateVisual();
     }
 
-    private void FocusCell(Paragraph cell)
+    internal void FocusCell(Paragraph cell)
     {
         // If handed a covered cell, redirect the caret to its merge anchor.
         if (FindCell(cell) is { } loc && loc.tb.IsCovered(loc.r, loc.c))
@@ -791,14 +791,14 @@ public partial class RichEditor
     // the document cannot show. FocusCell does this redirect for the navigation paths; the four row/column
     // operations below set the caret directly and need it too, because inserting or deleting a row shifts
     // the grid under an existing merge and column 0 of the "new" row is routinely a covered slot.
-    private static Paragraph CellCaretTarget(TableBlock tb, int r, int c)
+    internal static Paragraph CellCaretTarget(TableBlock tb, int r, int c)
     {
         if (!tb.IsCovered(r, c)) return tb.Cells[r][c].Para;
         var (ar, ac) = tb.AnchorOf(r, c);
         return tb.Cells[ar][ac].Para;
     }
 
-    private bool TableInsertRow(TableBlock tb, int at)
+    internal bool TableInsertRow(TableBlock tb, int at)
     {
         if (Document == null || at < 0) return false;
         PushUndo();
@@ -818,7 +818,7 @@ public partial class RichEditor
         return true;
     }
 
-    private bool TableDeleteRow(TableBlock tb, int at)
+    internal bool TableDeleteRow(TableBlock tb, int at)
     {
         if (Document == null || tb.Rows <= 1 || at < 0) return false;
         PushUndo();
@@ -834,7 +834,7 @@ public partial class RichEditor
         return true;
     }
 
-    private bool TableInsertColumn(TableBlock tb, int at)
+    internal bool TableInsertColumn(TableBlock tb, int at)
     {
         if (Document == null || at < 0) return false;
         PushUndo();
@@ -853,7 +853,7 @@ public partial class RichEditor
         return true;
     }
 
-    private bool TableDeleteColumn(TableBlock tb, int at)
+    internal bool TableDeleteColumn(TableBlock tb, int at)
     {
         if (Document == null || tb.Columns <= 1 || at < 0) return false;
         PushUndo();

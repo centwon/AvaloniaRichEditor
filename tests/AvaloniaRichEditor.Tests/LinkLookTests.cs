@@ -1,5 +1,4 @@
 using System.Linq;
-using System.Reflection;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using AvaloniaRichEditor.Controls;
@@ -13,8 +12,6 @@ namespace AvaloniaRichEditor.Tests;
 // strikethrough. The caret format reports the link as drawn, so the toolbar shows what is on screen (2026-11-09).
 public class LinkLookTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
     private static RichEditor CaretIn(Run run)
     {
         var p = new Paragraph { Inlines = { run } };
@@ -22,8 +19,9 @@ public class LinkLookTests
         doc.Blocks.Clear();
         doc.Blocks.Add(p);
         var ed = new RichEditor { Document = doc };
-        foreach (var name in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            typeof(RichEditor).GetField(name, NP)!.SetValue(ed, new TextPointer(p, 2));
+        ed._caretPosition = new TextPointer(p, 2);
+        ed._selectionStart = new TextPointer(p, 2);
+        ed._selectionEnd = new TextPointer(p, 2);
         return ed;
     }
 
@@ -62,8 +60,7 @@ public class LinkLookTests
             TextDecorations = new TextDecorationCollection { new TextDecoration { Location = TextDecorationLocation.Strikethrough } } };
         var ed = CaretIn(run);
         var p = (Paragraph)ed.Document!.Blocks[0];
-        var layout = (Avalonia.Media.TextFormatting.TextLayout)typeof(RichEditor).GetMethod("BuildTextLayout", NP, null,
-            new[] { typeof(Paragraph), typeof(double), typeof(int), typeof(string) }, null)!.Invoke(ed, new object?[] { p, 400.0, -1, null })!;
+        var layout = ed.BuildTextLayout(p, 400.0, -1, null);
         var props = layout.TextLines.SelectMany(l => l.TextRuns).Select(t => t.Properties).First(x => x is not null)!;
         Assert.Equal(Color.FromRgb(0, 0, 255), ColorOf(props.ForegroundBrush));
         Assert.NotNull(props.TextDecorations);

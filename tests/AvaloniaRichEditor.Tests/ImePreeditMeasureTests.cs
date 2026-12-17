@@ -1,4 +1,3 @@
-using System.Linq;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
@@ -24,14 +23,13 @@ public class ImePreeditMeasureTests
 
     // The IME client calls this on every composition update.
     private static void SetPreedit(RichEditor ed, string? text)
-        => typeof(RichEditor).GetMethod("SetPreedit", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .Invoke(ed, new object?[] { text });
+        => ed.SetPreedit(text);
 
     private static void PlaceCaret(RichEditor ed, Paragraph p, int off)
     {
-        foreach (var n in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            typeof(RichEditor).GetField(n, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-                .SetValue(ed, new TextPointer(p, off));
+        ed._caretPosition = new TextPointer(p, off);
+        ed._selectionStart = new TextPointer(p, off);
+        ed._selectionEnd = new TextPointer(p, off);
     }
 
     private static double Measure(RichEditor ed, double width = 800)
@@ -126,9 +124,7 @@ public class ImePreeditMeasureTests
             PlaceCaret(ed, p, 2);
             if (composing) SetPreedit(ed, LongPreedit);
             Measure(ed, 200);
-            return ((TextPointer)typeof(RichEditor)
-                .GetMethod("GetPositionFromPoint", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-                .Invoke(ed, new object[] { new Point(150, 8) })!).Offset;
+            return ed.GetPositionFromPoint(new Point(150, 8)).Offset;
         }
 
         Assert.Equal(Hit(composing: false), Hit(composing: true));

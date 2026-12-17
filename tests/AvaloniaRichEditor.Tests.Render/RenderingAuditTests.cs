@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Headless.XUnit;
@@ -14,7 +13,6 @@ namespace AvaloniaRichEditor.Tests.Render;
 // renderer paints, can only be seen with a live codec and rasteriser.
 public class RenderingAuditTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
     private const int W = 400, H = 300;
 
     private static byte[] Pixels(RichEditor ed)
@@ -43,11 +41,11 @@ public class RenderingAuditTests
         doc.Blocks.Add(img);
         doc.Blocks.Add(after);
         var ed = new RichEditor { Document = doc };
-        typeof(RichEditor).GetField("_caretPosition", NP)!.SetValue(ed, new TextPointer(after, 0));
+        ed._caretPosition = new TextPointer(after, 0);
 
         Pixels(ed);
 
-        var caret = (Point)typeof(RichEditor).GetField("_lastCaretPoint", NP)!.GetValue(ed)!;
+        var caret = ed._lastCaretPoint;
         Assert.True(caret.Y >= 150, $"the paragraph after a 150px picture was drawn at y={caret.Y}");
     }
 
@@ -67,8 +65,7 @@ public class RenderingAuditTests
                 Marshal.Copy(red, 0, fb.Address + (i / 2) * fb.RowBytes + (i % 2) * 4, 4);
         }
 
-        var (_, _, rgb) = ((int, int, byte[]))typeof(RichEditor)
-            .GetMethod("BitmapToRgb24", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, new object[] { wb })!;
+        var (_, _, rgb) = ((int, int, byte[]))RichEditor.BitmapToRgb24(wb);
 
         Assert.Equal(new byte[] { 255, 0, 0 }, rgb[..3]);
     }

@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Controls;
 using AvaloniaRichEditor.Documents;
@@ -12,8 +11,7 @@ namespace AvaloniaRichEditor.Tests;
 public class DataLossFixesEditorTests
 {
     private static List<Block>? CaptureBlockStructure(RichEditor ed, TextRange range) =>
-        (List<Block>?)typeof(RichEditor).GetMethod("CaptureBlockStructure", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .Invoke(ed, new object[] { range });
+        ed.CaptureBlockStructure(range);
 
     private static string TextOf(Paragraph p) => string.Concat(p.Inlines.OfType<Run>().Select(r => r.Text));
 

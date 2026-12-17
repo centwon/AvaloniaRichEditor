@@ -1,5 +1,4 @@
 using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -12,8 +11,6 @@ namespace AvaloniaRichEditor.Tests;
 // Audit of RichEditor.Input.cs (2026-09-23).
 public class InputAuditTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
     private static readonly byte[] Png = System.Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
 
@@ -30,7 +27,7 @@ public class InputAuditTests
         host.Click(new Point(5, 8));
         host.Key(Key.End);
         Assert.Equal(3, host.Caret.Offset); // precondition: after the picture
-        typeof(RichEditor).GetField("_selectedInline", NP)!.SetValue(host.Editor, ((Paragraph, InlineImage)?)(p, img));
+        host.Editor._selectedInline = ((Paragraph, InlineImage)?)(p, img);
         return (host, p);
     }
 

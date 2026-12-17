@@ -1,5 +1,4 @@
 using System.Linq;
-using System.Reflection;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Controls;
 using AvaloniaRichEditor.Documents;
@@ -20,13 +19,8 @@ namespace AvaloniaRichEditor.Tests;
 // from both directions, but nothing ever produced a merge, so a quarter of the assertions had never run.
 public class MergedTableCaretTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
     private static TextPointer Caret(RichEditor ed)
-        => (TextPointer)typeof(RichEditor).GetField("_caretPosition", NP)!.GetValue(ed)!;
-
-    private static void Invoke(RichEditor ed, string method, TableBlock tb, int at)
-        => typeof(RichEditor).GetMethod(method, NP)!.Invoke(ed, new object[] { tb, at });
+        => ed._caretPosition;
 
     // Every paragraph the document can actually reach, mirroring what render and navigation walk.
     private static bool Reachable(RichEditor ed, Paragraph p)
@@ -69,7 +63,7 @@ public class MergedTableCaretTests
     {
         var (ed, tb) = VerticallyMerged();
 
-        Invoke(ed, "TableInsertRow", tb, 1);
+        ed.TableInsertRow(tb, 1);
 
         // Inserting inside the merged span grows the rowspan, so the slot the operation aims at — (1,0) —
         // is still covered afterwards. That is precisely what makes this the failing case.
@@ -83,7 +77,7 @@ public class MergedTableCaretTests
     {
         var (ed, tb) = VerticallyMerged();
 
-        Invoke(ed, "TableDeleteRow", tb, 2);
+        ed.TableDeleteRow(tb, 2);
 
         Assert.True(Reachable(ed, Caret(ed).Paragraph!),
             "the caret landed in a cell the document cannot reach");
@@ -100,7 +94,7 @@ public class MergedTableCaretTests
 
         // Inside the span, so the colspan grows and the slot the operation aims at stays covered.
         // Inserting outside it lands on a fresh column and proves nothing.
-        Invoke(ed, "TableInsertColumn", tb, 1);
+        ed.TableInsertColumn(tb, 1);
 
         Assert.True(tb.IsCovered(0, 1), "precondition: (0,1) must be covered for this to mean anything");
         Assert.True(Reachable(ed, Caret(ed).Paragraph!),
@@ -113,13 +107,11 @@ public class MergedTableCaretTests
     public void TheCaretRedirectsToTheAnchorThatCoversTheSlot()
     {
         var (ed, tb) = VerticallyMerged();
-        Invoke(ed, "TableInsertRow", tb, 3); // append a row; (0,0) still anchors rows 0-1
+        ed.TableInsertRow(tb, 3); // append a row; (0,0) still anchors rows 0-1
 
         // Aim at a slot that IS covered by driving the caret there through the same helper the
         // operations use, then confirm it resolved to the anchor rather than the covered cell.
-        var target = typeof(RichEditor).GetMethod("CellCaretTarget",
-            BindingFlags.NonPublic | BindingFlags.Static)!;
-        var got = (Paragraph)target.Invoke(null, new object[] { tb, 1, 0 })!;
+        var got = RichEditor.CellCaretTarget(tb, 1, 0);
 
         Assert.True(tb.IsCovered(1, 0), "precondition: (1,0) must be covered for this to mean anything");
         Assert.Same(tb.Cells[0][0].Para, got);
@@ -130,7 +122,7 @@ public class MergedTableCaretTests
     public void TypingAfterInsertingARowIntoAMergedColumn_ReachesTheDocument()
     {
         var (ed, tb) = VerticallyMerged();
-        Invoke(ed, "TableInsertRow", tb, 1);
+        ed.TableInsertRow(tb, 1);
 
         ed.RaiseEvent(new Avalonia.Input.TextInputEventArgs
         {

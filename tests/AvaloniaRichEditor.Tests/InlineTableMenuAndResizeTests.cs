@@ -1,4 +1,3 @@
-using System.Reflection;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
@@ -20,11 +19,8 @@ public class InlineTableMenuAndResizeTests
         rtb.Render(ed);
     }
 
-    private static T Invoke<T>(RichEditor ed, string method, params object[] args)
-        => (T)typeof(RichEditor).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(ed, args)!;
-
     private static TextPointer Hit(RichEditor ed, double x, double y)
-        => Invoke<TextPointer>(ed, "GetPositionFromPoint", new Point(x, y));
+        => ed.GetPositionFromPoint(new Point(x, y));
 
     // A top-level paragraph holding an inline table, plus the editor showing it.
     private static (RichEditor ed, Paragraph host, InlineTable it) InlineTableDoc(string cellText = "A")
@@ -55,7 +51,7 @@ public class InlineTableMenuAndResizeTests
         for (double y = 2; y < ed.DesiredSize.Height && target == null; y += 2)
             for (double x = 2; x < 400 && target == null; x += 2)
                 if (ReferenceEquals(Hit(ed, x, y).Paragraph, it.Table.Cells[0][0].Para))
-                    target = Invoke<TableBlock?>(ed, "ContextMenuTargetTable", new Point(x, y));
+                    target = ed.ContextMenuTargetTable(new Point(x, y));
 
         Assert.Same(it.Table, target);
     }
@@ -72,7 +68,7 @@ public class InlineTableMenuAndResizeTests
             if (ReferenceEquals(Hit(ed, 12, y).Paragraph, host))
             {
                 found = true;
-                target = Invoke<TableBlock?>(ed, "ContextMenuTargetTable", new Point(12, y));
+                target = ed.ContextMenuTargetTable(new Point(12, y));
             }
 
         Assert.True(found, "the host paragraph's text must be clickable");
@@ -90,7 +86,7 @@ public class InlineTableMenuAndResizeTests
         // What the row-resize drag does to the model, then the invalidation it performs.
         it.Table.RowHeights.Clear();
         it.Table.RowHeights.Add(150);
-        Invoke<object?>(ed, "InvalidateTableChain", it.Table);
+        ed.InvalidateTableChain(it.Table);
         ed.InvalidateMeasure();
         ed.Measure(new Size(400, double.PositiveInfinity));
 
@@ -118,7 +114,7 @@ public class InlineTableMenuAndResizeTests
 
         inner.RowHeights.Clear();
         inner.RowHeights.Add(150);
-        Invoke<object?>(ed, "InvalidateTableChain", inner);
+        ed.InvalidateTableChain(inner);
         ed.InvalidateMeasure();
         ed.Measure(new Size(400, double.PositiveInfinity));
 
@@ -139,7 +135,7 @@ public class InlineTableMenuAndResizeTests
 
         tb.RowHeights.Clear();
         tb.RowHeights.Add(150);
-        Invoke<object?>(ed, "InvalidateTableChain", tb);
+        ed.InvalidateTableChain(tb);
         ed.InvalidateMeasure();
         ed.Measure(new Size(400, double.PositiveInfinity));
 

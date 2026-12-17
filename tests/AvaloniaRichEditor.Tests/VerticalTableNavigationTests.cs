@@ -1,5 +1,3 @@
-using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -23,13 +21,10 @@ public class VerticalTableNavigationTests
         rtb.Render(ed);
     }
 
-    private static T? Field<T>(RichEditor ed, string n) where T : class
-        => typeof(RichEditor).GetField(n, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(ed) as T;
-
     private static Paragraph? Caret(RichEditor ed)
-        => Field<TextPointer>(ed, "_caretPosition")?.Paragraph;
+        => ed._caretPosition?.Paragraph;
 
-    private static Block? CaretBlock(RichEditor ed) => Field<Block>(ed, "_caretBlock");
+    private static Block? CaretBlock(RichEditor ed) => ed._caretBlock;
 
     // Press a key and re-render so the caret geometry (_lastCaretPoint) tracks the new position — the
     // vertical steps are geometric, so every press needs a frame behind it, as it has in real use.
@@ -41,9 +36,9 @@ public class VerticalTableNavigationTests
 
     private static void PlaceCaret(RichEditor ed, Paragraph p, int off)
     {
-        foreach (var n in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            typeof(RichEditor).GetField(n, BindingFlags.NonPublic | BindingFlags.Instance)!
-                .SetValue(ed, new TextPointer(p, off));
+        ed._caretPosition = new TextPointer(p, off);
+        ed._selectionStart = new TextPointer(p, off);
+        ed._selectionEnd = new TextPointer(p, off);
     }
 
     // "above" paragraph, a 2x2 table, "below" paragraph.

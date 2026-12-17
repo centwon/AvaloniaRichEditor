@@ -1,5 +1,4 @@
 using System.Linq;
-using Avalonia;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Controls;
 using AvaloniaRichEditor.Documents;
@@ -28,10 +27,8 @@ public class BlockInsertPlacementTests
 
     private static void CaretAt(InteractionHost host, Paragraph p, int off)
     {
-        var f = typeof(RichEditor).GetField("_caretPosition", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-        f.SetValue(host.Editor, new TextPointer(p, off));
-        typeof(RichEditor).GetMethod("CollapseSelectionToCaret", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .Invoke(host.Editor, null);
+        host.Editor._caretPosition = new TextPointer(p, off);
+        host.Editor.CollapseSelectionToCaret();
     }
 
     [AvaloniaTheory]

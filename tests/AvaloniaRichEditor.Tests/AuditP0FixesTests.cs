@@ -9,10 +9,8 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using Avalonia;
-using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
-using Avalonia.Media;
 using AvaloniaRichEditor.Controls;
 using AvaloniaRichEditor.Documents;
 using AvaloniaRichEditor.Formatters;
@@ -23,16 +21,14 @@ namespace AvaloniaRichEditor.Tests;
 // Regression tests for the P0 security, native-safety, correctness, lifecycle, and thread-safety fixes.
 public class AuditP0FixesTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
     private static readonly byte[] OnePixelPng = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
 
     private static void Select(RichEditor ed, Paragraph p, int from, int to)
     {
-        typeof(RichEditor).GetField("_selectionStart", NP)!.SetValue(ed, new TextPointer(p, from));
-        typeof(RichEditor).GetField("_selectionEnd", NP)!.SetValue(ed, new TextPointer(p, to));
-        typeof(RichEditor).GetField("_caretPosition", NP)!.SetValue(ed, new TextPointer(p, to));
+        ed._selectionStart = new TextPointer(p, from);
+        ed._selectionEnd = new TextPointer(p, to);
+        ed._caretPosition = new TextPointer(p, to);
     }
 
     // ---- Batch 1: Native safety & security ----
@@ -62,9 +58,7 @@ public class AuditP0FixesTests
     [Fact]
     public void PdfFontSubsetter_HarfBuzzDllImports_AllSpecifyCdecl()
     {
-        var hbType = typeof(PdfFontSubsetter).GetNestedType("HarfBuzz", BindingFlags.NonPublic);
-        Assert.NotNull(hbType);
-        var imports = hbType!.GetMethods(BindingFlags.NonPublic | BindingFlags.Static)
+        var imports = typeof(PdfFontSubsetter.HarfBuzz).GetMethods(BindingFlags.NonPublic | BindingFlags.Static)
             .Select(m => (Method: m.Name, Attr: m.GetCustomAttribute<DllImportAttribute>()))
             .Where(x => x.Attr != null)
             .ToList();
@@ -77,20 +71,14 @@ public class AuditP0FixesTests
     [Fact]
     public void PdfFontSubsetter_DictionaryContainingStreamInFontName_IsNotMisclassifiedAsStream()
     {
-        var pdfObjType = typeof(PdfFontSubsetter).GetNestedType("PdfObject", BindingFlags.NonPublic)!;
-        var parseObject = typeof(PdfFontSubsetter).GetMethod("ParseObject", BindingFlags.NonPublic | BindingFlags.Static)!;
-
         // A non-stream font descriptor whose /FontName contains the substring "stream" (e.g. BitstreamVeraSans).
         const string pdfText = "5 0 obj\n<< /Type /FontDescriptor /FontName /ABCDEF+BitstreamVeraSans /Flags 32 >>\nendobj\n";
-        var obj = Activator.CreateInstance(pdfObjType)!;
-        pdfObjType.GetField("Number")!.SetValue(obj, 5);
-        pdfObjType.GetField("Start")!.SetValue(obj, 0);
-        pdfObjType.GetField("End")!.SetValue(obj, pdfText.Length);
+        var obj = new PdfFontSubsetter.PdfObject { Number = 5, Start = 0, End = pdfText.Length };
 
-        bool ok = (bool)parseObject.Invoke(null, new object[] { pdfText, obj })!;
+        bool ok = PdfFontSubsetter.ParseObject(pdfText, obj);
         Assert.True(ok);
-        Assert.Equal(-1, (int)pdfObjType.GetField("DataLength")!.GetValue(obj)!);
-        Assert.Contains("BitstreamVeraSans", (string)pdfObjType.GetField("Dict")!.GetValue(obj)!);
+        Assert.Equal(-1, obj.DataLength);
+        Assert.Contains("BitstreamVeraSans", obj.Dict);
     }
 
     [Fact]
@@ -193,7 +181,7 @@ public class AuditP0FixesTests
         host.Render();
 
         // Select the inline image and paint its resize handles.
-        typeof(RichEditor).GetField("_selectedInline", NP)!.SetValue(ed, (p, img));
+        ed._selectedInline = (p, img);
         host.Render();
         var handle = host.InlineImageHandles.First(h => h.grip == "Corner").rect.Center;
 
@@ -266,18 +254,17 @@ public class AuditP0FixesTests
         var p2 = TestHelpers.Para(new Run { Text = "second" });
         var ed = new RichEditor { Document = TestHelpers.Doc(p1, p2) };
         using var host = InteractionHost.Create(ed);
-        var insertBlocks = typeof(RichEditor).GetMethod("InsertBlocksAtCaret", NP)!;
 
         // 1) Paste at end of second paragraph: caret must stay at end of p2, not jump to (p1, 0).
         Select(ed, p2, 6, 6);
-        insertBlocks.Invoke(ed, new object[] { new List<Block> { TestHelpers.Para(new Run { Text = "!" }) } });
+        ed.InsertBlocksAtCaret(new List<Block> { TestHelpers.Para(new Run { Text = "!" }) });
         Assert.Same(p2, host.Caret.Paragraph);
         Assert.Equal(7, host.Caret.Offset);
         Assert.Equal("second!", p2.Text());
 
         // 2) Paste in the middle of second paragraph: splices inline without splitting p2.
         Select(ed, p2, 3, 3);
-        insertBlocks.Invoke(ed, new object[] { new List<Block> { TestHelpers.Para(new Run { Text = "XX" }) } });
+        ed.InsertBlocksAtCaret(new List<Block> { TestHelpers.Para(new Run { Text = "XX" }) });
         Assert.Same(p2, host.Caret.Paragraph);
         Assert.Equal(5, host.Caret.Offset);
         Assert.Equal("secXXond!", p2.Text());
@@ -295,15 +282,15 @@ public class AuditP0FixesTests
         ed.StartFormatPainter();
         Assert.True(ed.IsFormatPainterActive);
         ed.BeginTableDraw(2, 3);
-        Assert.NotNull(typeof(RichEditor).GetField("_pendingTableDraw", NP)!.GetValue(ed));
+        Assert.NotNull(ed._pendingTableDraw);
         host.Click(new Point(4, 4), MouseButton.Right);
-        Assert.NotNull(typeof(RichEditor).GetField("_openContextMenu", NP)!.GetValue(ed));
+        Assert.NotNull(ed._openContextMenu);
 
         ed.IsReadOnly = true;
 
         Assert.False(ed.IsFormatPainterActive);
-        Assert.Null(typeof(RichEditor).GetField("_pendingTableDraw", NP)!.GetValue(ed));
-        Assert.Null(typeof(RichEditor).GetField("_openContextMenu", NP)!.GetValue(ed));
+        Assert.Null(ed._pendingTableDraw);
+        Assert.Null(ed._openContextMenu);
     }
 
     // ---- Batch 3: Thread safety, Toolbar lifecycle, AltGr, RTF ----
@@ -356,12 +343,12 @@ public class AuditP0FixesTests
 
             // Programmatic PageMargin change must update _marginLabel without manually calling RefreshPageControls().
             ed.PageMargin = new PageMargins(20);
-            var marginLabel = typeof(RichEditorToolbar).GetField("_marginLabel", NP)!.GetValue(toolbar) as TextBlock;
+            var marginLabel = toolbar._marginLabel;
             Assert.NotNull(marginLabel);
             Assert.Equal(RichEditorLocalization.GetString("MarginWide"), marginLabel!.Text);
         }
         // Detaching the toolbar from the visual tree must unsubscribe from Target so Target does not root it.
-        Assert.Null(typeof(RichEditorToolbar).GetField("_subscribedTarget", NP)!.GetValue(toolbar));
+        Assert.Null(toolbar._subscribedTarget);
     }
 
     [Fact]

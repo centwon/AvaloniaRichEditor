@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Headless;
@@ -15,8 +14,6 @@ namespace AvaloniaRichEditor.Tests;
 // the "move" cursor as if the room were the table — and a selected picture's frame was drawn across the room (2026-11-08).
 public class PageRoomClickTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
     [AvaloniaTheory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -42,16 +39,16 @@ public class PageRoomClickTests
         var host = InteractionHost.Create(ed, 1000, 2600);
         try
         {
-            if (selected) { typeof(RichEditor).GetField("_selectedBlock", NP)!.SetValue(ed, moved); ed.InvalidateVisual(); }
+            if (selected) { ed._selectedBlock = moved; ed.InvalidateVisual(); }
             host.Render();
-            var breaks = (List<double>)typeof(RichEditor).GetMethod("EnsurePageBreaks", NP)!.Invoke(ed, null)!;
+            var breaks = ed.EnsurePageBreaks();
             Assert.True(breaks.Count >= 2, "the second block should start a second page");
             var sliceEnd = ed.MapDocToView(new Point(40, breaks[1] - 0.01));
             var room = ed.TranslatePoint(new Point(sliceEnd.X, sliceEnd.Y + 40), host.Window)!.Value;
 
             host.Window.MouseMove(room);
             host.Pump();
-            var move = typeof(RichEditor).GetProperty("MoveCursor", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
+            var move = RichEditor.MoveCursor;
             Assert.NotSame(move, ed.Cursor);
 
             host.Window.MouseDown(room, MouseButton.Left);
@@ -59,9 +56,9 @@ public class PageRoomClickTests
             host.Window.MouseUp(room, MouseButton.Left);
             host.Pump();
 
-            Assert.False((bool)typeof(RichEditor).GetField("_isResizingImage", NP)!.GetValue(ed)!, "the click started a picture resize");
-            Assert.Null(typeof(RichEditor).GetField("_selectedBlock", NP)!.GetValue(ed));
-            Assert.Null(typeof(RichEditor).GetField("_caretBlock", NP)!.GetValue(ed));
+            Assert.False(ed._isResizingImage, "the click started a picture resize");
+            Assert.Null(ed._selectedBlock);
+            Assert.Null(ed._caretBlock);
         }
         finally { host.Dispose(); }
     }

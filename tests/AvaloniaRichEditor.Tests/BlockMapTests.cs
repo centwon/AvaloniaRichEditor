@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Controls;
@@ -16,9 +15,6 @@ namespace AvaloniaRichEditor.Tests;
 // which is what the code did before) — over a document of every block kind, at points all the way down it.
 public class BlockMapTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-    private static readonly Type T = typeof(RichEditor);
-
     private static Paragraph P(string text, double marginBottom = 0)
     {
         var p = TestHelpers.Para(new Run { Text = text });
@@ -44,20 +40,17 @@ public class BlockMapTests
         ed.Measure(new Size(700, double.PositiveInfinity));
         ed.Arrange(new Rect(0, 0, 700, ed.DesiredSize.Height));
         // A fresh document counts as an edit until a render takes it: the map is (rightly) not used meanwhile.
-        T.GetField("_textChangedPending", NP)!.SetValue(ed, false);
+        ed._textChangedPending = false;
         return ed;
     }
-
-    private static object? Call(RichEditor ed, string name, params object[] args)
-        => T.GetMethod(name, NP)!.Invoke(ed, args);
 
     private static string Describe(object? r) => r switch
     {
         null => "null",
         TextPointer tp => $"{tp.Paragraph?.GetHashCode()}:{tp.Offset}:{tp.AtLineEnd}",
         double d => d.ToString("R"),
-        // The table geometry (a private type): where its rows land, which is what a wrong start would move.
-        _ when r!.GetType().Name == "TableLayout" => string.Join("/", (double[])r.GetType().GetField("RowY")!.GetValue(r)!),
+        // The table geometry: where its rows land, which is what a wrong start would move.
+        RichEditor.TableLayout tl => string.Join("/", tl.RowY),
         System.Runtime.CompilerServices.ITuple t => string.Join(",", Enumerable.Range(0, t.Length).Select(i => Describe(t[i]))),
         _ => $"{r.GetType().Name}#{r.GetHashCode()}",
     };
@@ -65,18 +58,17 @@ public class BlockMapTests
     // Each question, with the map and without it.
     private static (string with, string without) Both(RichEditor ed, Func<object?> ask)
     {
-        var valid = T.GetField("_blockMapValid", NP)!;
         string with = Describe(ask());
-        valid.SetValue(ed, false);
+        ed._blockMapValid = false;
         try { return (with, Describe(ask())); }
-        finally { valid.SetValue(ed, true); }
+        finally { ed._blockMapValid = true; }
     }
 
     [AvaloniaFact]
     public void EveryHitTest_AnswersAlike_WithAndWithoutTheMap()
     {
         var ed = Editor();
-        Assert.True((bool)T.GetMethod("BlockMapUsable", NP)!.Invoke(ed, new object[] { ed.Bounds.Width })!,
+        Assert.True(ed.BlockMapUsable(ed.Bounds.Width),
             "the map is not in use here, so this would compare the old walk with itself");
 
         double height = ed.DesiredSize.Height;
@@ -86,25 +78,29 @@ public class BlockMapTests
             for (double y = -20; y < height + 40; y += 3)
             {
                 var pt = new Point(x, y);
-                foreach (var name in new[] { "GetPositionFromPoint", "GetBlockAtPoint", "GetLinkRunAtPoint", "TableLeftOrTopBorderAtPoint" })
+                foreach (var (name, hit) in new (string, Func<Point, object?>)[]
                 {
-                    var (with, without) = Both(ed, () => Call(ed, name, pt));
+                    ("GetPositionFromPoint", ed.GetPositionFromPoint), ("GetBlockAtPoint", ed.GetBlockAtPoint),
+                    ("GetLinkRunAtPoint", ed.GetLinkRunAtPoint), ("TableLeftOrTopBorderAtPoint", ed.TableLeftOrTopBorderAtPoint),
+                })
+                {
+                    var (with, without) = Both(ed, () => hit(pt));
                     asked++;
                     if (with != without) failures.Add($"{name}({x}, {y}): map {with}, walk {without}");
                 }
-                var (w2, wo2) = Both(ed, () => Call(ed, "BlockAtY", y));
+                var (w2, wo2) = Both(ed, () => ed.BlockAtY(y));
                 if (w2 != wo2) failures.Add($"BlockAtY({y}): map {w2}, walk {wo2}");
             }
         foreach (var block in ed.Document!.Blocks)
         {
             if (block is Paragraph para)
             {
-                var (w, wo) = Both(ed, () => Call(ed, "NextBlockTop", para));
+                var (w, wo) = Both(ed, () => ed.NextBlockTop(para));
                 if (w != wo) failures.Add($"NextBlockTop: map {w}, walk {wo}");
             }
             else if (block is TableBlock tb)
             {
-                var (w, wo) = Both(ed, () => Call(ed, "GetTableRect", tb));
+                var (w, wo) = Both(ed, () => ed.GetTableRect(tb));
                 if (w != wo) failures.Add($"GetTableRect: map {w}, walk {wo}");
             }
         }
@@ -117,8 +113,7 @@ public class BlockMapTests
     public void AnEditOrAnInvalidatedMeasure_StopsTheMapUntilTheNextMeasure()
     {
         var ed = Editor();
-        var usable = T.GetMethod("BlockMapUsable", NP)!;
-        bool Usable() => (bool)usable.Invoke(ed, new object[] { ed.Bounds.Width })!;
+        bool Usable() => ed.BlockMapUsable(ed.Bounds.Width);
         Assert.True(Usable());
 
         ed.InvalidateMeasure();
@@ -126,7 +121,7 @@ public class BlockMapTests
         ed.Measure(new Size(700, double.PositiveInfinity));
         Assert.True(Usable());
 
-        T.GetField("_textChangedPending", NP)!.SetValue(ed, true); // what every edit raises before it changes anything
+        ed._textChangedPending = true; // what every edit raises before it changes anything
         Assert.False(Usable());
     }
 }

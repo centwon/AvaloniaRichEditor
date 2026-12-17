@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Controls;
@@ -14,11 +13,10 @@ namespace AvaloniaRichEditor.Tests;
 // nothing. Hosts are disposed: an attached toolbar stays subscribed to the static LanguageChanged (FindBarTests).
 public class ToolbarFindButtonTests : IDisposable
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
     private readonly List<InteractionHost> _hosts = new();
     public void Dispose() { foreach (var h in _hosts) h.Dispose(); }
 
-    private static Control? FindButton(RichEditorToolbar tb) => (Control?)typeof(RichEditorToolbar).GetField("_findBtn", NP)!.GetValue(tb);
+    private static Control? FindButton(RichEditorToolbar tb) => tb._findBtn;
 
     private static FlowDocument Doc() => new() { Blocks = { new Paragraph { Inlines = { new Run { Text = "apple banana" } } } } };
 
@@ -48,7 +46,7 @@ public class ToolbarFindButtonTests : IDisposable
 
         host.ClickControl(btn);
 
-        var bar = (Border)typeof(RichEditorView).GetField("_findBarHost", NP)!.GetValue(view)!;
+        var bar = view._findBarHost;
         Assert.True(bar.IsVisible, "the toolbar's Find button did not open the find bar");
     }
 

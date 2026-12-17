@@ -1,4 +1,3 @@
-using System.Reflection;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Controls;
@@ -47,7 +46,7 @@ public class ViewModeTests
     {
         var ed = new RichEditor { Document = A4Doc() };
         var tb = new RichEditorToolbar { Target = ed, ToolbarLevel = ToolbarLevel.Maximum };
-        object? Paper() => typeof(RichEditorToolbar).GetField("_paperCombo", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(tb);
+        object? Paper() => tb._paperCombo;
 
         Assert.Null(Paper());
         ed.ViewMode = RichEditorViewMode.Page;

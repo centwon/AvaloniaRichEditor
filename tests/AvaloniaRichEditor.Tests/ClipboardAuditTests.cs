@@ -1,6 +1,5 @@
 using System.Linq;
 using System.Threading.Tasks;
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -52,8 +51,7 @@ public class ClipboardAuditTests
         host.Render();
         host.Editor.FindNext("spaced", true);
 
-        var copy = (FlowDocument)typeof(RichEditor).GetMethod("BuildSelectionDocument",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(host.Editor, null)!;
+        var copy = host.Editor.BuildSelectionDocument()!;
 
         var cp = Assert.IsType<Paragraph>(Assert.Single(copy.Blocks));
         Assert.Equal((20.0, 12.0), (cp.MarginTop, cp.MarginBottom));

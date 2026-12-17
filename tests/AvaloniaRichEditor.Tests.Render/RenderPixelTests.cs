@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Headless.XUnit;
@@ -290,9 +289,9 @@ public partial class RenderPixelTests
         int unselected = ColouredCount(Render(ed, w, h), w, h);
 
         // Place the caret in the inner table's first cell, then stage up: cell -> inner table.
-        foreach (var name in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            typeof(RichEditor).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!
-                .SetValue(ed, new TextPointer(inner.Cells[0][0].Para, 0));
+        ed._caretPosition = new TextPointer(inner.Cells[0][0].Para, 0);
+        ed._selectionStart = new TextPointer(inner.Cells[0][0].Para, 0);
+        ed._selectionEnd = new TextPointer(inner.Cells[0][0].Para, 0);
         for (int i = 0; i < 2; i++)
             ed.RaiseEvent(new Avalonia.Input.KeyEventArgs
             {

@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Headless.XUnit;
@@ -60,8 +59,7 @@ public class PictureOutlineRenderTests
         // Selecting a picture is a pointer gesture; the field behind it is private, so the test sets it the
         // way the other render tests reach internals — by reflection.
         if (selected)
-            typeof(RichEditor).GetField("_selectedBlock", BindingFlags.NonPublic | BindingFlags.Instance)!
-                .SetValue(ed, img);
+            ed._selectedBlock = img;
 
         ed.Measure(new Size(W, double.PositiveInfinity));
         ed.Arrange(new Rect(0, 0, W, H));
@@ -100,7 +98,7 @@ public class PictureOutlineRenderTests
         img.SetImageData(SolidBmp(PicW, PicH), "image/bmp");
         doc.Blocks.Add(img);
         ed.Document = doc;
-        typeof(RichEditor).GetField("_selectedBlock", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(ed, img);
+        ed._selectedBlock = img;
 
         int paperH = (int)ed.GetPaperPixelSize().Height, h = 2 * paperH + 40;
         ed.Measure(new Size(w, double.PositiveInfinity));

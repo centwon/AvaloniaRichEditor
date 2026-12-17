@@ -1,4 +1,3 @@
-using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -71,9 +70,8 @@ public class ReadOnlyFocusTests
     [InlineData("\\\\attacker\\share\\payload.exe")]
     public void OpenUrl_LaunchesNothingButWebSchemes(string url)
     {
-        var m = typeof(RichEditor).GetMethod("OpenUrl", BindingFlags.NonPublic | BindingFlags.Static)!;
         // Returning without launching is the contract; anything thrown would mean it tried.
-        var ex = Record.Exception(() => m.Invoke(null, new object[] { url }));
+        var ex = Record.Exception(() => RichEditor.OpenUrl(url));
         Assert.Null(ex);
     }
 }

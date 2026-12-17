@@ -18,17 +18,11 @@ namespace AvaloniaRichEditor.Tests;
 // PositionOrder puts a cell position, for its host, between the table's offset and the next.
 public class SelectionPositionOrderTests(ITestOutputHelper output)
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-    private static readonly Type Ed = typeof(RichEditor);
-
-    private static object? Call(RichEditor ed, string name, params object[] args)
-        => Ed.GetMethod(name, NP, args.Select(a => a.GetType()).ToArray())!.Invoke(ed, args);
-
     private static void SetSelection(RichEditor ed, TextPointer anchor, TextPointer active)
     {
-        Ed.GetField("_caretPosition", NP)!.SetValue(ed, active);
-        Ed.GetField("_selectionStart", NP)!.SetValue(ed, anchor);
-        Ed.GetField("_selectionEnd", NP)!.SetValue(ed, active);
+        ed._caretPosition = active;
+        ed._selectionStart = anchor;
+        ed._selectionEnd = active;
     }
 
     private static (RichEditor ed, Paragraph host, TableBlock t) InlineTableLine()
@@ -95,7 +89,7 @@ public class SelectionPositionOrderTests(ITestOutputHelper output)
         Assert.Equal("b\n\nc", range.GetText());
         Assert.Equal(2, range.GetRichInlines().Count(i => i is Run { Text: "\n" }));
         SetSelection(ed, new TextPointer(ps[0], 1), new TextPointer(ps[2], 1));
-        var html = (FlowDocument)Ed.GetMethod("BuildSelectionDocument", NP)!.Invoke(ed, null)!;
+        var html = ed.BuildSelectionDocument()!;
         Assert.Equal(3, html.Blocks.Count);
     }
 
@@ -188,14 +182,14 @@ public class SelectionPositionOrderTests(ITestOutputHelper output)
     // rectangle, the captured blocks, or the range's inlines.
     private static Dictionary<char, int> CopiedLetters(RichEditor ed, TextRange range)
     {
-        if (Ed.GetMethod("SelectedWholeTable", NP)!.Invoke(ed, null) is TableBlock whole) return Letters(new Block[] { whole });
-        if (Ed.GetMethod("CellBlockTable", NP)!.Invoke(ed, null) is TableBlock cbt
-            && Ed.GetMethod("SelectedCellRange", NP)!.Invoke(ed, new object[] { cbt }) is { } rg)
+        if (ed.SelectedWholeTable() is TableBlock whole) return Letters(new Block[] { whole });
+        if (ed.CellBlockTable() is TableBlock cbt
+            && ed.SelectedCellRange(cbt) is { } rg)
         {
-            var block = (TableBlock)Ed.GetMethod("CellBlockAsTable", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, new[] { cbt, rg })!;
+            var block = RichEditor.CellBlockAsTable(cbt, rg);
             return Letters(new Block[] { block });
         }
-        if (Ed.GetMethod("CaptureBlockStructure", NP)!.Invoke(ed, new object[] { range }) is List<Block> blocks) return Letters(blocks);
+        if (ed.CaptureBlockStructure(range) is List<Block> blocks) return Letters(blocks);
         return LettersOfInlines(range.GetRichInlines());
     }
 
@@ -219,7 +213,7 @@ public class SelectionPositionOrderTests(ITestOutputHelper output)
             for (int trial = 0; trial < RangesPerDocument && failures.Count < 8; trial++)
             {
                 var ed = new RichEditor { Document = template.Clone() };
-                var paras = (List<Paragraph>)Ed.GetMethod("GetAllParagraphsInOrder", NP, Type.EmptyTypes)!.Invoke(ed, null)!;
+                var paras = ed.GetAllParagraphsInOrder();
                 TextPointer Pick()
                 {
                     var p = paras[rng.Next(paras.Count)];

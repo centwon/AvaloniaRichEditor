@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using Avalonia;
 using Avalonia.Headless.XUnit;
@@ -20,7 +19,6 @@ namespace AvaloniaRichEditor.Tests;
 // a billion cells, a picture header that claims gigabytes. Plus a selection that deleted a line it never reached.
 public class Round35AuditTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
     private static string Png1x1 => "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
     private static IEnumerable<TableBlock> AllTables(FlowDocument doc)
@@ -56,9 +54,9 @@ public class Round35AuditTests
         var host = InteractionHost.Create(new RichEditor { Document = doc, PageSize = RichEditorPageSize.Continuous });
         var ed = host.Editor;
         var p0 = (Paragraph)ed.Document!.Blocks[0];
-        typeof(RichEditor).GetField("_caretPosition", NP)!.SetValue(ed, new TextPointer(p0, 2));
-        typeof(RichEditor).GetField("_selectionStart", NP)!.SetValue(ed, new TextPointer(p0, 2));
-        typeof(RichEditor).GetField("_selectionEnd", NP)!.SetValue(ed, new TextPointer(p0, 2));
+        ed._caretPosition = new TextPointer(p0, 2);
+        ed._selectionStart = new TextPointer(p0, 2);
+        ed._selectionEnd = new TextPointer(p0, 2);
         for (int i = 0; i < 3 + 1 + 1 + 4; i++) host.Key(Key.Right, RawInputModifiers.Shift); // "llo", the break, into the cell, "cell"
         Assert.Same(cell, host.Caret.Paragraph); // precondition: the selection really ends inside the cell
         Assert.Equal(4, host.Caret.Offset);
@@ -83,7 +81,7 @@ public class Round35AuditTests
         doc.Blocks.Clear();
         doc.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "hello" } } });
         doc.Blocks.Add(host);
-        typeof(RichEditor).GetMethod("UpdateParents", NP)!.Invoke(new RichEditor(), [doc]);
+        (new RichEditor()).UpdateParents(doc);
         var range = new TextRange(new TextPointer((Paragraph)doc.Blocks[0], 2), new TextPointer(cell, 4));
 
         string copied = range.GetText();
@@ -353,7 +351,7 @@ public class Round35AuditTests
         Assert.Empty(AllTables(ed.Document!));
         var host = InteractionHost.Create(ed);
         host.Render();
-        typeof(RichEditor).GetField("_caretPosition", NP)!.SetValue(ed, new TextPointer((Paragraph)ed.Document!.Blocks[0], 0));
+        ed._caretPosition = new TextPointer((Paragraph)ed.Document!.Blocks[0], 0);
         Assert.Null(Record.Exception(() => { for (int i = 0; i < 12; i++) host.Key(Key.Right); for (int i = 0; i < 12; i++) host.Key(Key.Left); }));
     }
 

@@ -1,5 +1,4 @@
 using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Controls;
@@ -12,7 +11,6 @@ namespace AvaloniaRichEditor.Tests;
 // with what the built-in context menu uses internally.
 public class HyperlinkApiTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
     private const string Url = "https://example.com/";
 
     private static RichEditor Editor(RichEditorViewMode mode = RichEditorViewMode.Continuous)
@@ -31,19 +29,18 @@ public class HyperlinkApiTests
     private static void Select(RichEditor ed, int from, int to)
     {
         var p = First(ed);
-        typeof(RichEditor).GetField("_selectionStart", NP)!.SetValue(ed, new TextPointer(p, from));
-        typeof(RichEditor).GetField("_selectionEnd", NP)!.SetValue(ed, new TextPointer(p, to));
-        typeof(RichEditor).GetField("_caretPosition", NP)!.SetValue(ed, new TextPointer(p, to));
+        ed._selectionStart = new TextPointer(p, from);
+        ed._selectionEnd = new TextPointer(p, to);
+        ed._caretPosition = new TextPointer(p, to);
     }
 
     // A point on the link in the editor's own space (what e.GetPosition(editor) gives a host): found in
     // document space with the internal hit test, then mapped to the view the way pointer input arrives.
     private static Point PointOnLink(RichEditor ed)
     {
-        var hit = typeof(RichEditor).GetMethod("GetLinkRunAtPoint", NP)!;
         for (double y = 0; y < 400; y += 2)
             for (double x = 0; x < 300; x += 2)
-                if (hit.Invoke(ed, new object[] { new Point(x, y) }) != null)
+                if (ed.GetLinkRunAtPoint(new Point(x, y)) != null)
                     return ed.MapDocToView(new Point(x + 4, y + 4));
         throw new Xunit.Sdk.XunitException("no link found");
     }

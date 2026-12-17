@@ -12,6 +12,8 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
 
 ## ✅ 현재 상태 (2026-12-17)
 
+- **테스트의 비공개 반사 접근 → `internal` 직접 접근**(2026-12-17, 미릴리스 — 공개 API·동작 변경 없음): 테스트 94개 파일의 `BindingFlags.NonPublic` 반사(`GetField`/`GetMethod`/`GetNestedType` + 문자열 이름 헬퍼)를 직접 멤버 접근으로 바꿨다. 라이브러리는 그 멤버들만 `private`→`internal`(한 단어 교체 132줄 — `InternalsVisibleTo`는 이미 있음, `PdfFontSubsetter.PdfObject`/`HarfBuzz`·`RichEditor.TableLayout`/`LayoutEntry` 중첩 타입 포함). 이름을 바꾸면 이제 컴파일러가 잡는다. 남긴 반사는 메타데이터 검사뿐(`HarfBuzz` DllImport 호출 규약, 브러시 스레드 친화성의 정적 필드 열거).
+
 - **HTML 소프트 줄바꿈 뒤 공백 왕복**(2026-12-17, 미릴리스 — API 변경 없음): 퍼즈 시드 20000의 14192·19657(`main` `2b6ee1d`에서도 실패)이 같은 원인이었다. `"\n "`이 `<br/> `로 나가 줄 머리 공백이 HTML에서 접히고, run에 그 뒤가 없으면 `<br>` 뒤 whitespace-only 노드라 리더가 구분자로 버렸다. 따로 있던 `" "` run은 1회차에 `&nbsp;`로 살았다가 리더가 `"\n "`으로 합쳐 2회차에 사라졌다. `PreserveDroppableSpaces`가 줄바꿈 **앞** 공백처럼 **뒤** 공백도 `&nbsp;`로 쓴다. `AuditFix2Tests` 2건(한 run·분리 run), 수정 빼면 2건 빨강. WinUI 포트에도 같은 결함이 있어 같은 수정(centwon/WinUIRichEditor#102, 병합) — 포트 퍼즈 생성기는 이 모양에 안 닿음.
 - **HTML 목록 번호 모양 왕복**(2026-12-17, 미릴리스 — API 변경 없음): `HtmlDocumentFormatter.Writer.cs`의 `ListNesting.Sync`가 같은 수준·같은 종류면 열린 `<ol>`을 재사용해, 번호 모양만 다른 이웃 항목(`a)` 다음 `1.`)이 앞 항목의 `list-style-type`으로 돌아왔다. 열린 목록마다 쓴 CSS 값을 기억하고 다르면 닫고 새로 연다(같게 쓰는 마커끼리는 한 목록, 셀도 같은 작성기). WinUI 포트 퍼즈 시드 13779(시드 20000)에서 발견 — 포트 centwon/WinUIRichEditor#101과 같은 수정. `ListMarkerTests` 2건(본문·셀), 수정 빼면 2건 빨강.
 - **#115·#116 검토 — 작은 약점 2건**(2026-12-16, 미릴리스): ① `PdfFontSubsetter.FindDictionaryEnd`가 `<ab>>>`처럼 딕셔너리 끝 직전의 16진 문자열 `>`를 닫는 `>>`로 읽어 스트림을 못 찾던 것 — 16진 문자열을 건너뜀(Skia 출력엔 없지만 파서 정확성). ② #115가 `ImageMime.Safe`를 허용 목록으로 좁히며 ICO를 빼 `image/x-icon`이 저장 때 `image/png`로 바뀌던 것 — ICO 두 형식 허용(1.4.1·포트와 같은 바이트, `Detect`는 그대로). `AuditV2FixesTests` 3건.
@@ -242,7 +244,7 @@ G2(문단 순회 워커 재귀화) · 1.0 준비 P1~P5(상호작용 테스트 �
 
 **0. 지금 열린 것 (2026-12-15)**
 - **할 일(이슈 #114 답변 보류)**: 코드는 `main` 병합 완료(다음 마이너 릴리스 대상). 이슈 #114 답변 코멘트 게시만 보류 중(버전 번호 미지정 문구 확정: `"are now implemented and queued for the next minor release:"`).
-- **할 일(감사 후속 중기 리팩토링 잔여)**: `RichEditor` 상호작용 상태 머신 분리, 테스트 `BindingFlags.NonPublic`→`internal` 전환(`RtfDocumentFormatter`/`HtmlDocumentFormatter` Writer 분할·`InteractionHost` 자동 정리는 P2에서 완료).
+- **할 일(감사 후속 중기 리팩토링 잔여)**: `RichEditor` 상호작용 상태 머신 분리(1.x는 결함 수정만이라 KanuDoc 쪽 후보 — 미결정). 테스트 `BindingFlags.NonPublic`→`internal` 전환은 끝(2026-12-17, 위 현재 상태). (`RtfDocumentFormatter`/`HtmlDocumentFormatter` Writer 분할·`InteractionHost` 자동 정리는 P2에서 완료.)
 - 실기 확인 대기(헤드리스 테스트 없음): 쪽 보기 세 항목·셀 안 표 클릭 화면 튐(11-09), 인라인·셀 안 표 테두리 클릭의 파란 틀과
   그 뒤 키·셀 블록 Ctrl+X·여러 문단 Tab(11-09), 선택 텍스트 끌어 옮기기/복사(#92).
 - 정리: 병합 끝난 로컬 브랜치 다수, 원격 `fix/save-failures-2026-11-08`·`fix/backport-1x-2026-11-09`(자동 모드에서 삭제 막힘).

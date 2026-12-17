@@ -1,5 +1,4 @@
 using System.Linq;
-using System.Reflection;
 using System.Threading.Tasks;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
@@ -14,13 +13,11 @@ namespace AvaloniaRichEditor.Tests;
 // own toolbar calls, the viewer caret, the view's forwarders, the toolbar's bindable properties and two model helpers.
 public class HostApiParityTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
     private static void Select(RichEditor ed, Paragraph p, int s, int e)
     {
-        typeof(RichEditor).GetField("_selectionStart", NP)!.SetValue(ed, new TextPointer(p, s));
-        typeof(RichEditor).GetField("_selectionEnd", NP)!.SetValue(ed, new TextPointer(p, e));
-        typeof(RichEditor).GetField("_caretPosition", NP)!.SetValue(ed, new TextPointer(p, e));
+        ed._selectionStart = new TextPointer(p, s);
+        ed._selectionEnd = new TextPointer(p, e);
+        ed._caretPosition = new TextPointer(p, e);
     }
 
     private static string Text(Paragraph p) => string.Concat(p.Inlines.OfType<Run>().Select(r => r.Text));
@@ -96,7 +93,7 @@ public class HostApiParityTests
 
         Select(ed, p, 0, 3);
         Assert.False(ed.HasBlockSelection);
-        typeof(RichEditor).GetField("_selectedBlock", NP)!.SetValue(ed, img);
+        ed._selectedBlock = img;
         Assert.True(ed.HasBlockSelection);
     }
 
@@ -136,16 +133,15 @@ public class HostApiParityTests
     public void ShowCaretWhenReadOnly_KeepsTheCaretOn_InAViewer()
     {
         var ed = new RichEditor { Document = new FlowDocument { Blocks = { new Paragraph { Inlines = { new Run { Text = "x" } } } } } };
-        var visible = typeof(RichEditor).GetField("_isCaretVisible", NP)!;
 
         ed.IsReadOnly = true;
-        Assert.False((bool)visible.GetValue(ed)!);
+        Assert.False(ed._isCaretVisible);
         ed.ShowCaretWhenReadOnly = true;
-        Assert.True((bool)visible.GetValue(ed)!);
+        Assert.True(ed._isCaretVisible);
 
         ed.IsReadOnly = false;
         ed.IsReadOnly = true; // made a viewer again with the caret asked for
-        Assert.True((bool)visible.GetValue(ed)!);
+        Assert.True(ed._isCaretVisible);
     }
 
     [AvaloniaFact]

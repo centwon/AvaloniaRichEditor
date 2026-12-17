@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Controls;
@@ -33,11 +32,6 @@ public class LayoutInvalidationTests
         ed.Measure(new Size(Width, double.PositiveInfinity));
         return ed.DesiredSize.Height;
     }
-
-    private static void Invoke(RichEditor ed, string method, params object?[] args)
-        => typeof(RichEditor)
-            .GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!
-            .Invoke(ed, args);
 
     // Row/column structure has no editor-level public API — only the context menu reaches it — so this
     // drives the same private entry points the menu items call (as DocumentInvariantFuzzTests does).
@@ -88,7 +82,7 @@ public class LayoutInvalidationTests
         double before = Measure(ed);
         Assert.True(ed.IsMeasureValid);
 
-        Invoke(ed, "TableInsertRow", tb, 1);
+        ed.TableInsertRow(tb, 1);
 
         Assert.False(ed.IsMeasureValid);
         Assert.True(Measure(ed) > before, "a new row must make the document taller");
@@ -100,7 +94,7 @@ public class LayoutInvalidationTests
         var (ed, tb) = TableEditor(rows: 3);
         double before = Measure(ed);
 
-        Invoke(ed, "TableDeleteRow", tb, 1);
+        ed.TableDeleteRow(tb, 1);
 
         Assert.False(ed.IsMeasureValid);
         Assert.True(Measure(ed) < before, "a deleted row must make the document shorter");
@@ -116,7 +110,7 @@ public class LayoutInvalidationTests
         var (ed, tb) = TableEditor(rows: 1, cols: 1);
         double before = Measure(ed);
 
-        Invoke(ed, "TableInsertColumn", tb, 1);
+        ed.TableInsertColumn(tb, 1);
 
         Assert.False(ed.IsMeasureValid);
         Assert.Equal(before, Measure(ed), 3); // documents the no-height-change case, not an oversight
@@ -130,7 +124,7 @@ public class LayoutInvalidationTests
         tb.Cells[0][0].Para.Inlines.Add(new Run { Text = new string('x', 200) });
         double before = Measure(ed);
 
-        Invoke(ed, "TableDeleteColumn", tb, 0);
+        ed.TableDeleteColumn(tb, 0);
 
         Assert.False(ed.IsMeasureValid);
         Assert.True(Measure(ed) < before, "losing the tall column must make the document shorter");
@@ -144,7 +138,7 @@ public class LayoutInvalidationTests
         var ed = ImageEditor(out var img);
         double before = Measure(ed);
 
-        Invoke(ed, "ScaleImageSize", img, 2.0);
+        ed.ScaleImageSize(img, 2.0);
 
         Assert.Equal(200, img.Height, 3);
         Assert.False(ed.IsMeasureValid);
@@ -157,7 +151,7 @@ public class LayoutInvalidationTests
         var ed = ImageEditor(out var img);
         double before = Measure(ed);
 
-        Invoke(ed, "ResetImageSize", img);
+        ed.ResetImageSize(img);
 
         Assert.False(ed.IsMeasureValid);
         Assert.True(Measure(ed) < before, "natural size is smaller than the 100pt display size here");
@@ -169,7 +163,7 @@ public class LayoutInvalidationTests
         var ed = InlineImageEditor(out var img);
         double before = Measure(ed);
 
-        Invoke(ed, "ScaleInlineImageSize", img, 2.0);
+        ed.ScaleInlineImageSize(img, 2.0);
 
         Assert.Equal(200, img.Height, 3);
         Assert.False(ed.IsMeasureValid);
@@ -182,7 +176,7 @@ public class LayoutInvalidationTests
         var ed = InlineImageEditor(out var img);
         double before = Measure(ed);
 
-        Invoke(ed, "ResetInlineImageSize", img);
+        ed.ResetInlineImageSize(img);
 
         Assert.False(ed.IsMeasureValid);
         Assert.True(Measure(ed) < before, "the line box shrinks back to the text's own height");

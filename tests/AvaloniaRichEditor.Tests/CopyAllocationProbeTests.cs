@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Controls;
 using AvaloniaRichEditor.Documents;
@@ -56,11 +55,10 @@ public class CopyAllocationProbeTests(ITestOutputHelper output)
         const int size = 10 * Mb;
         var ed = new RichEditor();
         var doc = DocWithPicture(size);
-        var buildHtml = typeof(RichEditor).GetMethod("BuildSelectionHtml", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
         string? html = null, rtf = null;
         byte[]? payload = null;
-        long aHtml = Measure(() => html = (string)buildHtml.Invoke(ed, [doc])!);
+        long aHtml = Measure(() => html = ed.BuildSelectionHtml(doc));
         long aCf = 0; // the copy path no longer makes the envelope a string (BuildCfHtmlBytes)
         long aUtf8 = Measure(() => payload = RichEditor.BuildCfHtmlBytes(html!));
         long aRtf = Measure(() => rtf = RtfDocumentFormatter.Write(doc));

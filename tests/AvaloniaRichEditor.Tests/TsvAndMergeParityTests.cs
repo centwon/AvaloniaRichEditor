@@ -1,5 +1,4 @@
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Controls;
@@ -13,17 +12,15 @@ namespace AvaloniaRichEditor.Tests;
 // outside the table as WinUI, merging cells as WinUI (join on one line only when every merged cell is one paragraph).
 public class TsvAndMergeParityTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
     private static void Select(RichEditor ed, Paragraph sPara, int sOff, Paragraph ePara, int eOff)
     {
-        typeof(RichEditor).GetField("_selectionStart", NP)!.SetValue(ed, new TextPointer(sPara, sOff));
-        typeof(RichEditor).GetField("_selectionEnd", NP)!.SetValue(ed, new TextPointer(ePara, eOff));
-        typeof(RichEditor).GetField("_caretPosition", NP)!.SetValue(ed, new TextPointer(ePara, eOff));
+        ed._selectionStart = new TextPointer(sPara, sOff);
+        ed._selectionEnd = new TextPointer(ePara, eOff);
+        ed._caretPosition = new TextPointer(ePara, eOff);
     }
 
     private static void PasteTsv(RichEditor ed, string text)
-        => typeof(RichEditor).GetMethod("InsertTableFromTsv", NP)!.Invoke(ed, new object[] { text });
+        => ed.InsertTableFromTsv(text);
 
     private static string Text(Paragraph p) => string.Concat(p.Inlines.OfType<Run>().Select(r => r.Text));
 

@@ -1,4 +1,3 @@
-using System.Linq;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using AvaloniaRichEditor.Controls;
@@ -16,10 +15,9 @@ public class BlockSelectBeforeDeleteTests
 
     private static void PlaceCaret(RichEditor ed, Paragraph p, int offset)
     {
-        var f = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-        typeof(RichEditor).GetField("_caretPosition", f)!.SetValue(ed, new TextPointer(p, offset));
-        typeof(RichEditor).GetField("_selectionStart", f)!.SetValue(ed, new TextPointer(p, offset));
-        typeof(RichEditor).GetField("_selectionEnd", f)!.SetValue(ed, new TextPointer(p, offset));
+        ed._caretPosition = new TextPointer(p, offset);
+        ed._selectionStart = new TextPointer(p, offset);
+        ed._selectionEnd = new TextPointer(p, offset);
     }
 
     private static (RichEditor ed, Paragraph before, Block block, Paragraph after) Doc(Block block)

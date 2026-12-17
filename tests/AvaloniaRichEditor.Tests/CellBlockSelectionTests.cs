@@ -25,18 +25,14 @@ public class CellBlockSelectionTests
         rtb.Render(ed);
     }
 
-    private static void SetField(RichEditor ed, string name, object? v)
-        => typeof(RichEditor).GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .SetValue(ed, v);
-
     // Reproduces what a drag across cells leaves behind: the two endpoints at partial offsets inside the
     // corner cells of `tb` (exactly the case that used to leak). That alone is the cell block.
     private static void DragAcrossCells(RichEditor ed, TableBlock tb,
         Paragraph from, int fromOff, Paragraph to, int toOff)
     {
-        SetField(ed, "_selectionStart", new TextPointer(from, fromOff));
-        SetField(ed, "_selectionEnd", new TextPointer(to, toOff));
-        SetField(ed, "_caretPosition", new TextPointer(to, toOff));
+        ed._selectionStart = new TextPointer(from, fromOff);
+        ed._selectionEnd = new TextPointer(to, toOff);
+        ed._caretPosition = new TextPointer(to, toOff);
     }
 
     private static string CellText(TableCell c)
@@ -162,8 +158,7 @@ public class CellBlockSelectionTests
 
     // The "Select Cell" entry point (context menu, or a click while in cell mode).
     private static void SelectCellAsBlock(RichEditor ed, TableBlock tb, TableCell cell)
-        => typeof(RichEditor).GetMethod("SelectCellAsBlock", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .Invoke(ed, new object[] { tb, cell, false });
+        => ed.SelectCellAsBlock(tb, cell, false);
 
     // Selecting a single cell is a real one-cell block: the commands treat it as a unit.
     // SelectedCellRange used to return null for a single cell outright, so nothing could act on one.
@@ -213,22 +208,18 @@ public class CellBlockSelectionTests
 
     private static void Caret(RichEditor ed, Paragraph p, int offset)
     {
-        SetField(ed, "_caretPosition", new TextPointer(p, offset));
-        SetField(ed, "_selectionStart", new TextPointer(p, offset));
-        SetField(ed, "_selectionEnd", new TextPointer(p, offset));
+        ed._caretPosition = new TextPointer(p, offset);
+        ed._selectionStart = new TextPointer(p, offset);
+        ed._selectionEnd = new TextPointer(p, offset);
     }
 
     // The block the renderer fills (SelectedCellRange), asserted together with the one the commands act on
     // (SelectedCellsBlock): the two used to disagree.
     private static void AssertBlock(RichEditor ed, TableBlock tb, (int r0, int c0, int r1, int c1)? expected)
     {
-        var painted = ((int, int, int, int)?)typeof(RichEditor)
-            .GetMethod("SelectedCellRange", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .Invoke(ed, new object[] { tb });
+        var painted = ((int, int, int, int)?)ed.SelectedCellRange(tb);
         Assert.Equal(expected, painted);
-        var operated = typeof(RichEditor)
-            .GetMethod("SelectedCellsBlock", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .Invoke(ed, null);
+        var operated = ed.SelectedCellsBlock();
         Assert.Equal(expected != null, operated != null);
     }
 
@@ -329,12 +320,9 @@ public class CellBlockSelectionTests
 
     private static List<Block>? CopyNow(RichEditor ed)
     {
-        var slot = typeof(RichEditor).GetField("_internalClipboardBlocks",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
-        slot.SetValue(null, null); // static: a previous test's copy must not pass for this one
-        typeof(RichEditor).GetMethod("CopySelectionToClipboard",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(ed, null);
-        return (List<Block>?)slot.GetValue(null);
+        RichEditor._internalClipboardBlocks = null; // static: a previous test's copy must not pass for this one
+        ed.CopySelectionToClipboard();
+        return RichEditor._internalClipboardBlocks;
     }
 
     // Copy takes a cell block as the rectangle it paints — a one-cell block as a 1×1 table, which pastes back as
@@ -397,9 +385,9 @@ public class CellBlockSelectionTests
         var (ed, tb) = Grid(1, 2);
         var cell = tb.Cells[0][0];
         ((Run)cell.Para.Inlines[0]).Text = "abcd";
-        SetField(ed, "_selectionStart", new TextPointer(cell.Para, 1));
-        SetField(ed, "_selectionEnd", new TextPointer(cell.Para, 3));
-        SetField(ed, "_caretPosition", new TextPointer(cell.Para, 3));
+        ed._selectionStart = new TextPointer(cell.Para, 1);
+        ed._selectionEnd = new TextPointer(cell.Para, 3);
+        ed._caretPosition = new TextPointer(cell.Para, 3);
 
         ed.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Delete });
 

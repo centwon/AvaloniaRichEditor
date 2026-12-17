@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Linq;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Headless.XUnit;
@@ -20,8 +19,6 @@ namespace AvaloniaRichEditor.Tests;
 // last one; the tests fire the timer's tick directly instead of waiting.
 public class LayoutCachePruneTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
     private static void Render(RichEditor ed, double w = 400)
     {
         ed.Measure(new Size(w, double.PositiveInfinity));
@@ -31,7 +28,7 @@ public class LayoutCachePruneTests
         Dispatcher.UIThread.RunJobs();
     }
 
-    private static IDictionary Cache(RichEditor ed) => (IDictionary)typeof(RichEditor).GetField("_layoutCache", NP)!.GetValue(ed)!;
+    private static IDictionary Cache(RichEditor ed) => ed._layoutCache;
     private static void SelectAll(RichEditor ed) => ed.SelectAll();
 
     private static RichEditor Editor(int paragraphs, bool withPicture = false)

@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
@@ -23,7 +22,6 @@ namespace AvaloniaRichEditor.Tests;
 public class CaretHeadingSizeTests
 {
     private const double W = 600, H = 800;
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
 
     // The rendered caret's height at offset 2 of a one-paragraph document.
     private static double CaretHeight(int heading, double size)
@@ -34,11 +32,11 @@ public class CaretHeadingSizeTests
         p.Inlines.Add(new Run { Text = "Mxg Mxg", FontSize = size });
         doc.Blocks.Add(p);
         ed.Document = doc;
-        typeof(RichEditor).GetField("_caretPosition", NP)!.SetValue(ed, new TextPointer(p, 2));
+        ed._caretPosition = new TextPointer(p, 2);
         ed.Measure(new Size(W, double.PositiveInfinity));
         ed.Arrange(new Rect(0, 0, W, H));
         new RenderTargetBitmap(new PixelSize((int)W, (int)H)).Render(ed);
-        return (double)typeof(RichEditor).GetField("_lastCaretHeight", NP)!.GetValue(ed)!;
+        return ed._lastCaretHeight;
     }
 
     // Before an image at a paragraph's start the caret is sized for the text typed there — the run AFTER
@@ -55,11 +53,11 @@ public class CaretHeadingSizeTests
         p.Inlines.Add(new Run { Text = "Mxg", FontSize = 12 });
         doc.Blocks.Add(p);
         ed.Document = doc;
-        typeof(RichEditor).GetField("_caretPosition", NP)!.SetValue(ed, new TextPointer(p, 0));
+        ed._caretPosition = new TextPointer(p, 0);
         ed.Measure(new Size(W, double.PositiveInfinity));
         ed.Arrange(new Rect(0, 0, W, H));
         new RenderTargetBitmap(new PixelSize((int)W, (int)H)).Render(ed);
-        double beforeImage = (double)typeof(RichEditor).GetField("_lastCaretHeight", NP)!.GetValue(ed)!;
+        double beforeImage = ed._lastCaretHeight;
         double reference = CaretHeight(0, 36);
         Assert.True(Math.Abs(beforeImage - reference) < 0.5,
             $"caret before the image {beforeImage:0.0}, a 36pt run's caret {reference:0.0}");

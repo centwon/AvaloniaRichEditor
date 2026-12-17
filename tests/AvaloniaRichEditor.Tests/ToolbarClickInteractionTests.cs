@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -38,8 +37,7 @@ public class ToolbarClickInteractionTests : IDisposable
     }
 
     private static Button Bold(RichEditorToolbar toolbar)
-        => (Button)typeof(RichEditorToolbar)
-            .GetField("_boldBtn", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(toolbar)!;
+        => toolbar._boldBtn!;
 
     private static IEnumerable<Button> Buttons(RichEditorToolbar toolbar)
         => toolbar.GetLogicalDescendants().OfType<Button>();

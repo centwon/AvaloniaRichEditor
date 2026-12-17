@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -18,8 +17,6 @@ namespace AvaloniaRichEditor.Tests;
 // Measured on the surface, the row grows by exactly the pointer's travel, whatever the pages do.
 public class RowResizePageViewTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
     [AvaloniaFact]
     public void ARowDraggedPastThePage_GrowsSteadily()
     {
@@ -36,7 +33,7 @@ public class RowResizePageViewTests
         try
         {
             host.Render();
-            var bounds = (List<(Rect rect, TableBlock tb, int rowIndex, double height)>)typeof(RichEditor).GetField("_rowBoundaries", NP)!.GetValue(ed)!;
+            var bounds = ed._rowBoundaries;
             var edge = bounds.Single(b => ReferenceEquals(b.tb, tb) && b.rowIndex == 1).rect;
             // Inside the first column, clear of the column edge; document → surface → control → window.
             var control = ed.MapDocToView(new Point(edge.X + 40, edge.Y + edge.Height / 2));

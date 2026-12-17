@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Diagnostics;
-using System.Reflection;
 using System.Text;
 using Avalonia;
 using Avalonia.Headless.XUnit;
@@ -24,7 +23,7 @@ namespace AvaloniaRichEditor.Tests.Render;
 public class LayoutCacheProbeTests(ITestOutputHelper output)
 {
     private static bool Enabled => Environment.GetEnvironmentVariable("RICHEDITOR_PERF") == "1";
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
+
     private const double Mb = 1024 * 1024;
 
     private void Log(string line)
@@ -61,9 +60,8 @@ public class LayoutCacheProbeTests(ITestOutputHelper output)
         return GC.GetTotalMemory(true);
     }
 
-    private static IDictionary Cache(RichEditor ed) => (IDictionary)typeof(RichEditor).GetField("_layoutCache", NP)!.GetValue(ed)!;
-    private static IDictionary TableCache(RichEditor ed) => (IDictionary)typeof(RichEditor).GetField("_tableLayoutCache", NP)!.GetValue(ed)!;
-    private static void Invoke(RichEditor ed, string name) => typeof(RichEditor).GetMethod(name, NP, Type.EmptyTypes)!.Invoke(ed, null);
+    private static IDictionary Cache(RichEditor ed) => ed._layoutCache;
+    private static IDictionary TableCache(RichEditor ed) => ed._tableLayoutCache;
 
     // Taken in their own frames: a temporary in the test method's frame kept the target reachable (the peer's
     // LayoutCostTests met the same trap), and "still alive" would then measure the test, not the editor.
@@ -96,10 +94,9 @@ public class LayoutCacheProbeTests(ITestOutputHelper output)
             long without = Managed();
             long cache = withCache - without;
             Settle(ed); // refill, then time the prune walk with nothing to drop — what an edit would pay
-            var prune = typeof(RichEditor).GetMethod("PruneLayoutCaches", NP)!;
-            prune.Invoke(ed, null);
+            ed.PruneLayoutCaches();
             var sw = Stopwatch.StartNew();
-            for (int k = 0; k < 20; k++) prune.Invoke(ed, null);
+            for (int k = 0; k < 20; k++) ed.PruneLayoutCaches();
             double pruneMs = sw.Elapsed.TotalMilliseconds / 20;
             Log($"  {n,5} paras: model {model / Mb,6:F1} MB | cache holds {count,5} layouts = {cache / Mb,6:F1} MB " +
                 $"({cache / (double)n / 1024:F1} KB/para, {cache / (double)Math.Max(1, model):F1}x the model) | Priv {privWith / Mb:F0} MB | prune walk {pruneMs:F2} ms");
@@ -183,7 +180,7 @@ public class LayoutCacheProbeTests(ITestOutputHelper output)
             Log($"    cycle {c}: blocks in doc {live,5} | cache {Cache(ed).Count,5} | managed {m / Mb,6:F1} MB | removed paragraph alive: {firstWeak.IsAlive}");
         }
         long before = Managed();
-        typeof(RichEditor).GetMethod("PruneLayoutCaches", NP)!.Invoke(ed, null);
+        ed.PruneLayoutCaches();
         long after = Managed();
         Log($"    PruneLayoutCaches now: cache {Cache(ed).Count} | frees {(before - after) / Mb:F1} MB | removed paragraph alive: {firstWeak.IsAlive}");
     }
@@ -212,8 +209,7 @@ public class LayoutCacheProbeTests(ITestOutputHelper output)
         ed.InsertText("x");
         Settle(ed);
         ed.RunScheduledLayoutCachePrune(); // the pause after the edit
-        typeof(RichEditor).GetField("_undoManager", NP)!.SetValue(ed, Activator.CreateInstance(
-            typeof(RichEditor).GetField("_undoManager", NP)!.FieldType)); // history is budgeted separately; take it out of the picture
+        ed._undoManager = new UndoManager(); // history is budgeted separately; take it out of the picture
         long deleted = Managed();
         bool aliveAfterEdit = weakBytes.IsAlive;
 

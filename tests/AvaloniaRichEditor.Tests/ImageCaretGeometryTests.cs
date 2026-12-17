@@ -1,4 +1,3 @@
-using System.Reflection;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.TextFormatting;
 using AvaloniaRichEditor.Controls;
@@ -21,8 +20,7 @@ public class ImageCaretGeometryTests
         doc.Blocks.Add(p);
         ed.Document = doc;
         // BuildTextLayout is the editor's single source of truth for geometry; private by design.
-        var mi = typeof(RichEditor).GetMethod("BuildTextLayout", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        return (p, (TextLayout)mi.Invoke(ed, new object?[] { p, 670.0, -1, null })!);
+        return (p, ed.BuildTextLayout(p, 670.0, -1, null));
     }
 
     [AvaloniaFact]

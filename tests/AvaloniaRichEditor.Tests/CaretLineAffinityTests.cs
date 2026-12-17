@@ -1,5 +1,4 @@
 ﻿using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -22,7 +21,6 @@ namespace AvaloniaRichEditor.Tests;
 public class CaretLineAffinityTests
 {
     private const double W = 600, H = 800;
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
 
     private static void Press(RichEditor ed, Key key, KeyModifiers mods = KeyModifiers.None)
         => ed.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = mods });
@@ -37,8 +35,8 @@ public class CaretLineAffinityTests
         new RenderTargetBitmap(new PixelSize((int)W, (int)H)).Render(ed);
     }
 
-    private static Point Caret(RichEditor ed) => (Point)typeof(RichEditor).GetField("_lastCaretPoint", NP)!.GetValue(ed)!;
-    private static TextPointer Pos(RichEditor ed) => (TextPointer)typeof(RichEditor).GetField("_caretPosition", NP)!.GetValue(ed)!;
+    private static Point Caret(RichEditor ed) => ed._lastCaretPoint;
+    private static TextPointer Pos(RichEditor ed) => ed._caretPosition;
 
     // A paragraph that wraps mid-word: no whitespace at the break, so the ambiguity cannot be dodged.
     private static RichEditor WrappedWord()
@@ -162,7 +160,7 @@ public class CaretLineAffinityTests
     {
         var ed = WrappedWord();
         double lineY = GoToMiddleLineStart(ed);      // a middle line, and its y in DOCUMENT space
-        double caretH = (double)typeof(RichEditor).GetField("_lastCaretHeight", NP)!.GetValue(ed)!;
+        double caretH = ed._lastCaretHeight;
 
         // Click near the right edge, vertically inside that line.
         // Past the last glyph's midpoint — the trailing half. At W-40 the click landed on the LEADING
@@ -188,19 +186,16 @@ public class CaretLineAffinityTests
         var p = ed.Document!.Blocks.OfType<Paragraph>().First();
         int afterBreak = p.Text().IndexOf('\n') + 1;
 
-        typeof(RichEditor).GetField("_caretPosition", NP)!
-            .SetValue(ed, new TextPointer(p, afterBreak) { AtLineEnd = true });
+        ed._caretPosition = new TextPointer(p, afterBreak) { AtLineEnd = true };
         ForceLayout(ed);
         double withAffinity = Caret(ed).Y;
 
-        typeof(RichEditor).GetField("_caretPosition", NP)!
-            .SetValue(ed, new TextPointer(p, afterBreak));
+        ed._caretPosition = new TextPointer(p, afterBreak);
         ForceLayout(ed);
 
         Assert.Equal(Caret(ed).Y, withAffinity, 1); // the break's own side wins over the affinity
     }
 
     private static void Click(RichEditor ed, Point p)
-        => typeof(RichEditor).GetField("_caretPosition", NP)!
-            .SetValue(ed, typeof(RichEditor).GetMethod("GetPositionFromPoint", NP)!.Invoke(ed, new object?[] { p }));
+        => ed._caretPosition = ed.GetPositionFromPoint(p);
 }

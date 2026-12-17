@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -19,16 +18,13 @@ namespace AvaloniaRichEditor.Tests;
 // come out as the table around it, a one-cell one as bare text). Ported from the WinUI peer (PR #25 there).
 public class ViewerTableCopyTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
-    private static T Field<T>(RichEditor ed, string name) => (T)typeof(RichEditor).GetField(name, NP)!.GetValue(ed)!;
 
     // The table holding the active cell block — what the renderer fills (the table shown selected) — or null.
-    private static TableBlock? BlockTable(RichEditor ed) => (TableBlock?)typeof(RichEditor).GetMethod("CellBlockTable", NP)!.Invoke(ed, null);
+    private static TableBlock? BlockTable(RichEditor ed) => ed.CellBlockTable();
 
     // An inline table selected as an object (_selectedInlineTable), or null.
     private static TableBlock? SelectedInlineTable(RichEditor ed)
-        => (((Paragraph host, InlineTable it)?)typeof(RichEditor).GetField("_selectedInlineTable", NP)!.GetValue(ed))?.it.Table;
+        => ed._selectedInlineTable?.it.Table;
 
     // A nested or inline table taken by its border: selected as an object (2026-11-09; it selected the table's cells, and a
     // key typed then emptied them).
@@ -51,22 +47,16 @@ public class ViewerTableCopyTests
         Assert.True(items.Single(i => (i.Header as string) == RichEditorLocalization.GetString("DeleteTable")).IsEnabled);
     }
 
-    private static FieldInfo CopiedBlocksField
-        => typeof(RichEditor).GetField("_internalClipboardBlocks", BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static List<Block>? CopiedBlocks => RichEditor._internalClipboardBlocks;
 
-    private static List<Block>? CopiedBlocks => (List<Block>?)CopiedBlocksField.GetValue(null);
-
-    private static FieldInfo CopiedInlinesField
-        => typeof(RichEditor).GetField("_internalClipboard", BindingFlags.NonPublic | BindingFlags.Static)!;
-
-    private static List<Inline>? CopiedInlines => (List<Inline>?)CopiedInlinesField.GetValue(null);
+    private static List<Inline>? CopiedInlines => RichEditor._internalClipboard;
 
     // The internal clipboard is STATIC — shared by every editor, so by every test. A copy test that does not
     // clear it first can pass on a table an earlier test left there, with its own copy doing nothing.
     private static void ClearClipboard()
     {
-        CopiedBlocksField.SetValue(null, null);
-        CopiedInlinesField.SetValue(null, null);
+        RichEditor._internalClipboardBlocks = null;
+        RichEditor._internalClipboard = null;
     }
 
     // What a copy of the 2×2 table left on the clipboard: an inline table as an inline table (the inline
@@ -88,7 +78,7 @@ public class ViewerTableCopyTests
 
     private static List<MenuItem> MenuItems(RichEditor ed)
     {
-        var menu = (ContextMenu)typeof(RichEditor).GetField("_openContextMenu", NP)!.GetValue(ed)!;
+        var menu = ed._openContextMenu!;
         return (menu.ItemsSource ?? menu.Items)!.OfType<MenuItem>().ToList();
     }
 
@@ -124,8 +114,8 @@ public class ViewerTableCopyTests
     // On the table's left border, a third of the way down its first row.
     private static Point OnLeftBorder(RichEditor ed, TableBlock tb)
     {
-        var rect = typeof(RichEditor).GetMethod("GetTableRect", NP)!.Invoke(ed, new object[] { tb })!;
-        double top = (double)rect.GetType().GetField("Item1")!.GetValue(rect)!;
+        var rect = ed.GetTableRect(tb);
+        double top = rect!.Value.top;
         return new Point(10 + tb.Indent, top + 6);
     }
 
@@ -133,8 +123,8 @@ public class ViewerTableCopyTests
     // so only a border-first lookup finds the table there.
     private static Point OnTopBorderAboveTheGrid(RichEditor ed, TableBlock tb)
     {
-        var rect = typeof(RichEditor).GetMethod("GetTableRect", NP)!.Invoke(ed, new object[] { tb })!;
-        double top = (double)rect.GetType().GetField("Item1")!.GetValue(rect)!;
+        var rect = ed.GetTableRect(tb);
+        double top = rect!.Value.top;
         return new Point(10 + tb.Indent + 30, top - 2);
     }
 
@@ -193,9 +183,9 @@ public class ViewerTableCopyTests
         doc.Blocks.Add(outer);
         var ed = new RichEditor { Document = doc };
 
-        Assert.True((bool)typeof(RichEditor).GetMethod("SelectWholeTable", NP)!.Invoke(ed, new object[] { inner })!);
+        Assert.True(ed.SelectWholeTable(inner));
         ClearClipboard();
-        typeof(RichEditor).GetMethod("CopySelectionToClipboard", NP)!.Invoke(ed, null);
+        ed.CopySelectionToClipboard();
 
         var copied = Assert.IsType<TableBlock>(Assert.Single(CopiedBlocks!));
         Assert.Equal((2, 2), (copied.Rows, copied.Columns));
@@ -300,7 +290,7 @@ public class ViewerTableCopyTests
 
     // Where the last render drew the nested table's grid.
     private static Rect NestedRect(RichEditor ed, TableBlock tb)
-        => ((List<(Rect rect, TableBlock tb)>)typeof(RichEditor).GetField("_nestedTableRects", NP)!.GetValue(ed)!)
+        => ed._nestedTableRects
             .Last(x => ReferenceEquals(x.tb, tb)).rect;
 
     // On the left border, inside the FIRST row. Halfway down a 2×2 table is exactly the line between its
@@ -309,7 +299,7 @@ public class ViewerTableCopyTests
     private static Point OnInlineLeftBorder(Rect r) => new(r.Left, r.Top + 6);
 
     private static object? MoveCursor
-        => typeof(RichEditor).GetProperty("MoveCursor", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
+        => RichEditor.MoveCursor;
 
     // An inline table's border shows the move cursor, as a top-level table's does; inside its cells it does
     // not. It showed the I-beam: the hover only looked for top-level tables.
@@ -436,7 +426,7 @@ public class ViewerTableCopyTests
             Invoke(item);
             // A click on a real menu item closes the menu; raising Click does not — and while the menu is
             // open the next key (the Ctrl+Z below) goes to it, not to the editor.
-            ((ContextMenu?)typeof(RichEditor).GetField("_openContextMenu", NP)!.GetValue(host.Editor))?.Close();
+            host.Editor._openContextMenu?.Close();
         }
         else
         {
@@ -448,7 +438,7 @@ public class ViewerTableCopyTests
         if (cut) AssertCopiedTheTable(where == "inline");
         else { Assert.Null(CopiedBlocks); Assert.Null(CopiedInlines); } // Delete copies nothing
         Assert.Equal(0, Tables2x2(host.Editor)); // gone — not an emptied grid
-        var paragraphs = (List<Paragraph>)typeof(RichEditor).GetMethod("GetAllParagraphsInOrder", NP)!.Invoke(host.Editor, null)!;
+        var paragraphs = host.Editor.GetAllParagraphsInOrder();
         Assert.Contains(host.Caret.Paragraph!, paragraphs);
 
         host.Key(Key.Z, RawInputModifiers.Control);
@@ -466,19 +456,19 @@ public class ViewerTableCopyTests
         var host = HostWithInlineTable(inner);
         host.Click(OnInlineLeftBorder(NestedRect(host.Editor, inner)));
         ClearClipboard();
-        var inlinesField = typeof(RichEditor).GetField("_internalClipboard", BindingFlags.NonPublic | BindingFlags.Static)!;
-        inlinesField.SetValue(null, null);
+        RichEditor._internalClipboard = null;
         host.Key(Key.C, RawInputModifiers.Control);
 
         Assert.Null(CopiedBlocks); // no block list: that is what made paste insert a block table
-        var copied = Assert.IsType<InlineTable>(Assert.Single((List<Inline>)inlinesField.GetValue(null)!));
+        var copied = Assert.IsType<InlineTable>(Assert.Single(RichEditor._internalClipboard!));
         Assert.Equal((2, 2), (copied.Table.Rows, copied.Table.Columns));
 
         var above = (Paragraph)host.Editor.Document!.Blocks[0]; // "above" — the caret between "ab" and "ove"
         var at = new TextPointer(above, 2);
-        foreach (var f in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            typeof(RichEditor).GetField(f, NP)!.SetValue(host.Editor, at);
-        typeof(RichEditor).GetMethod("InsertInlines", NP)!.Invoke(host.Editor, new object[] { new List<Inline> { (Inline)copied.Clone() } });
+        host.Editor._caretPosition = at;
+        host.Editor._selectionStart = at;
+        host.Editor._selectionEnd = at;
+        host.Editor.InsertInlines(new List<Inline> { (Inline)copied.Clone() });
 
         Assert.Contains(above.Inlines, i => i is InlineTable);
         Assert.Equal("ab", ((Run)above.Inlines[0]).Text);         // inside the line: text on both sides

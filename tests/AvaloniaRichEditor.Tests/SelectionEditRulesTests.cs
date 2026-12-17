@@ -13,16 +13,12 @@ public class SelectionEditRulesTests
     private static void Press(RichEditor ed, Key key, KeyModifiers mods = KeyModifiers.None)
         => ed.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = mods });
 
-    private static void SetField(RichEditor ed, string name, TextPointer tp)
-        => typeof(RichEditor).GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .SetValue(ed, tp);
-
     // Anchor at (from, fromOff), caret and active end at (to, toOff).
     private static void Select(RichEditor ed, Paragraph from, int fromOff, Paragraph to, int toOff)
     {
-        SetField(ed, "_selectionStart", new TextPointer(from, fromOff));
-        SetField(ed, "_selectionEnd", new TextPointer(to, toOff));
-        SetField(ed, "_caretPosition", new TextPointer(to, toOff));
+        ed._selectionStart = new TextPointer(from, fromOff);
+        ed._selectionEnd = new TextPointer(to, toOff);
+        ed._caretPosition = new TextPointer(to, toOff);
     }
 
     private static void PlaceCaret(RichEditor ed, Paragraph p, int off) => Select(ed, p, off, p, off);
@@ -132,8 +128,7 @@ public class SelectionEditRulesTests
             PageSize = RichEditorPageSize.Continuous,
         };
         PlaceCaret(ed, above, 0);
-        typeof(RichEditor).GetField("_selectedBlock", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .SetValue(ed, pic);
+        ed._selectedBlock = pic;
         ed.InsertTable(2, 2);
         var blocks = ed.Document!.Blocks;
         // above, the picture, (the paragraph normalization keeps between two blocks), the table, below.
@@ -158,8 +153,7 @@ public class SelectionEditRulesTests
     // ---- several lines of plain text pasted ----------------------------------------------------------------
 
     private static void PastePlain(RichEditor ed, string text)
-        => typeof(RichEditor).GetMethod("InsertPlainText", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .Invoke(ed, new object[] { text });
+        => ed.InsertPlainText(text);
 
     [AvaloniaFact]
     public void PlainLines_BecomeParagraphs()
@@ -201,8 +195,7 @@ public class SelectionEditRulesTests
     }
 
     private static void SelectTableObject(RichEditor ed, TableBlock tb)
-        => typeof(RichEditor).GetMethod("SelectTableObject", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .Invoke(ed, new object[] { tb });
+        => ed.SelectTableObject(tb);
 
     private static (RichEditor ed, Paragraph host, TableBlock t) InlineTableLine()
     {
@@ -340,8 +333,7 @@ public class SelectionEditRulesTests
         var img = TestHelpers.Img();
         var host = TestHelpers.Para(new Run { Text = "ab" }, img, new Run { Text = "cd" });
         var ed = new RichEditor { Document = TestHelpers.Doc(host, TestHelpers.Para(new Run { Text = "far away" })), PageSize = RichEditorPageSize.Continuous };
-        typeof(RichEditor).GetField("_selectedInline", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .SetValue(ed, ((Paragraph, InlineImage)?)(host, img));
+        ed._selectedInline = ((Paragraph, InlineImage)?)(host, img);
         Press(ed, Key.A, KeyModifiers.Control);
         Press(ed, Key.Delete);
         Assert.Equal("", string.Concat(ed.Document!.Blocks.OfType<Paragraph>().Select(p => p.Text())));
@@ -352,7 +344,7 @@ public class SelectionEditRulesTests
     {
         var (ed, host, _) = InlineTableAndAFarCaret();
         Press(ed, Key.Right, KeyModifiers.Control);
-        var caret = (TextPointer)typeof(RichEditor).GetField("_caretPosition", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(ed)!;
+        var caret = ed._caretPosition;
         Assert.Same(host, caret.Paragraph);
         Assert.True(caret.Offset > 3, $"offset {caret.Offset}");
     }

@@ -200,9 +200,6 @@ public class CellVerticalAlignmentTests
             $"centre ({middle}) is not between top ({top}) and bottom ({bottom})");
     }
 
-    private const System.Reflection.BindingFlags NP =
-        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-
     // Renders the fixture at the given alignment and returns the lowest y at which a click lands in the
     // cell's SECOND paragraph — i.e. where the first paragraph's line ends and the second begins.
     private static double SecondParagraphStartsAt(CellVerticalAlignment va)
@@ -215,9 +212,8 @@ public class CellVerticalAlignmentTests
             rtb.Render(ed);
 
         var second = (Paragraph)tb.Cells[0][0].Blocks[1];
-        var hit = typeof(RichEditor).GetMethod("GetPositionFromPoint", NP)!;
         for (double y = 0; y < ed.DesiredSize.Height; y += 2)
-            if ((hit.Invoke(ed, new object?[] { new Point(40.0, y) }) as TextPointer)?.Paragraph == second)
+            if (ed.GetPositionFromPoint(new Point(40.0, y))?.Paragraph == second)
                 return y;
         return -1;
     }

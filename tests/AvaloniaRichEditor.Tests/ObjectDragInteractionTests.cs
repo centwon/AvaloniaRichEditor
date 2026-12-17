@@ -1,7 +1,5 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -22,8 +20,6 @@ namespace AvaloniaRichEditor.Tests;
 // and back from growing the document by a blank line per trip.
 public class ObjectDragInteractionTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
     private static InteractionHost Host(params Block[] blocks)
     {
         var doc = new FlowDocument();
@@ -72,17 +68,16 @@ public class ObjectDragInteractionTests
     private static TableBlock FirstTable(RichEditor ed) => ed.Document!.Blocks.OfType<TableBlock>().First();
 
     private static bool Drop(RichEditor ed, object obj, Paragraph p, int off, bool copy = false)
-        => (bool)typeof(RichEditor).GetMethod("DropObject", NP)!.Invoke(ed, new object[] { obj, new TextPointer(p, off), copy })!;
+        => ed.DropObject(obj, new TextPointer(p, off), copy);
 
     // A point that hit-tests to exactly (p, offset). Swept rather than computed, so it cannot drift from the
     // layout the renderer produced.
     private static Point PointAt(InteractionHost host, Paragraph p, int offset)
     {
-        var hit = typeof(RichEditor).GetMethod("GetPositionFromPoint", NP)!;
         for (double y = 2; y < host.Editor.DesiredSize.Height; y += 3)
             for (double x = 2; x < host.Editor.Bounds.Width; x += 3)
             {
-                var tp = (TextPointer)hit.Invoke(host.Editor, new object[] { new Point(x, y) })!;
+                var tp = host.Editor.GetPositionFromPoint(new Point(x, y));
                 if (ReferenceEquals(tp.Paragraph, p) && tp.Offset == offset) return new Point(x, y);
             }
         throw new Xunit.Sdk.XunitException($"no point hit-tests to offset {offset} of \"{Text(p)}\"");
@@ -100,10 +95,9 @@ public class ObjectDragInteractionTests
     // A point on the picture itself.
     private static Point OnBlock(InteractionHost host, Block target)
     {
-        var at = typeof(RichEditor).GetMethod("GetBlockAtPoint", NP)!;
         for (double y = 2; y < host.Editor.DesiredSize.Height; y += 3)
             for (double x = 12; x < host.Editor.Bounds.Width; x += 3)
-                if (ReferenceEquals(at.Invoke(host.Editor, new object[] { new Point(x, y) }), target))
+                if (ReferenceEquals(host.Editor.GetBlockAtPoint(new Point(x, y)), target))
                     return new Point(x, y);
         throw new Xunit.Sdk.XunitException("no point lands on the block");
     }

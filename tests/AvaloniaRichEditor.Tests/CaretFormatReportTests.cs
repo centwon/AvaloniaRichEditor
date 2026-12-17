@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using AvaloniaRichEditor.Controls;
@@ -27,8 +26,6 @@ namespace AvaloniaRichEditor.Tests;
 /// not recoloured here) and <c>CurrentLinkUri</c> (no such API here).</para></summary>
 public class CaretFormatReportTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-    private static readonly Type T = typeof(RichEditor);
     private const string Url = "https://a.example/";
 
     // ---- plumbing ---------------------------------------------------------------------------------
@@ -65,15 +62,16 @@ public class CaretFormatReportTests
 
     private static void Caret(RichEditor ed, Paragraph p, int offset)
     {
-        foreach (var f in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            T.GetField(f, NP)!.SetValue(ed, new TextPointer(p, offset));
+        ed._caretPosition = new TextPointer(p, offset);
+        ed._selectionStart = new TextPointer(p, offset);
+        ed._selectionEnd = new TextPointer(p, offset);
     }
 
     private static void Select(RichEditor ed, Paragraph a, int ao, Paragraph b, int bo)
     {
-        T.GetField("_selectionStart", NP)!.SetValue(ed, new TextPointer(a, ao));
-        T.GetField("_selectionEnd", NP)!.SetValue(ed, new TextPointer(b, bo));
-        T.GetField("_caretPosition", NP)!.SetValue(ed, new TextPointer(b, bo));
+        ed._selectionStart = new TextPointer(a, ao);
+        ed._selectionEnd = new TextPointer(b, bo);
+        ed._caretPosition = new TextPointer(b, bo);
     }
 
     private static Run RunAt(Paragraph p, int offset)

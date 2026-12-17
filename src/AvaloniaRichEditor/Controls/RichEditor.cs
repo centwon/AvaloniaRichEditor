@@ -25,32 +25,32 @@ using System.Collections.Generic;
 public partial class RichEditor : Control
 {
 
-    private DispatcherTimer _caretTimer;
-    private UndoManager _undoManager;
-    private bool _isCaretVisible;
-    private TextPointer _caretPosition = new TextPointer(null, 0);
-    private TextPointer _selectionStart = new TextPointer(null, 0);
-    private TextPointer _selectionEnd = new TextPointer(null, 0);
+    internal DispatcherTimer _caretTimer;
+    internal UndoManager _undoManager;
+    internal bool _isCaretVisible;
+    internal TextPointer _caretPosition = new TextPointer(null, 0);
+    internal TextPointer _selectionStart = new TextPointer(null, 0);
+    internal TextPointer _selectionEnd = new TextPointer(null, 0);
     private bool _isSelecting = false;
-    private Point _lastCaretPoint;
-    private double _lastCaretHeight = 20; // line height at the caret (tall on lines with inline images)
-    private Block? _selectedBlock; // a block (image/table) selected by clicking it (deletable with Del/Backspace)
+    internal Point _lastCaretPoint;
+    internal double _lastCaretHeight = 20; // line height at the caret (tall on lines with inline images)
+    internal Block? _selectedBlock; // a block (image/table) selected by clicking it (deletable with Del/Backspace)
     // A "block caret" sits before/after an image/table: Space/Tab indent it, Backspace outdents/deletes,
     // arrows step before -> (table cells) -> after -> next text. Set by clicking or arrow navigation.
-    private Block? _caretBlock;
-    private bool _caretBlockAfter; // false = caret before the block, true = caret after it
+    internal Block? _caretBlock;
+    internal bool _caretBlockAfter; // false = caret before the block, true = caret after it
 
     // Internal rich clipboard: preserves run formatting AND inline images for copy/paste within the app.
     // The plain text put on the system clipboard is mirrored here; on paste we use the rich
     // version only when the system clipboard text still matches what we copied.
-    private static List<Inline>? _internalClipboard;
+    internal static List<Inline>? _internalClipboard;
     private static string? _internalClipboardText;
     // When the copied selection spans whole tables/images or multiple top-level blocks, we also
     // keep cloned block structure so paste can rebuild tables instead of flattening to text.
-    private static List<Block>? _internalClipboardBlocks;
+    internal static List<Block>? _internalClipboardBlocks;
 
     // Resizing state
-    private List<(Avalonia.Rect rect, TableBlock tb, int colIndex)> _columnBoundaries = new();
+    internal List<(Avalonia.Rect rect, TableBlock tb, int colIndex)> _columnBoundaries = new();
     private bool _isResizingColumn;
     private TableBlock? _resizingTable;
     private int _resizingColumnIndex;
@@ -60,7 +60,7 @@ public partial class RichEditor : Control
     private bool _resizingLastColumn;
 
     // Row resize state (mirrors column resize; dragging a row's bottom edge sets its min height).
-    private List<(Avalonia.Rect rect, TableBlock tb, int rowIndex, double height)> _rowBoundaries = new();
+    internal List<(Avalonia.Rect rect, TableBlock tb, int rowIndex, double height)> _rowBoundaries = new();
     private bool _isResizingRow;
     private TableBlock? _resizingRowTable;
     private int _resizingRowIndex;
@@ -77,14 +77,14 @@ public partial class RichEditor : Control
     // every entry point had to reset it, and Shift+arrow across cells turned it off while the renderer still
     // filled the block — Delete then removed characters under a painted cell block (measured). The mode's
     // sticky clicks (a click after a cross-cell drag selected a cell, a double-click to edit) went with it.
-    private (TableCell cell, TextPointer s, TextPointer e, bool whole)? _cellBlockMark;
+    internal (TableCell cell, TextPointer s, TextPointer e, bool whole)? _cellBlockMark;
 
     // Image resize state. The handle carries the size the image was DRAWN at, not just the block: inside
     // a table cell a picture is scaled down to fit the cell (CellImageSize), so the declared Width can be
     // several times the width the handle sits at. Seeding the drag from the declared size made a drag of
     // a few dozen px land inside the range that still clamps to the same drawn width — the handle looked
     // dead. The drag is relative to what the user can see.
-    private List<(Avalonia.Rect rect, ImageBlock img, double drawnW, double drawnH, ResizeGrip grip)> _imageHandles = new();
+    internal List<(Avalonia.Rect rect, ImageBlock img, double drawnW, double drawnH, ResizeGrip grip)> _imageHandles = new();
 
     /// <summary>A selected picture's handles: the corner keeps its proportions (as it always did), the middle
     /// of the right edge changes only the width and the middle of the bottom edge only the height — Word's
@@ -104,12 +104,12 @@ public partial class RichEditor : Control
     }
     // Rendered rects of block images inside table cells (P4-2b), so a click can select one (top-level
     // block images are found via GetBlockAtPoint; cell images need this registry, like inline images).
-    private List<(Avalonia.Rect rect, ImageBlock img)> _cellImageRects = new();
+    internal List<(Avalonia.Rect rect, ImageBlock img)> _cellImageRects = new();
     // Rendered grid rects of NESTED tables — inline ones and ones inside table cells, drawn by DrawNestedTable;
     // their document position is known only while they are drawn — so a hover or a click can find such a
     // table's border (NestedTableBorderAtPoint). Top-level tables are found from the block layout instead.
-    private List<(Avalonia.Rect rect, TableBlock tb)> _nestedTableRects = new();
-    private bool _isResizingImage;
+    internal List<(Avalonia.Rect rect, TableBlock tb)> _nestedTableRects = new();
+    internal bool _isResizingImage;
     private ImageBlock? _resizingImage;
     private double _initialImageWidth;
     private double _initialImageHeight;
@@ -122,11 +122,11 @@ public partial class RichEditor : Control
     // of every visible inline image is rebuilt each Render pass for click hit-testing; the resize
     // handle exists only for the selected image. Initial size/aspect state above is shared.
     private readonly List<(Avalonia.Rect rect, Paragraph p, InlineImage img)> _inlineImageRects = new();
-    private readonly List<(Avalonia.Rect rect, Paragraph p, InlineImage img, ResizeGrip grip)> _inlineHandles = new();
-    private (Paragraph p, InlineImage img)? _selectedInline;
+    internal readonly List<(Avalonia.Rect rect, Paragraph p, InlineImage img, ResizeGrip grip)> _inlineHandles = new();
+    internal (Paragraph p, InlineImage img)? _selectedInline;
     // An inline table selected as an object — its border clicked or right-clicked, a drop — as the WinUI control's
     // _selectedInlineTable. It was selected whole as text, and a key typed then emptied its cells (2026-11-09).
-    private (Paragraph host, InlineTable it)? _selectedInlineTable;
+    internal (Paragraph host, InlineTable it)? _selectedInlineTable;
     private bool _isResizingInline;
     private InlineImage? _resizingInline;
 
@@ -305,7 +305,7 @@ public partial class RichEditor : Control
     }
 
     private readonly RtbInputMethodClient _imClient;
-    private string? _preeditText; // IME composition text shown inline at the caret while composing.
+    internal string? _preeditText; // IME composition text shown inline at the caret while composing.
 
     // Per-paragraph TextLayout cache. Building a TextLayout shapes/line-breaks text (the most expensive
     // step), and Render + every hit-test would otherwise rebuild the paragraphs they touch each frame —
@@ -318,14 +318,14 @@ public partial class RichEditor : Control
     // ~28–39 KB each, 6–9x the document model — 8,000 paragraphs, 236–306 MB of managed heap. And a render
     // trims it back to the LayoutKeep most recently used (TrimLayoutCache), or scrolling to the end would
     // fill it all over again.
-    private sealed class LayoutEntry(long sig, double width, IBrush auto, Avalonia.Media.TextFormatting.TextLayout layout)
+    internal sealed class LayoutEntry(long sig, double width, IBrush auto, Avalonia.Media.TextFormatting.TextLayout layout)
     {
         public readonly long Sig = sig; public readonly double Width = width;
         public readonly IBrush Auto = auto; // the AutoForeground baked in — the screen's and the paper's differ
         public readonly Avalonia.Media.TextFormatting.TextLayout Layout = layout;
         public long Stamp; // last use, for TrimLayoutCache
     }
-    private readonly Dictionary<Paragraph, LayoutEntry> _layoutCache = new();
+    internal readonly Dictionary<Paragraph, LayoutEntry> _layoutCache = new();
     private long _layoutStamp;
 
     // A paragraph's height at a wrap width — exactly BuildTextLayout(p, width).Height, under the same
@@ -346,7 +346,7 @@ public partial class RichEditor : Control
     // Render, and pointer-hover hit-testing), so the per-frame full-document text hashing is skipped.
     // Edits clear it (Render reads _textChangedPending; hover runs synchronously), so it can't serve
     // a stale layout for changed content.
-    private bool _trustLayoutCache;
+    internal bool _trustLayoutCache;
 
     // Per-table geometry cache (mirrors _layoutCache for tables). LayoutTable allocates several arrays
     // + a list and measures every cell on each call, and it runs once per table in Measure, Render and
@@ -357,7 +357,7 @@ public partial class RichEditor : Control
     // different `top` — which happens every frame in page view, where pagination measures at continuous
     // y and render at per-page slice y — can rebuild only the y-positions/anchors instead of re-measuring
     // every cell (the expensive part, which depends on width/content, not on top).
-    private readonly Dictionary<TableBlock, (double startX, double top, double[] rowH, TableLayout layout)> _tableLayoutCache = new();
+    internal readonly Dictionary<TableBlock, (double startX, double top, double[] rowH, TableLayout layout)> _tableLayoutCache = new();
 
     private UndoManager NewUndoManager() => new(_displayImages.CachedFor);
 
@@ -690,7 +690,7 @@ public partial class RichEditor : Control
 
     // Set by any edit; flushed (as TextChanged) from Render, off the render stack, so handlers see the
     // already-mutated document and can't re-enter the render pass. Also flips the IsModified flag.
-    private bool _textChangedPending;
+    internal bool _textChangedPending;
     private void MarkTextChanged() { _textChangedPending = true; SetModified(true); _checkpointFresh = false; }
 
     // True from an undo checkpoint until the next text change: the document is still what that checkpoint holds, so a
@@ -710,7 +710,7 @@ public partial class RichEditor : Control
     // Records an undo checkpoint and flags a text change. Single choke point for discrete
     // document mutations; also ends any in-progress coalescing run so the next keystroke
     // checkpoints afresh.
-    private void PushUndo()
+    internal void PushUndo()
     {
         if (Document != null) _undoManager.PushState(Document, _caretPosition);
         _checkpointFresh = true;
@@ -1049,7 +1049,7 @@ public partial class RichEditor : Control
                 NormalizeBlockList(cell.Blocks, cell);
     }
 
-    private void UpdateParents(FlowDocument doc)
+    internal void UpdateParents(FlowDocument doc)
     {
         NormalizeBlocks(doc);
         foreach (var block in doc.Blocks)
@@ -1087,7 +1087,7 @@ public partial class RichEditor : Control
         }
     }
 
-    private int GetParagraphLength(Paragraph? p)
+    internal int GetParagraphLength(Paragraph? p)
     {
         if (p == null) return 0;
         int len = 0;
@@ -1271,7 +1271,7 @@ public partial class RichEditor : Control
     // Deletes the logical range [index, index+length) from the paragraph, spanning run boundaries
     // (a single-run early-return here once left residue when e.g. an auto-list prefix was split
     // across two runs). Offsets are in pre-deletion coordinates throughout the walk.
-    private void DeleteLocalText(Paragraph? p, int index, int length)
+    internal void DeleteLocalText(Paragraph? p, int index, int length)
     {
         if (p == null || length <= 0) return;
         int end = index + length;
@@ -1534,7 +1534,7 @@ public partial class RichEditor : Control
     // paragraph's left gutter (indent + list marker) and its right margin. Single source so the measure
     // walk, BlockExtent and the render walk can never disagree on where a line breaks — the formula was
     // spelled out separately in each.
-    private static double ParagraphWrapWidth(Paragraph p, double maxWidth)
+    internal static double ParagraphWrapWidth(Paragraph p, double maxWidth)
         => Math.Max(10, maxWidth - 20 - ParaLeft(p) - p.MarginRight);
 
     // The same gutter for a paragraph inside a table cell, measured from the cell's content box: the
@@ -1651,7 +1651,7 @@ public partial class RichEditor : Control
     // Caution: brushes are hashed by GetHashCode (identity for mutable brushes), so MUTATING a brush's
     // colour in place (same instance) won't change the signature and the layout would render stale.
     // Formatting commands must assign a NEW brush instead of mutating an existing run's brush.
-    private static long ParagraphSig(Paragraph p)
+    internal static long ParagraphSig(Paragraph p)
     {
         unchecked
         {
@@ -1765,7 +1765,7 @@ public partial class RichEditor : Control
         }
     }
 
-    private Avalonia.Media.TextFormatting.TextLayout BuildTextLayout(Paragraph p, double maxWidth,
+    internal Avalonia.Media.TextFormatting.TextLayout BuildTextLayout(Paragraph p, double maxWidth,
         int preeditOffset = -1, string? preeditText = null)
     {
         // IME composition is transient and paragraph-local; never serve/store it from the cache.
@@ -1935,7 +1935,7 @@ public partial class RichEditor : Control
     // A paragraph's layout height at `width` without keeping its layout: what Measure, pagination and the
     // walks that only step past a paragraph need. Always equal to BuildTextLayout(p, width).Height — the same
     // trusted-pass shortcut, the same signature check, and a cached layout's own height when there is one.
-    private double ParagraphHeight(Paragraph p, double width) => HeightEntryFor(p, width).Height;
+    internal double ParagraphHeight(Paragraph p, double width) => HeightEntryFor(p, width).Height;
 
     private HeightEntry HeightEntryFor(Paragraph p, double width)
     {
@@ -2025,7 +2025,7 @@ public partial class RichEditor : Control
 
     // Drops cache entries for paragraphs/tables no longer in the document (e.g. deleted while editing),
     // keeping the live ones so nothing reshapes on the next frame.
-    private void PruneLayoutCaches()
+    internal void PruneLayoutCaches()
     {
         if (Document == null) { ClearLayoutCaches(); return; }
         var liveParas = new HashSet<Paragraph>(GetAllParagraphsInOrder());
@@ -2146,7 +2146,7 @@ public partial class RichEditor : Control
     // in a top-level paragraph or a table cell — a pasted table nests in the cell (P4-2b), the same as
     // InsertTable does there. Falls back to a plain after-block splice when the caret isn't in a normal
     // paragraph.
-    private void InsertBlocksAtCaret(System.Collections.Generic.IReadOnlyList<Block> blocks)
+    internal void InsertBlocksAtCaret(System.Collections.Generic.IReadOnlyList<Block> blocks)
     {
         if (Document == null || blocks.Count == 0) return;
         if (_selectionStart != _selectionEnd) DeleteSelectionCore();
@@ -2482,7 +2482,7 @@ public partial class RichEditor : Control
         _selectionEnd = new TextPointer(np, 0);
     }
 
-    private List<Paragraph> GetAllParagraphsInOrder()
+    internal List<Paragraph> GetAllParagraphsInOrder()
         => Document == null ? new List<Paragraph>() : ParagraphsInBlocks(Document.Blocks).ToList();
 
     // Document-order enumeration of every paragraph, descending recursively through table cells (and
@@ -2604,7 +2604,7 @@ public partial class RichEditor : Control
 
     // async void (the key and menu handlers fire and forget it): an exception anywhere in it — building the selection, the
     // HTML — would end the process, so all of it is guarded, not only the clipboard write. (Code review 2026-11-01.)
-    private async void CopySelectionToClipboard() => await CopySelectionAsync();
+    internal async void CopySelectionToClipboard() => await CopySelectionAsync();
 
     // The same, for a caller that waits for the clipboard (CopyAsync, CutAsync). What is copied is taken before the
     // first await, so a cut may delete the selection as soon as this returns.
@@ -2700,7 +2700,7 @@ public partial class RichEditor : Control
     // If the selection spans whole tables/images or crosses multiple top-level blocks, clone the
     // full top-level blocks so paste can reproduce table structure. Returns null for plain inline
     // selections (those use the run-based clipboard instead).
-    private List<Block>? CaptureBlockStructure(TextRange range)
+    internal List<Block>? CaptureBlockStructure(TextRange range)
     {
         if (Document == null) return null;
         if (ReferenceEquals(range.Start.Paragraph, range.End.Paragraph)) return null;
@@ -2836,12 +2836,12 @@ public partial class RichEditor : Control
 
     // Inserts cloned blocks (e.g. tables) at the caret, splitting the caret paragraph so the paste lands
     // at the caret rather than after the current block (shares InsertBlocksAtCaret with HTML/RTF paste).
-    private void InsertBlocks(List<Block> blocks) => InsertBlocksAtCaret(blocks);
+    internal void InsertBlocks(List<Block> blocks) => InsertBlocksAtCaret(blocks);
 
     // Inserts a list of formatted Runs at the current caret, splitting the run under the caret.
     // Inserts a list of inlines (formatted Runs and/or InlineImages) at the caret, splitting the run
     // under it. Carries inline images through in-app paste (the run-only path dropped them).
-    private void InsertInlines(List<Inline> inlines)
+    internal void InsertInlines(List<Inline> inlines)
     {
         if (Document == null || _caretPosition.Paragraph == null || inlines.Count == 0) return;
         if (_selectionStart != _selectionEnd) DeleteSelectionCore();

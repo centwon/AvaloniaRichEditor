@@ -1,10 +1,7 @@
 using System;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using System.Net;
-using System.Reflection;
-using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -20,7 +17,6 @@ namespace AvaloniaRichEditor.Tests;
 
 public class AuditV2FixesTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
     private const string TinyPngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
     private static readonly byte[] TinyPng = Convert.FromBase64String(TinyPngBase64);
 
@@ -45,9 +41,9 @@ public class AuditV2FixesTests
         host.Render();
         host.Pump();
 
-        var lastCaret = (Point)typeof(RichEditor).GetField("_lastCaretPoint", NP)!.GetValue(view.Editor)!;
+        var lastCaret = view.Editor._lastCaretPoint;
         Assert.True(lastCaret.Y > 1000, $"Expected off-screen caret Y > 1000, got {lastCaret.Y}");
-        var sv = typeof(RichEditorView).GetField("_scroller", NP)!.GetValue(view) as ScrollViewer;
+        var sv = view._scroller;
         Assert.NotNull(sv);
         Assert.True(sv!.Offset.Y > 500, $"Expected ScrollViewer to scroll to off-screen page, got Offset.Y={sv.Offset.Y}");
     }
@@ -249,15 +245,15 @@ public class AuditV2FixesTests
         var ed = new RichEditor { Document = TestHelpers.Doc(TestHelpers.Para(new Run { Text = "abc" })) };
         using var host = InteractionHost.Create(ed);
         ed.SetPreedit("한");
-        Assert.Equal("한", typeof(RichEditor).GetField("_preeditText", NP)!.GetValue(ed));
+        Assert.Equal("한", ed._preeditText);
 
         ed.IsReadOnly = true;
-        Assert.Null(typeof(RichEditor).GetField("_preeditText", NP)!.GetValue(ed));
+        Assert.Null(ed._preeditText);
 
         ed.IsReadOnly = false;
         ed.SetPreedit("글");
         ed.Document = TestHelpers.Doc(TestHelpers.Para(new Run { Text = "new" }));
-        Assert.Null(typeof(RichEditor).GetField("_preeditText", NP)!.GetValue(ed));
+        Assert.Null(ed._preeditText);
     }
 
     [AvaloniaFact]
@@ -272,10 +268,10 @@ public class AuditV2FixesTests
 
         var ed = new RichEditor { Document = doc };
         using var host = InteractionHost.Create(ed);
-        typeof(RichEditor).GetField("_caretBlock", NP)!.SetValue(ed, tb);
+        ed._caretBlock = tb;
 
         Assert.True(ed.FindNext("needle", matchCase: false));
-        Assert.Null(typeof(RichEditor).GetField("_caretBlock", NP)!.GetValue(ed));
+        Assert.Null(ed._caretBlock);
         Assert.Equal("needle", host.SelectedText);
     }
 
@@ -327,7 +323,7 @@ public class AuditV2FixesTests
                 parent.Children.Insert(0, tb);
                 host.Pump();
 
-                var boldBtn = typeof(RichEditorToolbar).GetField("_boldBtn", NP)!.GetValue(tb) as Button;
+                var boldBtn = tb._boldBtn;
                 Assert.NotNull(boldBtn);
                 Assert.Contains("굵게", ToolTip.GetTip(boldBtn!)?.ToString());
             }
@@ -347,10 +343,10 @@ public class AuditV2FixesTests
         view.ShowFindBar(withReplace: false);
         host.Pump();
 
-        var findBox = typeof(RichEditorView).GetField("_findBox", NP)!.GetValue(view) as TextBox;
-        var replaceBox = typeof(RichEditorView).GetField("_replaceBox", NP)!.GetValue(view) as TextBox;
-        var replaceRow = typeof(RichEditorView).GetField("_replaceRow", NP)!.GetValue(view) as Control;
-        var matchCase = typeof(RichEditorView).GetField("_matchCase", NP)!.GetValue(view) as Avalonia.Controls.Primitives.ToggleButton;
+        var findBox = view._findBox;
+        var replaceBox = view._replaceBox;
+        var replaceRow = view._replaceRow as Control;
+        var matchCase = view._matchCase;
         Assert.NotNull(findBox);
         Assert.NotNull(replaceBox);
         Assert.NotNull(replaceRow);
@@ -378,17 +374,12 @@ public class AuditV2FixesTests
     [Fact]
     public void PdfFontSubsetter_HexStringBeforeDictionaryClose_StillFindsTheStream()
     {
-        var pdfObjType = typeof(PdfFontSubsetter).GetNestedType("PdfObject", BindingFlags.NonPublic)!;
-        var parseObject = typeof(PdfFontSubsetter).GetMethod("ParseObject", BindingFlags.NonPublic | BindingFlags.Static)!;
         const string pdfText = "7 0 obj\n<< /Length 4 /ID <ab>>>stream\nabcd\nendstream\nendobj\n";
-        var obj = Activator.CreateInstance(pdfObjType)!;
-        pdfObjType.GetField("Number")!.SetValue(obj, 7);
-        pdfObjType.GetField("Start")!.SetValue(obj, 0);
-        pdfObjType.GetField("End")!.SetValue(obj, pdfText.Length);
+        var obj = new PdfFontSubsetter.PdfObject { Number = 7, Start = 0, End = pdfText.Length };
 
-        Assert.True((bool)parseObject.Invoke(null, new object[] { pdfText, obj })!);
-        Assert.Equal(4, (int)pdfObjType.GetField("DataLength")!.GetValue(obj)!);
-        Assert.Equal(pdfText.IndexOf("abcd", StringComparison.Ordinal), (int)pdfObjType.GetField("DataStart")!.GetValue(obj)!);
+        Assert.True(PdfFontSubsetter.ParseObject(pdfText, obj));
+        Assert.Equal(4, obj.DataLength);
+        Assert.Equal(pdfText.IndexOf("abcd", StringComparison.Ordinal), obj.DataStart);
     }
 
     // #115 narrowed the accepted picture types to a list and left the icon type out, so a stated image/x-icon was

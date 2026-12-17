@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
@@ -103,30 +102,26 @@ internal sealed class InteractionHost : IDisposable
 
     // Resize affordances as the renderer placed them, in document space: what the user aims at.
     public IReadOnlyList<(Rect rect, TableBlock tb, int colIndex)> ColumnHandles
-        => Field<List<(Rect, TableBlock, int)>>("_columnBoundaries");
+        => Editor._columnBoundaries;
 
     public IReadOnlyList<(Rect rect, TableBlock tb, int rowIndex, double height)> RowHandles
-        => Field<List<(Rect, TableBlock, int, double)>>("_rowBoundaries");
+        => Editor._rowBoundaries;
 
     // drawnW/drawnH are the size the image was painted at, which inside a cell is the declared size
     // scaled down to fit — the drag is measured against that, so tests need it too.
     // Three per selected picture, corner first (see RichEditor.ResizeGrip) — so .First(...) finds the corner.
     // The grip is exposed as its name: the enum is internal to the library.
     public IReadOnlyList<(Rect rect, ImageBlock img, double drawnW, double drawnH, string grip)> ImageHandles
-        => ((System.Collections.IEnumerable)Editor.GetType().GetField("_imageHandles", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(Editor)!)
-            .Cast<System.Runtime.CompilerServices.ITuple>()
-            .Select(t => ((Rect)t[0]!, (ImageBlock)t[1]!, (double)t[2]!, (double)t[3]!, t[4]!.ToString()!)).ToList();
+        => Editor._imageHandles.Select(t => (t.rect, t.img, t.drawnW, t.drawnH, t.grip.ToString())).ToList();
 
     public IReadOnlyList<(Rect rect, Paragraph p, InlineImage img, string grip)> InlineImageHandles
-        => ((System.Collections.IEnumerable)Editor.GetType().GetField("_inlineHandles", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(Editor)!)
-            .Cast<System.Runtime.CompilerServices.ITuple>()
-            .Select(t => ((Rect)t[0]!, (Paragraph)t[1]!, (InlineImage)t[2]!, t[3]!.ToString()!)).ToList();
+        => Editor._inlineHandles.Select(t => (t.rect, t.p, t.img, t.grip.ToString())).ToList();
 
     // Where a cell's pictures were painted. Unlike the handles this is recorded whether or not anything
     // is selected — it is what click-selection and the context menu look a picture up in — so it is how
     // a test aims a click at a picture it has not selected yet.
     public IReadOnlyList<(Rect rect, ImageBlock img)> CellImageRects
-        => Field<List<(Rect, ImageBlock)>>("_cellImageRects");
+        => Editor._cellImageRects;
 
     // ---- coordinates --------------------------------------------------------
     //
@@ -217,29 +212,23 @@ internal sealed class InteractionHost : IDisposable
 
     public bool EditorHasFocus => Editor.IsFocused;
 
-    // The editor keeps caret and selection private, so read them the way the rest of the suite does.
-    private T Field<T>(string name)
-        => (T)typeof(RichEditor)
-            .GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(Editor)!;
+    public TextPointer Caret => Editor._caretPosition;
 
-    public TextPointer Caret => Field<TextPointer>("_caretPosition");
-
-    public Block? SelectedBlock => Field<Block?>("_selectedBlock");
+    public Block? SelectedBlock => Editor._selectedBlock;
 
     // Selects a block and repaints, for tests whose subject is what happens AFTER selection — a resize
     // handle is only drawn (and only registered) for the selected picture, so those tests would otherwise
     // spend their setup re-testing click-to-select. Tests that ARE about selection click for real.
     public void Select(Block? block)
     {
-        typeof(RichEditor).GetField("_selectedBlock", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(Editor, block);
+        Editor._selectedBlock = block;
         Render();
     }
 
-    public Block? CaretBlock => Field<Block?>("_caretBlock");
+    public Block? CaretBlock => Editor._caretBlock;
 
     public TextRange Selection =>
-        new TextRange(Field<TextPointer>("_selectionStart"), Field<TextPointer>("_selectionEnd"));
+        new TextRange(Editor._selectionStart, Editor._selectionEnd);
 
     public string SelectedText => Selection.GetText();
 

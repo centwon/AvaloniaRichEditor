@@ -1,5 +1,4 @@
 using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Controls;
@@ -13,8 +12,6 @@ namespace AvaloniaRichEditor.Tests;
 // under the pointer, and the table went in above where it was shown. As the WinUI control.
 public class TableDrawEmptyAreaTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
     [AvaloniaFact]
     public void PressedBelowTheLastLine_TheBandAndTheTableStartAtTheContentsBottom()
     {
@@ -27,12 +24,12 @@ public class TableDrawEmptyAreaTests
         {
             host.Render();
             var ed = host.Editor;
-            double bottom = (double)typeof(RichEditor).GetMethod("MeasureContentHeight", NP)!.Invoke(ed, [ed.Bounds.Width])!;
+            double bottom = (double)ed.MeasureContentHeight(ed.Bounds.Width);
             Assert.True(bottom < 150, $"content bottom {bottom} — the press below would not be in empty space");
 
-            typeof(RichEditor).GetMethod("BeginTableDraw", NP)!.Invoke(ed, [2, 2]);
+            ed.BeginTableDraw(2, 2);
             host.Press(new Point(40, 300));
-            var start = (Point)typeof(RichEditor).GetField("_tableDrawStart", NP)!.GetValue(ed)!;
+            var start = ed._tableDrawStart!.Value;
             Assert.Equal(bottom, start.Y, 1);
             host.Move(new Point(160, 380), global::Avalonia.Input.RawInputModifiers.LeftMouseButton);
             host.Release(new Point(160, 380));

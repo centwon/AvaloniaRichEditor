@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Controls;
@@ -129,7 +128,7 @@ public class FormatFixpointTests
         }
     }
 
-    private static FlowDocument Build(string name)
+    internal static FlowDocument Build(string name)
     {
         switch (name)
         {

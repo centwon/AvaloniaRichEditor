@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -18,10 +17,8 @@ namespace AvaloniaRichEditor.Tests;
 // reproduces exactly.
 public class DocumentInvariantFuzzTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
     private static TextPointer Caret(RichEditor ed)
-        => (TextPointer)typeof(RichEditor).GetField("_caretPosition", NP)!.GetValue(ed)!;
+        => ed._caretPosition;
 
     private static void Press(RichEditor ed, Key key, KeyModifiers mods = KeyModifiers.None)
         => ed.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = mods });
@@ -200,7 +197,7 @@ public class DocumentInvariantFuzzTests
         ed.InsertInlineTable(1, 2);
         var host = ed.Document!.Blocks.OfType<Paragraph>().Single(p => p.Inlines.OfType<InlineTable>().Any());
         var it = host.Inlines.OfType<InlineTable>().Single();
-        Assert.True((bool)typeof(RichEditor).GetMethod("DropObject", NP)!.Invoke(ed, new object[] { it, new TextPointer(host, 0), false })!);
+        Assert.True(ed.DropObject(it, new TextPointer(host, 0), false));
 
         ed.ToggleBullet();
         ed.InsertInlineTable(1, 1);
@@ -218,7 +215,7 @@ public class DocumentInvariantFuzzTests
         var host = ed.Document!.Blocks.OfType<Paragraph>().First();
         var img = new InlineImage { Width = 16, Height = 16, Parent = host };
         host.Inlines.Add(img);
-        Assert.True((bool)typeof(RichEditor).GetMethod("DropObject", NP)!.Invoke(ed, new object[] { img, new TextPointer(host, 0), false })!);
+        Assert.True(ed.DropObject(img, new TextPointer(host, 0), false));
 
         ed.ToggleBullet();
         ed.InsertInlineTable(1, 1);
@@ -273,7 +270,7 @@ public class DocumentInvariantFuzzTests
             // The layout and height caches are invisible: an editor that lived through the edits measures
             // what one given the same document fresh measures. This oracle found a signature that two
             // changes in one edit cancelled, and list commands that never invalidated the measure (2026-09-28).
-            var fresh = new RichEditor { Document = (FlowDocument)ed.Document!.Clone(), PageSize = RichEditorPageSize.Continuous };
+            var fresh = new RichEditor { Document = ed.Document!.Clone(), PageSize = RichEditorPageSize.Continuous };
             fresh.Measure(new Avalonia.Size(700, double.PositiveInfinity));
             Assert.True(Math.Abs(fresh.DesiredSize.Height - ed.DesiredSize.Height) < 0.01,
                 $"seed {seed}, step {i} ({op}): edited editor measures {ed.DesiredSize.Height}, a fresh one {fresh.DesiredSize.Height}; " +
@@ -291,21 +288,21 @@ public class DocumentInvariantFuzzTests
     {
         var caret = Caret(ed);
         if (caret.Paragraph == null) return $"{method}(no caret)";
-        var findCell = typeof(RichEditor).GetMethod("FindCell",
-            BindingFlags.NonPublic | BindingFlags.Static)!; // static: resolves via the parent chain
-        var loc = findCell.Invoke(null, new object[] { caret.Paragraph });
+        var loc = RichEditor.FindCell(caret.Paragraph);
         if (loc == null) return $"{method}(not in a table)";
 
-        // FindCell returns (TableBlock tb, int r, int c)? — the tuple element names exist only at
-        // compile time, so reflection sees Item1/Item2/Item3.
-        var t = loc.GetType();
-        var tb = t.GetField("Item1")!.GetValue(loc)!;
-        bool isRow = method.Contains("Row");
-        int idx = (int)t.GetField(isRow ? "Item2" : "Item3")!.GetValue(loc)!;
+        var (tb, r, c) = loc.Value;
+        int idx = method.Contains("Row") ? r : c;
         if (below && method.StartsWith("TableInsert")) idx++;
 
-        var m = typeof(RichEditor).GetMethod(method, NP)!;
-        m.Invoke(ed, new object?[] { tb, idx });
+        Func<TableBlock, int, bool> op = method switch
+        {
+            "TableInsertRow" => ed.TableInsertRow,
+            "TableInsertColumn" => ed.TableInsertColumn,
+            "TableDeleteRow" => ed.TableDeleteRow,
+            _ => ed.TableDeleteColumn,
+        };
+        op(tb, idx);
         return method;
     }
 
@@ -317,15 +314,10 @@ public class DocumentInvariantFuzzTests
     {
         var caret = Caret(ed);
         if (caret.Paragraph == null) return "merge(no caret)";
-        var findCell = typeof(RichEditor).GetMethod("FindCell",
-            BindingFlags.NonPublic | BindingFlags.Static)!;
-        var loc = findCell.Invoke(null, new object[] { caret.Paragraph });
+        var loc = RichEditor.FindCell(caret.Paragraph);
         if (loc == null) return "merge(not in a table)";
 
-        var t = loc.GetType();
-        var tb = (TableBlock)t.GetField("Item1")!.GetValue(loc)!;
-        int r = (int)t.GetField("Item2")!.GetValue(loc)!;
-        int c = (int)t.GetField("Item3")!.GetValue(loc)!;
+        var (tb, r, c) = loc.Value;
 
         if (unmerge)
         {
@@ -340,9 +332,7 @@ public class DocumentInvariantFuzzTests
         int r1 = rng.Next(r, tb.Rows);
         int c1 = rng.Next(c, tb.Columns);
         if (r1 == r && c1 == c) return "merge(single cell)";
-        var clean = typeof(RichEditor).GetMethod("IsCleanRect",
-            BindingFlags.NonPublic | BindingFlags.Static)!;
-        if (!(bool)clean.Invoke(null, new object[] { tb, r, c, r1, c1 })!) return "merge(not a clean rect)";
+        if (!RichEditor.IsCleanRect(tb, r, c, r1, c1)) return "merge(not a clean rect)";
         PushUndo(ed);
         tb.MergeCells(r, c, r1, c1);
         FinishMerge(ed, tb, r, c);
@@ -352,15 +342,12 @@ public class DocumentInvariantFuzzTests
     // The rest of what the menu item does after touching the grid. PushUndo is part of it, so a merge
     // lands on the undo stack and the fuzz's undo/redo steps can walk back across one.
     private static void PushUndo(RichEditor ed)
-        => typeof(RichEditor).GetMethod("PushUndo", NP)!.Invoke(ed, null);
+        => ed.PushUndo();
 
     private static void FinishMerge(RichEditor ed, TableBlock tb, int r, int c)
     {
-        var updateParents = typeof(RichEditor).GetMethod("UpdateParents",
-            BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance)!;
-        if (updateParents.IsStatic) updateParents.Invoke(null, new object?[] { ed.Document });
-        else updateParents.Invoke(ed, new object?[] { ed.Document });
-        typeof(RichEditor).GetMethod("FocusCell", NP)!.Invoke(ed, new object[] { tb.Cells[r][c].Para });
+        ed.UpdateParents(ed.Document!);
+        ed.FocusCell(tb.Cells[r][c].Para);
     }
 
     // Round 14, second axis. Character formatting was absent from the generator entirely: every run-level
@@ -411,8 +398,7 @@ public class DocumentInvariantFuzzTests
         var target = paras[rng.Next(paras.Count)];
         int len = target.Inlines.Sum(i => i is Run r ? (r.Text?.Length ?? 0) : 1);
         bool copy = rng.Next(3) == 0;
-        typeof(RichEditor).GetMethod("DropObject", NP)!
-            .Invoke(ed, new object[] { obj, new TextPointer(target, rng.Next(len + 1)), copy });
+        ed.DropObject(obj, new TextPointer(target, rng.Next(len + 1)), copy);
         return copy ? "drop-copy" : "drop-move";
     }
 
@@ -432,8 +418,7 @@ public class DocumentInvariantFuzzTests
             case 9: ed.DecreaseFontSize(); return "font-smaller";
             case 10: ed.SetLineSpacing(new[] { 1.0, 1.5, 2.0 }[rng.Next(3)]); return "line-spacing";
             default:
-                typeof(RichEditor).GetMethod("SetHyperlink", NP)!
-                    .Invoke(ed, new object?[] { rng.Next(4) == 0 ? null : "https://example.com/", null });
+                ed.SetHyperlink(rng.Next(4) == 0 ? null : "https://example.com/", null);
                 return "hyperlink";
         }
     }

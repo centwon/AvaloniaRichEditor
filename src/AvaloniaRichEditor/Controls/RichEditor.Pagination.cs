@@ -303,7 +303,7 @@ public partial class RichEditor
     // funnels through InvalidateMeasure via NotifyStatus) and lazily on first use.
     private List<double>? _pageBreaks;
 
-    private List<double> EnsurePageBreaks()
+    internal List<double> EnsurePageBreaks()
         => _pageBreaks ??= ComputePageBreaks(PaperContentWidth, PaperContentHeight);
 
     // The wrap width every walker (render, measure, the three hit-tests, BlockAtY) must use, so
@@ -317,7 +317,7 @@ public partial class RichEditor
     private double PageDeskX => Math.Max(0, (Bounds.Width - PaperWidth) / 2);
     private double PageContentOffsetX => PageDeskX + PagePadLeft;
     private Rect PageRectView(int i) => new(PageDeskX, PageGap + i * (PaperHeight + PageGap), PaperWidth, PaperHeight);
-    private double ContentTopView(int i) => PageGap + i * (PaperHeight + PageGap) + PagePadTop;
+    internal double ContentTopView(int i) => PageGap + i * (PaperHeight + PageGap) + PagePadTop;
 
     // Bare-column mode (paged, no chrome) injects this much whitespace between pages, with the dashed
     // separator centered in it — so consecutive pages read as separate without the full page chrome.
@@ -431,7 +431,7 @@ public partial class RichEditor
     }
 
     // The vector path: each page drawn by DrawPrintPage onto a Skia PDF page, in points.
-    private byte[] RenderVectorPdf()
+    internal byte[] RenderVectorPdf()
     {
         var breaks = ComputePageBreaks(PaperContentWidth, PaperContentHeight);
         using var ms = new System.IO.MemoryStream();
@@ -471,7 +471,7 @@ public partial class RichEditor
     // BGRA8888 or RGBA8888 -> packed top-down RGB24. Alpha is always 255 here: print pages start from an
     // opaque white fill. The order is the bitmap's own: Skia renders RGBA on macOS, and reading that as BGRA
     // swapped red and blue in every raster page.
-    private static (int width, int height, byte[] rgb) BitmapToRgb24(Avalonia.Media.Imaging.Bitmap bmp)
+    internal static (int width, int height, byte[] rgb) BitmapToRgb24(Avalonia.Media.Imaging.Bitmap bmp)
     {
         bool rgbaOrder = bmp.Format == Avalonia.Platform.PixelFormat.Rgba8888;
         var ps = bmp.PixelSize;

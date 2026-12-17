@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -18,8 +17,6 @@ namespace AvaloniaRichEditor.Tests;
 // - "Remove List" is a labelled way out of any list, and Ctrl+Shift+7 toggles numbering (both from the port).
 public class ContextMenuConvergenceTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-
     private static string Loc(string key) => RichEditorLocalization.GetString(key);
 
     private static (RichEditor ed, Paragraph p) Editor(string text, int caret)
@@ -29,15 +26,16 @@ public class ContextMenuConvergenceTests
         doc.Blocks.Add(p);
         var ed = new RichEditor { Document = doc };
         p = ed.Document!.Blocks.OfType<Paragraph>().First();
-        foreach (var f in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            typeof(RichEditor).GetField(f, NP)!.SetValue(ed, new TextPointer(p, caret));
+        ed._caretPosition = new TextPointer(p, caret);
+        ed._selectionStart = new TextPointer(p, caret);
+        ed._selectionEnd = new TextPointer(p, caret);
         return (ed, p);
     }
 
     private static List<MenuItem> TextMenu(RichEditor ed, Run? link = null)
     {
         var items = new List<Control>();
-        typeof(RichEditor).GetMethod("BuildTextMenu", NP)!.Invoke(ed, new object?[] { items, false, link, null });
+        ed.BuildTextMenu(items, false, link, null);
         return Flatten(items).ToList();
     }
 
@@ -52,7 +50,7 @@ public class ContextMenuConvergenceTests
 
     private static MenuItem Item(IEnumerable<MenuItem> items, string key) => items.First(i => (i.Header as string) == Loc(key));
 
-    private static void SetHyperlink(RichEditor ed, string? url) => typeof(RichEditor).GetMethod("SetHyperlink", NP)!.Invoke(ed, new object?[] { url, null });
+    private static void SetHyperlink(RichEditor ed, string? url) => ed.SetHyperlink(url, null);
 
     [AvaloniaTheory]
     [InlineData(false)]
@@ -111,7 +109,7 @@ public class ContextMenuConvergenceTests
         Assert.Equal(enabled, Item(TextMenu(ed, link), "OpenLink").IsEnabled);
 
         var linkMenu = new List<Control>();
-        typeof(RichEditor).GetMethod("BuildLinkMenu", NP)!.Invoke(ed, new object?[] { linkMenu, false, link });
+        ed.BuildLinkMenu(linkMenu, false, link);
         Assert.Equal(enabled, Item(Flatten(linkMenu), "OpenLink").IsEnabled);
     }
 
@@ -165,7 +163,7 @@ public class ContextMenuConvergenceTests
     {
         var (ed, tb) = TableEditor(nested);
         var items = new List<Control>();
-        typeof(RichEditor).GetMethod("BuildTableMenu", NP)!.Invoke(ed, new object?[] { items, tb, tb.Cells[0][0].Para, false });
+        ed.BuildTableMenu(items, tb, tb.Cells[0][0].Para, false);
 
         var labels = items.Select(i => i is Separator ? "—" : (i as MenuItem)?.Header as string ?? i.GetType().Name).ToArray();
         Assert.Equal(TableMenuLabels(inlineToggle: true), labels); // a table in a cell converts within its cell too
@@ -177,10 +175,11 @@ public class ContextMenuConvergenceTests
     public void InACell_TheTextMenuOffersSelectCell_RightAboveTheTableSubmenu()
     {
         var (ed, tb) = TableEditor(nested: false);
-        foreach (var f in new[] { "_caretPosition", "_selectionStart", "_selectionEnd" })
-            typeof(RichEditor).GetField(f, NP)!.SetValue(ed, new TextPointer(tb.Cells[1][1].Para, 0));
+        ed._caretPosition = new TextPointer(tb.Cells[1][1].Para, 0);
+        ed._selectionStart = new TextPointer(tb.Cells[1][1].Para, 0);
+        ed._selectionEnd = new TextPointer(tb.Cells[1][1].Para, 0);
         var items = new List<Control>();
-        typeof(RichEditor).GetMethod("BuildTextMenu", NP)!.Invoke(ed, new object?[] { items, false, null, tb });
+        ed.BuildTextMenu(items, false, null, tb);
 
         var labels = items.Select(i => i is Separator ? "—" : (i as MenuItem)?.Header as string ?? "").ToArray();
         Assert.Equal(new[] { "—", Loc("SelectCell"), Loc("TableOps") }, labels[^3..]);
@@ -195,11 +194,11 @@ public class ContextMenuConvergenceTests
     {
         var (ed, tb) = TableEditor(nested: false);
         foreach (var (_, _, cell) in tb.LogicalCells()) cell.Background = Avalonia.Media.Brushes.Red;
-        typeof(RichEditor).GetMethod("SelectCellAsBlock", NP)!.Invoke(ed, new object[] { tb, tb.Cells[0][1], false });
+        ed.SelectCellAsBlock(tb, tb.Cells[0][1], false);
 
         void ClickNone(int r, int c)
         {
-            var sub = (MenuItem)typeof(RichEditor).GetMethod("BuildCellBackgroundSub", NP)!.Invoke(ed, new object[] { tb, r, c })!;
+            var sub = ed.BuildCellBackgroundSub(tb, r, c);
             var panel = (StackPanel)((sub.ItemsSource ?? sub.Items)!.Cast<object>().Single());
             var none = panel.Children.OfType<Button>().Single();
             none.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -215,7 +214,7 @@ public class ContextMenuConvergenceTests
     }
 
     private static void ApplyFromDialog(RichEditor ed, string url)
-        => typeof(RichEditor).GetMethod("ApplyHyperlinkFromDialog", NP)!.Invoke(ed, new object?[] { url, null });
+        => ed.ApplyHyperlinkFromDialog(url, null);
 
     // The dialog's OK on a blank spot: the address goes in as the link's text (Word) — arming a link for the next
     // typed text showed nothing, so the link looked lost (live check, 2026-09-14). One undo step takes it back.

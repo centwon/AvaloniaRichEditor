@@ -2,7 +2,6 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -25,13 +24,10 @@ namespace AvaloniaRichEditor.Tests;
 // evicts what the frame drawing it is using.
 public class LayoutCacheBoundTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-    private static readonly Type T = typeof(RichEditor);
-
     private static Avalonia.Media.TextFormatting.TextLayout Layout(RichEditor ed, Paragraph p, double w)
-        => (Avalonia.Media.TextFormatting.TextLayout)T.GetMethod("BuildTextLayout", NP)!.Invoke(ed, [p, w, -1, null])!;
+        => ed.BuildTextLayout(p, w, -1, null);
     private static double Height(RichEditor ed, Paragraph p, double w)
-        => (double)T.GetMethod("ParagraphHeight", NP)!.Invoke(ed, [p, w])!;
+        => (double)ed.ParagraphHeight(p, w);
 
     private static string Words(int i) => $"paragraph {i} — " + string.Concat(Enumerable.Repeat("some words that wrap the line ", 1 + i % 5));
 
@@ -123,7 +119,6 @@ public class LayoutCacheBoundTests
     [Fact]
     public void TwoWideChangesInOneEdit_NeverCancelInTheSignature()
     {
-        var sig = T.GetMethod("ParagraphSig", BindingFlags.NonPublic | BindingFlags.Static)!;
         var tb = new TableBlock(1, 1);
         var cell = tb.Cells[0][0].Para;
         cell.Inlines.Add(new Run { Text = "cell" });
@@ -134,9 +129,9 @@ public class LayoutCacheBoundTests
             {
                 host.HeadingLevel = heading;
                 host.LineSpacing = cell.LineSpacing = double.NaN;
-                long before = (long)sig.Invoke(null, [host])!;
+                long before = RichEditor.ParagraphSig(host);
                 host.LineSpacing = cell.LineSpacing = v;
-                if ((long)sig.Invoke(null, [host])! == before) cancelled.Add($"{v}/h{heading}");
+                if (RichEditor.ParagraphSig(host) == before) cancelled.Add($"{v}/h{heading}");
             }
         Assert.Empty(cancelled);
     }
@@ -192,11 +187,10 @@ public class LayoutCacheBoundTests
         var breaks = new List<double> { 0 };
         double y = 0, pageStart = 0;
         const double eps = 0.01;
-        var wrap = T.GetMethod("ParagraphWrapWidth", BindingFlags.NonPublic | BindingFlags.Static)!;
         foreach (Paragraph p in doc.Blocks.Cast<Paragraph>())
         {
             y += ed.TopGapOf(p);
-            var layout = Layout(ed, p, (double)wrap.Invoke(null, [p, contentWidth])!);
+            var layout = Layout(ed, p, (double)RichEditor.ParagraphWrapWidth(p, contentWidth));
             double paraTop = y, atomTop = 0;
             var lines = layout.TextLines;
             for (int li = 1; li <= lines.Count; li++)
@@ -257,11 +251,11 @@ public class LayoutCacheBoundTests
         var host = new Host(doc);
         try
         {
-            T.GetField("_caretPosition", NP)!.SetValue(host.Editor, new TextPointer(second, 2));
+            host.Editor._caretPosition = new TextPointer(second, 2);
             host.Editor.InvalidateVisual();
             host.Frame();
-            var caret = (Point)T.GetField("_lastCaretPoint", NP)!.GetValue(host.Editor)!;
-            var hit = T.GetMethod("GetLinkRunAtPoint", NP)!.Invoke(host.Editor, [new Point(caret.X + 1, caret.Y + 4)]);
+            var caret = host.Editor._lastCaretPoint;
+            var hit = host.Editor.GetLinkRunAtPoint(new Point(caret.X + 1, caret.Y + 4));
             Assert.Same(link, hit);
         }
         finally { host.Close(); }
@@ -278,14 +272,13 @@ public class LayoutCacheBoundTests
         var host = new Host(doc);
         try
         {
-            T.GetField("_caretPosition", NP)!.SetValue(host.Editor, new TextPointer(para, link.Text!.Length - 3));
+            host.Editor._caretPosition = new TextPointer(para, link.Text!.Length - 3);
             host.Editor.InvalidateVisual();
             host.Frame();
-            var caret = (Point)T.GetField("_lastCaretPoint", NP)!.GetValue(host.Editor)!;
+            var caret = host.Editor._lastCaretPoint;
             Assert.True(caret.Y > 30, "the link must wrap onto a later line");
-            var linkAt = T.GetMethod("GetLinkRunAtPoint", NP)!;
-            Assert.Same(link, linkAt.Invoke(host.Editor, [new Point(caret.X - 1, caret.Y + 4)]));
-            Assert.Null(linkAt.Invoke(host.Editor, [new Point(caret.X + 100, caret.Y + 4)])); // past the text's end
+            Assert.Same(link, host.Editor.GetLinkRunAtPoint(new Point(caret.X - 1, caret.Y + 4)));
+            Assert.Null(host.Editor.GetLinkRunAtPoint(new Point(caret.X + 100, caret.Y + 4))); // past the text's end
         }
         finally { host.Close(); }
     }
@@ -314,7 +307,7 @@ public class LayoutCacheBoundTests
             while (sv.Offset.Y + sv.Viewport.Height < sv.Extent.Height - 1)
                 host.ScrollTo(sv.Offset.Y + sv.Viewport.Height * 0.9);
             Assert.InRange(host.Editor.LayoutCacheCount, 1, 256 + 128);
-            var cache = (IDictionary)T.GetField("_layoutCache", NP)!.GetValue(host.Editor)!;
+            var cache = (IDictionary)host.Editor._layoutCache;
             Assert.True(cache.Contains(host.Editor.Document!.Blocks[^1]), "the last paragraph, on screen, is not cached");
             Assert.False(cache.Contains(host.Editor.Document!.Blocks[0]), "the first paragraph, 2,000 back, is still cached");
         }

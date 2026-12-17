@@ -1,7 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Headless.XUnit;
@@ -17,7 +14,6 @@ namespace AvaloniaRichEditor.Tests.Render;
 // (2026-11-08): a selected block was drawn on every page, and one starting exactly at the slice's end counted as on it.
 public class PageSliceRenderTests
 {
-    private const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
     private const int W = 900, H = 1300;
 
     [AvaloniaFact]
@@ -35,12 +31,12 @@ public class PageSliceRenderTests
         ed.Document = doc;
         ed.Measure(new Size(W, double.PositiveInfinity));
         ed.Arrange(new Rect(0, 0, W, Math.Max(H, ed.DesiredSize.Height)));
-        typeof(RichEditor).GetField("_selectedBlock", NP)!.SetValue(ed, moved);
+        ed._selectedBlock = moved;
 
-        var breaks = (List<double>)typeof(RichEditor).GetMethod("EnsurePageBreaks", NP)!.Invoke(ed, null)!;
+        var breaks = ed.EnsurePageBreaks();
         Assert.True(breaks.Count >= 2, "the second table should start a second page");
         var sliceEnd = ed.MapDocToView(new Point(10, breaks[1] - 0.01));            // page 1, view = control at 100 %
-        double contentTop = (double)typeof(RichEditor).GetMethod("ContentTopView", NP)!.Invoke(ed, [0])!;
+        double contentTop = (double)ed.ContentTopView(0);
         double roomBottom = contentTop + ed.PaperContentHeight;
         Assert.True(roomBottom - sliceEnd.Y > 40, $"page 1's room {roomBottom - sliceEnd.Y} is too small to look at");
 

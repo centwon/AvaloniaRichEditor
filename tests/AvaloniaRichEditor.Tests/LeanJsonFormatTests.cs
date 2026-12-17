@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Reflection;
 using System.Text.Json;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Controls;
@@ -20,7 +19,7 @@ namespace AvaloniaRichEditor.Tests;
 public class LeanJsonFormatTests
 {
     private static FlowDocument Build(string name)
-        => (FlowDocument)typeof(FormatFixpointTests).GetMethod("Build", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [name])!;
+        => FormatFixpointTests.Build(name);
 
     private static FlowDocument OneParagraph(params Inline[] inlines)
     {
