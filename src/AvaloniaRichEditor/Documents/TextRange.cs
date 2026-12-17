@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -333,6 +333,36 @@ public class TextRange
         }
         // Every covered paragraph, the cells of an inline table the range takes whole included: their text is selected.
         foreach (var c in Covered()) ApplyStyleToParagraph(c.Paragraph, c.From, c.To, styleAction);
+    }
+
+    // True when styleAction would change the format of a run this range covers. Asked before the undo checkpoint,
+    // so a command that changes nothing ("no highlight" on text with none) records nothing. The action runs on a
+    // copy of each run — whole, since a piece of a run has the run's format.
+    internal bool WouldChange(Action<Run> styleAction)
+    {
+        if (IsEmpty || _start.Paragraph is not { } sp || _end.Paragraph == null) return false;
+        var parts = IsSimple ? new List<CoveredPart> { new(sp, _start.Offset, _end.Offset, false) } : Covered();
+        foreach (var c in parts)
+        {
+            if (c.From >= c.To) continue; // as ApplyStyleToParagraph
+            int at = 0;
+            foreach (var inline in c.Paragraph.Inlines)
+            {
+                int len = InlineLen(inline);
+                bool covered = len > 0 ? at < c.To && at + len > c.From : at >= c.From && at <= c.To;
+                if (covered && inline is Run r && WouldChange(r, styleAction)) return true;
+                at += len;
+            }
+        }
+        return false;
+    }
+
+    internal static bool WouldChange(Run r, Action<Run> styleAction)
+    {
+        var copy = (Run)r.Clone();
+        copy.Parent = r.Parent; // an action may ask the run's paragraph (Clear Formatting: its heading level)
+        styleAction(copy);
+        return !RunFormatEquals(r, copy);
     }
 
     private string GetParagraphText(Paragraph p, int startOffset, int endOffset)
