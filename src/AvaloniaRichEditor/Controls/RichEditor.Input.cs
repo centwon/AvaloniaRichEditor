@@ -963,6 +963,14 @@ public partial class RichEditor
         // From the WinUI port (2026-09-19), which has to ask the OS layout for it.
         if (IsAltGrTyping(ctrl, alt, e.KeySymbol)) return;
 
+        // A key pressed mid-resize ends the resize where it stands, as a release would, before the key acts. A column
+        // drag keeps the table selected, so Delete removed the table under the drag; the next move then pushed the
+        // drag's undo checkpoint (an empty step — one Undo no longer brought the table back) and kept writing widths
+        // into the removed table.
+        if (_gesture.Kind is PointerGesture.GestureKind.ResizeImage or PointerGesture.GestureKind.ResizeInline
+            or PointerGesture.GestureKind.ResizeColumn or PointerGesture.GestureKind.ResizeRow)
+            _gesture.Reset();
+
         // Escape abandons an armed/in-progress "draw table" mode.
         if (e.Key == Key.Escape && _pendingTableDraw != null) { CancelTableDraw(); e.Handled = true; return; }
 
