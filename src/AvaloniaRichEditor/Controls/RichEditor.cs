@@ -1118,6 +1118,18 @@ public partial class RichEditor : Control
                    .Replace('\u0085', '\n').Replace('\u2028', '\n').Replace('\u2029', '\n');
     }
 
+    // The same for a document a loader built: every run, cells and inline tables included. A file or a pasted
+    // fragment brought the characters in past the typing and pasting paths above.
+    internal static FlowDocument NormalizeLineBreaks(FlowDocument doc)
+    {
+        var all = new List<Paragraph>();
+        TextRange.CollectParagraphs(doc.Blocks, all);
+        foreach (var p in all)
+            foreach (var inline in p.Inlines)
+                if (inline is Run { Text: { } t } r) r.Text = NormalizeLineBreaks(t);
+        return doc;
+    }
+
     private void TypeText(string text)
     {
         if (Document == null || IsReadOnly || _caretPosition.Paragraph == null) return;
@@ -1257,8 +1269,35 @@ public partial class RichEditor : Control
             .ApplyPropertyValue(r => r.NavigateUri = url);
     }
 
+    // True when DeleteSelectionCore would leave the document as it is: a block of cells that are each already what
+    // clearing makes them, or a range that covers no character and no block (Shift+Left from right behind a table
+    // reaches into its last cell). Asked before the undo checkpoint — no undo step that undoes nothing.
+    private bool SelectionDeleteIsNoOp()
+    {
+        if (SelectedCellsBlock() is { } cells) return cells.TrueForAll(IsClearedCell);
+        return _selectionStart == _selectionEnd || new TextRange(_selectionStart, _selectionEnd).DeletesNothing();
+    }
+
+    // What ClearSelectedCells leaves in a cell, compared as the formats see it (an empty paragraph with a list
+    // marker or an alignment is not that: clearing resets it).
+    private bool IsClearedCell(TableCell cell)
+    {
+        if (cell.Blocks.Count != 1 || cell.Blocks[0] is not Paragraph p || GetParagraphLength(p) != 0) return false;
+        static string Json(Paragraph one) { var d = new FlowDocument(); d.Blocks.Add(one); return AvaloniaRichEditor.Formatters.DocumentSerializer.Serialize(d); }
+        return Json((Paragraph)p.Clone()) == Json(new Paragraph { Inlines = { new Run { Text = "" } } });
+    }
+
     private void DeleteSelectionCore()
     {
+        // Nothing to delete: the selection collapses where a delete would leave the caret, and the document is
+        // neither touched nor reported as changed.
+        if (SelectionDeleteIsNoOp())
+        {
+            if (SelectedCellsBlock() is { } untouched) _caretPosition = new TextPointer(untouched[0].Para, 0);
+            else if (_selectionStart != _selectionEnd) _caretPosition = new TextRange(_selectionStart, _selectionEnd).Start;
+            CollapseSelectionToCaret();
+            return;
+        }
         // A cell block clears the selected cells and leaves the grid standing (Excel/HWP). The linear
         // range would instead delete from the drag's offset in the first cell through its offset in the
         // last, leaving head/tail text behind and merging across the grid.

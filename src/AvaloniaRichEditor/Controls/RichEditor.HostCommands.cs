@@ -124,7 +124,7 @@ public partial class RichEditor
             }
             return;
         }
-        PushUndo();
+        if (!SelectionDeleteIsNoOp()) PushUndo();
         DeleteSelectionCore();
         ResetCaretBlink();
     }

@@ -482,7 +482,7 @@ public partial class RichEditor
         // unconditional PushUndo left a stray no-op step on the undo stack.
         if (_selectionStart != _selectionEnd)
         {
-            if (Document != null) PushUndo();
+            if (Document != null && !SelectionDeleteIsNoOp()) PushUndo();
             DeleteSelectionCore(); InvalidateVisual(); ResetCaretBlink(); return;
         }
         var p = _caretPosition.Paragraph;
@@ -1208,7 +1208,11 @@ public partial class RichEditor
                 // Delete at its end) does nothing, and pushing anyway left a no-op step on the undo
                 // stack and flipped IsModified — a freshly loaded document then reported unsaved
                 // changes after one stray key press. (WordDelete already guards the same way.)
-                else if (structural || !DeleteAtEdgeIsNoOp(e.Key == Key.Back)) PushUndo();
+                // A selection that holds nothing to delete is the same case (SelectionDeleteIsNoOp).
+                else if (structural
+                    ? !(e.Key != Key.Enter && _selectedBlock == null && _selectedInline == null && _selectedInlineTable == null
+                        && SelectionDeleteIsNoOp())
+                    : !DeleteAtEdgeIsNoOp(e.Key == Key.Back)) PushUndo();
             }
         }
 

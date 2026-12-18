@@ -559,7 +559,8 @@ public static class DocumentSerializer
                     if (id.Type is not null and not "Run" and not "Table") ReportUnknownType("inline", id.Type);
                     p.Inlines.Add(new Run
                     {
-                        Text = id.Text,
+                        // The model's line break is '\n': a file may carry another (RichEditor.NormalizeLineBreaks).
+                        Text = id.Text == null ? null : Controls.RichEditor.NormalizeLineBreaks(id.Text),
                         FontWeight = id.Bold == true ? FontWeight.Bold : FontWeight.Normal,
                         FontStyle = id.Italic == true ? FontStyle.Italic : FontStyle.Normal,
                         FontSize = id.FontSize is { } fs && fs > 0 ? fs : 10, // pt; body default (absent, or a damaged <= 0)

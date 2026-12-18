@@ -85,7 +85,7 @@ public static class RtfDocumentFormatter
         // Deliberately NOT TryParse: this path is for pasting a fragment, where whatever was readable is
         // better than nothing, and a truncated clipboard flavour should still contribute its text. The
         // strictness that protects an open document belongs only to TryParse.
-        try { return new RtfParser(rtf).Run(); }
+        try { return Controls.RichEditor.NormalizeLineBreaks(new RtfParser(rtf).Run()); }
         catch (Exception ex) { RichEditorDiagnostics.Report(ex); return new FlowDocument(); }
     }
 
@@ -103,7 +103,7 @@ public static class RtfDocumentFormatter
         try
         {
             var parser = new RtfParser(rtf);
-            var parsed = parser.Run();
+            var parsed = Controls.RichEditor.NormalizeLineBreaks(parser.Run());
             // Truncation is the common damage — a half-copied file, a cut-short download — and it does
             // not throw: the reader just runs out of input and finalizes what it has. That looked like a
             // clean parse of a SHORTER document, so LoadRtf replaced the open one with it and the next
