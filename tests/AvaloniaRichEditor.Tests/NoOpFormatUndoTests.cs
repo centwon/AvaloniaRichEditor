@@ -135,3 +135,58 @@ public class NoOpFormatUndoTests
         Assert.True(ed.CanUndo);
     }
 }
+
+// The same for two paragraph-level commands the matrix and the edit fuzz kept hitting (2026-12-18).
+public class NoOpParagraphUndoTests
+{
+    [AvaloniaFact]
+    public void RepickingTheHeadingATitleAlreadyHas_RecordsNothing_UnlessItsLookHadChanged()
+    {
+        var doc = new FlowDocument();
+        var p = new Paragraph { Inlines = { new Run { Text = "Title" } } };
+        doc.Blocks.Add(p);
+        var ed = new RichEditor { Document = doc, PageSize = RichEditorPageSize.Continuous };
+        ed.PlaceCaretAt(p, 2);
+        ed.SetHeading(2);
+        ed._undoManager.Clear();
+        ed.MarkSaved();
+
+        ed.SetHeading(2); // the toolbar's combo, the menu's radio item, Ctrl+Alt+2 — on a title that is one already
+
+        Assert.False(ed.CanUndo, "an undo step that undoes nothing");
+        Assert.False(ed.IsModified);
+
+        // Re-applying a level is how a heading's look comes back: when a run has left the preset, it is an edit.
+        var title = ed.Document!.Blocks.OfType<Paragraph>().Single();
+        title.Inlines.OfType<Run>().First().FontWeight = FontWeight.Normal;
+        ed.SetHeading(2);
+        Assert.True(ed.CanUndo);
+        Assert.Equal(FontWeight.Bold, ed.Document!.Blocks.OfType<Paragraph>().Single().Inlines.OfType<Run>().First().FontWeight);
+    }
+
+    [AvaloniaFact]
+    public void OutdentingATableThatHasNoIndent_RecordsNothing()
+    {
+        var doc = new FlowDocument();
+        var tb = new TableBlock(1, 1);
+        doc.Blocks.Add(tb);
+        var ed = new RichEditor { Document = doc, PageSize = RichEditorPageSize.Continuous };
+        tb = ed.Document!.Blocks.OfType<TableBlock>().Single();
+        ed.PlaceCaretAt(ed.Document.Blocks.OfType<Paragraph>().First(), 0);
+        ed._caretBlock = tb; // the table held by its border
+        ed._caretBlockAfter = false;
+        ed.MarkSaved();
+
+        ed.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Tab, KeyModifiers = Avalonia.Input.KeyModifiers.Shift });
+
+        Assert.Equal(0, tb.Indent);
+        Assert.False(ed.CanUndo, "an undo step that undoes nothing");
+        Assert.False(ed.IsModified);
+
+        // and the step is still there when the key does move it
+        ed._caretBlock = tb;
+        ed.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Tab });
+        Assert.Equal(20, tb.Indent);
+        Assert.True(ed.CanUndo);
+    }
+}

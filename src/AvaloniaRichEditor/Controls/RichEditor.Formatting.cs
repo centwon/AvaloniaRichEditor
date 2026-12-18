@@ -474,7 +474,11 @@ public partial class RichEditor
         {
             HeadingStyle.Retype(p, p.HeadingLevel, level, DefaultFontSize);
             p.HeadingLevel = level;
-        }, p => level == 0 && p.HeadingLevel == 0); // body to body touches nothing: no undo step that undoes nothing
+        // Body to body touches nothing, and neither does the level a title already has while its runs still carry
+        // that level's preset: no undo step that undoes nothing. (A run that left the preset makes it an edit —
+        // re-applying the level is how the heading's look comes back.)
+        }, p => p.HeadingLevel == level
+            && (level == 0 || !p.Inlines.Any(i => i is Run r && TextRange.WouldChange(r, x => HeadingStyle.ApplyPreset(x, level)))));
     }
 
     /// <summary>Toggles blockquote styling (indented, with a quote bar) on every selected paragraph
