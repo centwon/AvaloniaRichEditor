@@ -1,5 +1,6 @@
 using System.Linq;
 using Avalonia.Controls;
+using AvaloniaRichEditor.Documents;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Controls;
 using Xunit;
@@ -94,5 +95,32 @@ public class RichEditorViewTests
         view.Editor.LoadHtml("<p>hello</p>");
         Assert.NotNull(view.Editor.Document);
         Assert.Contains("hello", view.Editor.ToHtml());
+    }
+
+    // The editor was made as tall as the viewport, its 12 + 12 px margin on top: a document shorter than the window
+    // still scrolled by 24 px, and opening one after scrolling down left it there, the first line cut off at the top
+    // (seen 2026-12-18).
+    [AvaloniaFact]
+    public void ShortDocument_DoesNotScroll_EvenAfterTheLongOneWasScrolledDown()
+    {
+        var view = new RichEditorView();
+        view.Editor.ViewMode = RichEditorViewMode.Continuous;
+        var longDoc = new FlowDocument();
+        for (int i = 0; i < 120; i++)
+            longDoc.Blocks.Add(new Paragraph { Inlines = { new Run { Text = $"line {i}" } } });
+        view.Editor.Document = longDoc;
+        using var host = InteractionHost.CreateWithView(view, 1000, 500);
+        host.Render();
+        view._scroller.Offset = new Avalonia.Vector(0, 100_000);
+        host.Render();
+        Assert.True(view._scroller.Offset.Y > 500, $"setup: scrolled down, got {view._scroller.Offset.Y}");
+
+        view.Editor.Document = new FlowDocument { Blocks = { new Paragraph { Inlines = { new Run { Text = "short" } } } } };
+        host.Render();
+        host.Pump();
+
+        var sv = view._scroller;
+        Assert.True(sv.Extent.Height <= sv.Viewport.Height, $"extent {sv.Extent.Height} > viewport {sv.Viewport.Height}");
+        Assert.Equal(0, sv.Offset.Y);
     }
 }
