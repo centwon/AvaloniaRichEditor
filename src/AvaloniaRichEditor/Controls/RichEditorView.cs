@@ -250,7 +250,9 @@ public partial class RichEditorView : UserControl
     {
         double vh = _scroller.Viewport.Height;
         double zoom = ZoomFactor > 0 ? ZoomFactor : 1.0;
-        if (vh > 0) Editor.MinHeight = vh / zoom;
+        // Less the editor's own top + bottom margin, which sits inside the scroller too: with it, a document shorter
+        // than the window still scrolled by 24 px, and one opened after scrolling down came up with its top cut off.
+        if (vh > 0) Editor.MinHeight = Math.Max(0, vh / zoom - Editor.Margin.Top - Editor.Margin.Bottom);
     }
 
     // Scales the document so the page (chrome) or fixed content column (no chrome) fills the viewport
