@@ -267,7 +267,11 @@ internal sealed class RtfParser
                 else if (_st.Dest == Dest.FieldInst) FinalizeFieldInst();
                 else if (_st.Dest == Dest.PageChrome && _stack.Count == _chromeDepth) FinalizePageChrome();
                 else FlushRun();
+                bool closedRoot = _stack.Count == 1;
                 _st = _stack.Count > 0 ? _stack.Pop() : _st; _i++;
+                // The document ends with its root group: RTF ignores whatever follows. .NET's clipboard puts a NUL
+                // there, which was read as text, and a paste gained a paragraph holding one invisible U+0000.
+                if (closedRoot) break;
             }
             else if (c == '\\') ReadControl();
             else if (c == '\r' || c == '\n') _i++;            // RTF line breaks are not content

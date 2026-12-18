@@ -729,6 +729,9 @@ public partial class RichEditor : Control
         if (!_gesture.UndoPending) return;
         _gesture.UndoPending = false;
         PushUndo();
+        // Tell the toolbar there is now something to undo: nothing else in a resize raises StatusChanged, so its
+        // Undo button stayed greyed out until the next caret move (live check, 2026-12-19).
+        NotifyStatus();
     }
 
     // Undo checkpoint for typed text: coalesces a run of consecutive keystrokes into a single
