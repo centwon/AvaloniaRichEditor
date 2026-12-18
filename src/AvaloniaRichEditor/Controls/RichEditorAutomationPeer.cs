@@ -40,7 +40,8 @@ internal sealed class RichEditorAutomationPeer : ControlAutomationPeer, IValuePr
         // a single paragraph); each line is encoded so '<'/'&' stay literal. Mirrors GetPlainText, which
         // joins paragraphs with '\n', so the value round-trips.
         var sb = new System.Text.StringBuilder();
-        foreach (var line in (value ?? string.Empty).Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+        // Every line-break character ends a line, as in what is typed or pasted (RichEditor.NormalizeLineBreaks).
+        foreach (var line in RichEditor.NormalizeLineBreaks(value ?? string.Empty).Split('\n'))
             sb.Append("<p>").Append(System.Net.WebUtility.HtmlEncode(line)).Append("</p>");
         _owner.LoadHtml(sb.ToString());
     }

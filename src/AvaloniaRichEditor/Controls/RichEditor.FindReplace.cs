@@ -30,6 +30,25 @@ public partial class RichEditor
     /// <summary>Clears the highlight-all overlay (call when the find UI closes).</summary>
     public void ClearFindHighlight() => SetFindHighlight(null, false);
 
+    // IndexOf that does not match inside a character. The comparison is by UTF-16 unit, so a query that begins or
+    // ends with half of a surrogate pair "matched" in every character that has that half, and replacing the match
+    // tore the character in two. A match that starts between the halves of a pair, or ends between them, is
+    // skipped; a half that stands alone in the text is still found.
+    internal static int IndexOfWhole(string text, string query, int from, StringComparison cmp)
+    {
+        while (from <= text.Length)
+        {
+            int idx = text.IndexOf(query, from, cmp);
+            if (idx < 0 || query.Length == 0) return idx;
+            int end = idx + query.Length;
+            bool splits = (idx > 0 && char.IsLowSurrogate(text[idx]) && char.IsHighSurrogate(text[idx - 1]))
+                       || (end < text.Length && char.IsHighSurrogate(text[end - 1]) && char.IsLowSurrogate(text[end]));
+            if (!splits) return idx;
+            from = idx + 1;
+        }
+        return -1;
+    }
+
     /// <summary>Position of the current selection among all matches of the highlight query:
     /// (current 1-based index or 0 when the selection isn't on a match, total match count).
     /// For a find bar's "n/m" counter.</summary>
@@ -48,7 +67,7 @@ public partial class RichEditor
             int from = 0;
             while (from <= text.Length)
             {
-                int idx = text.IndexOf(q, from, cmp);
+                int idx = IndexOfWhole(text, q, from, cmp);
                 if (idx < 0) break;
                 total++;
                 if (selIsMatch && ReferenceEquals(p, s.Paragraph) && idx == s.Offset) current = total;
@@ -147,7 +166,7 @@ public partial class RichEditor
         var paras = GetAllParagraphsInOrder();
         var cmp = matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         // Nothing to replace: no undo step and no "modified" flag (both came from the checkpoint below).
-        if (!paras.Exists(p => BuildPlain(p).Contains(query, cmp))) return 0;
+        if (!paras.Exists(p => IndexOfWhole(BuildPlain(p), query, 0, cmp) >= 0)) return 0;
 
         string normalized = replacement ?? string.Empty;
         normalized = NormalizeLineBreaks(normalized);
@@ -165,7 +184,7 @@ public partial class RichEditor
             int delta = 0;
             while (count < 1_000_000 && searchFrom <= plain.Length)
             {
-                int idx = plain.IndexOf(query, searchFrom, cmp);
+                int idx = IndexOfWhole(plain, query, searchFrom, cmp);
                 if (idx < 0) break;
                 int curPos = idx + delta;
                 DeleteLocalText(p, curPos, query.Length);
@@ -203,7 +222,7 @@ public partial class RichEditor
             int best = -1, from = 0;
             while (from <= text.Length)
             {
-                int idx = text.IndexOf(query, from, cmp);
+                int idx = IndexOfWhole(text, query, from, cmp);
                 if (idx < 0 || idx >= limit) break;
                 best = idx;
                 from = idx + 1;
@@ -219,13 +238,13 @@ public partial class RichEditor
                 string text = BuildPlain(paras[pi]);
                 int start = pi == fromPi ? Math.Max(0, fromOff) : 0;
                 if (start > text.Length) continue;
-                int idx = text.IndexOf(query, start, cmp);
+                int idx = IndexOfWhole(text, query, start, cmp);
                 if (idx >= 0) { SelectMatch(paras[pi], idx, query.Length); return true; }
             }
             if (wrap) // first match overall
                 for (int pi = 0; pi < paras.Count; pi++)
                 {
-                    int idx = BuildPlain(paras[pi]).IndexOf(query, cmp);
+                    int idx = IndexOfWhole(BuildPlain(paras[pi]), query, 0, cmp);
                     if (idx >= 0) { SelectMatch(paras[pi], idx, query.Length); return true; }
                 }
         }
