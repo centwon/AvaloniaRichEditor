@@ -356,6 +356,9 @@ namespace AvaloniaRichEditor.Formatters
             // Must run after PreserveDroppableSpaces, which finds the space in front of a `\n` while the
             // newline is still a character rather than a tag.
             t = t.Replace("\n", "<br/>", StringComparison.Ordinal);
+            // A tab is collapsible whitespace in HTML: `a\tb` came back as `a b`. In a white-space:pre span it is
+            // content — a browser renders it as a tab, and the reader keeps such a span's text (IsPreservedText).
+            t = t.Replace("\t", "<span style=\"white-space:pre\">&#9;</span>", StringComparison.Ordinal);
 
             var styles = new List<string>();
             // Quote the family name: a multi-word value (e.g. Times New Roman) unquoted is invalid CSS,
@@ -495,12 +498,15 @@ namespace AvaloniaRichEditor.Formatters
             if (s.Length == 0) return s;
             if (s.AsSpan().TrimStart(' ').Length == 0)
                 return string.Concat(Enumerable.Repeat("&nbsp;", s.Length));
-            if (s.Contains(" \n", StringComparison.Ordinal) || s.Contains("\n ", StringComparison.Ordinal))
+            // A tab splits the text the same way a soft break does (it goes out as a span of its own), so a space
+            // on either side of one is in the same two positions.
+            if (s.Contains(" \n", StringComparison.Ordinal) || s.Contains("\n ", StringComparison.Ordinal)
+                || s.Contains(" \t", StringComparison.Ordinal) || s.Contains("\t ", StringComparison.Ordinal))
             {
                 var sb = new StringBuilder(s.Length + 16);
                 for (int i = 0; i < s.Length; i++)
                 {
-                    if (s[i] == ' ' && ((i + 1 < s.Length && s[i + 1] == '\n') || (i > 0 && s[i - 1] == '\n'))) sb.Append("&nbsp;");
+                    if (s[i] == ' ' && ((i + 1 < s.Length && s[i + 1] is '\n' or '\t') || (i > 0 && s[i - 1] is '\n' or '\t'))) sb.Append("&nbsp;");
                     else sb.Append(s[i]);
                 }
                 s = sb.ToString();

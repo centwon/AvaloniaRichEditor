@@ -32,7 +32,7 @@ public class FormatRoundTripFuzzTests
     // Tokens, not chars: an emoji is two UTF-16 units, and one unit at a time would make lone surrogates.
     private static readonly string[] TextTokens =
     {
-        "가", "나", "a", "b", " ", "1", "\n",
+        "가", "나", "a", "b", " ", "1", "\n", "\t",
         "&", "<", ">", "\"", "'", "{", "}", "\\", "\U0001F600", "é", "&amp;", "<b>", "&#128512;",
     };
 
