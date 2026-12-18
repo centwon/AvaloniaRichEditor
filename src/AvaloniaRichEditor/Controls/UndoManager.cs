@@ -35,6 +35,7 @@ internal class UndoManager
 
     public bool CanUndo => _undoStack.Count > 0;
     public bool CanRedo => _redoStack.Count > 0;
+    internal int UndoCount => _undoStack.Count; // for the test suite's undo-symmetry oracle
 
     // Drops all history (e.g. when switching into ReadOnly mode, where no edits can occur).
     public void Clear()

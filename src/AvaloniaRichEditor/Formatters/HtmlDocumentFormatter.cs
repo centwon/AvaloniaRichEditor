@@ -854,6 +854,15 @@ namespace AvaloniaRichEditor.Formatters
         // Whitespace that HTML would collapse away, i.e. what makes a text node pure layout rather than
         // content. A node of nothing but &nbsp; is CONTENT and must not be mistaken for a separator,
         // which is why this is not string.IsNullOrWhiteSpace (that counts U+00A0 as whitespace).
+        // Text directly inside a span that turns whitespace collapsing off (white-space: pre, pre-wrap, break-spaces —
+        // not pre-line, which still collapses tabs and spaces). Only a span: a foreign block styled that way keeps
+        // being read as before.
+        private static readonly System.Text.RegularExpressions.Regex RxWhiteSpacePre =
+            new(@"white-space\s*:\s*(pre(?!-line)|break-spaces)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        private static bool IsPreservedText(HtmlNode textNode)
+            => textNode.ParentNode is { Name: "span" } span && RxWhiteSpacePre.IsMatch(Attr(span, "style"));
+
         private static bool IsCollapsibleWhitespace(string s)
         {
             if (s.Length == 0) return true;
@@ -1311,6 +1320,14 @@ namespace AvaloniaRichEditor.Formatters
             if (name == "#text")
             {
                 string text = Decode(child.InnerText);
+                if (IsPreservedText(child))
+                {
+                    // Verbatim: this is how the writer carries a tab (EmitInline), and what the span asks for.
+                    text = text.Replace("\r\n", "\n").Replace('\r', '\n');
+                    if (text.Length > 0)
+                        p.Inlines.Add(new Run { Text = text, FontWeight = cw, FontStyle = cs, Foreground = cc, FontSize = sz, NavigateUri = cu, Background = cbg, FontFamily = cfam, TextDecorations = RunDecorations.Make(cunder, cstrike), Tag = ctag });
+                    return;
+                }
                 if (IsCollapsibleWhitespace(text))
                 {
                     // Keep a single separating space between inline runs, but skip pure indentation.

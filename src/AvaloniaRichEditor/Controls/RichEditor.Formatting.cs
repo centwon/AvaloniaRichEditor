@@ -474,7 +474,11 @@ public partial class RichEditor
         {
             HeadingStyle.Retype(p, p.HeadingLevel, level, DefaultFontSize);
             p.HeadingLevel = level;
-        }, p => level == 0 && p.HeadingLevel == 0); // body to body touches nothing: no undo step that undoes nothing
+        // Body to body touches nothing, and neither does the level a title already has while its runs still carry
+        // that level's preset: no undo step that undoes nothing. (A run that left the preset makes it an edit —
+        // re-applying the level is how the heading's look comes back.)
+        }, p => p.HeadingLevel == level
+            && (level == 0 || !p.Inlines.Any(i => i is Run r && TextRange.WouldChange(r, x => HeadingStyle.ApplyPreset(x, level)))));
     }
 
     /// <summary>Toggles blockquote styling (indented, with a quote bar) on every selected paragraph
@@ -519,10 +523,14 @@ public partial class RichEditor
         if (IsReadOnly) return;
         // A cell block styles every run of every selected cell, whole cells at a time — the linear
         // range would style only from the drag's offset in the first cell to its offset in the last.
+        // A command that would change no run records nothing (TextRange.WouldChange): "no highlight" on text with
+        // none, or Clear Formatting on plain text, left an undo step that undid nothing and a modified document.
         if (SelectedCellsBlock() is { } cells)
         {
+            var cellParas = CellBlockParagraphs(cells);
+            if (!cellParas.Any(p => p.Inlines.Any(inl => inl is Run r && TextRange.WouldChange(r, styleAction)))) return;
             if (Document != null) PushUndo();
-            foreach (var p in CellBlockParagraphs(cells))
+            foreach (var p in cellParas)
             {
                 foreach (var inl in p.Inlines) if (inl is Run r) styleAction(r);
                 TextRange.CoalesceRuns(p); // styling a whole paragraph can make its runs identical
@@ -533,8 +541,9 @@ public partial class RichEditor
         }
         if (_selectionStart != null && _selectionEnd != null && _selectionStart.CompareTo(_selectionEnd) != 0)
         {
-            if (Document != null) PushUndo();
             var range = new TextRange(_selectionStart, _selectionEnd);
+            if (!range.WouldChange(styleAction)) return;
+            if (Document != null) PushUndo();
             range.ApplyPropertyValue(styleAction);
         }
         else if (_caretPosition.Paragraph is { } p)
@@ -543,8 +552,10 @@ public partial class RichEditor
             // boundary / empty line the toggle becomes pending and applies to the next typed text.
             if (CaretWord(p) is (var ws, var we))
             {
+                var word = new TextRange(new TextPointer(p, ws), new TextPointer(p, we));
+                if (!word.WouldChange(styleAction)) return;
                 if (Document != null) PushUndo();
-                new TextRange(new TextPointer(p, ws), new TextPointer(p, we)).ApplyPropertyValue(styleAction);
+                word.ApplyPropertyValue(styleAction);
             }
             else
             {

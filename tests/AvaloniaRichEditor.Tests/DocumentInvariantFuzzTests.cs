@@ -150,7 +150,7 @@ public class DocumentInvariantFuzzTests
         }
     }
 
-    private static void AssertAllInvariants(RichEditor ed, string where)
+    internal static void AssertAllInvariants(RichEditor ed, string where)
     {
         Assert.NotNull(ed.Document);
         AssertStructure(ed.Document!.Blocks, ed.Document, where);
@@ -276,6 +276,45 @@ public class DocumentInvariantFuzzTests
                 $"seed {seed}, step {i} ({op}): edited editor measures {ed.DesiredSize.Height}, a fresh one {fresh.DesiredSize.Height}; " +
                 $"history: {string.Join(" -> ", log.TakeLast(8))}");
         }
+    }
+
+    // Undo symmetry over the same sequences (2026-12-18 audit): whatever a step did, when it recorded one undo step,
+    // Undo gives back the document exactly as it was before the step and Redo the document as the step left it — and
+    // no step records more than one. Its own theory: the Undo/Redo after each step collapses the selection, so run
+    // inside the sequence above it would change what those seeds reach. 1,500 seeds were run once by hand, green.
+    [AvaloniaTheory]
+    [MemberData(nameof(Seeds))]
+    public void RandomEditSequence_EveryStepUndoesAndRedoesExactly(int seed)
+    {
+        static string Json(RichEditor e) => AvaloniaRichEditor.Formatters.DocumentSerializer.Serialize(e.Document!);
+        var rng = new Random(seed);
+        var ed = new RichEditor { Document = new FlowDocument(), PageSize = RichEditorPageSize.Continuous };
+        ed.FocusDocumentEnd();
+
+        var log = new List<string>();
+        int checkedSteps = 0;
+        for (int i = 0; i < 300; i++)
+        {
+            string before = Json(ed);
+            int n0 = ed._undoManager.UndoCount;
+            string op = Step(ed, rng);
+            log.Add(op);
+            ed.Measure(new Avalonia.Size(700, double.PositiveInfinity));
+            if (op is "undo" or "redo" || n0 >= 50) continue; // at the history's cap the count no longer tells
+            int recorded = ed._undoManager.UndoCount - n0;
+            string where = $"seed {seed}, step {i} ({op}); history: {string.Join(" -> ", log.TakeLast(8))}";
+            Assert.True(recorded <= 1, $"{where}: one step recorded {recorded} undo steps");
+            string after = Json(ed);
+            if (recorded != 1 || after == before) continue;
+
+            ed.Undo();
+            Assert.True(Json(ed) == before, $"{where}: Undo did not give back the document from before the step");
+            ed.Redo();
+            Assert.True(Json(ed) == after, $"{where}: Redo did not give back the document the step left");
+            AssertAllInvariants(ed, where);
+            checkedSteps++;
+        }
+        Assert.True(checkedSteps > 50, $"seed {seed}: only {checkedSteps} steps were checked");
     }
 
     // A 1x1 PNG, so image insertion exercises the real decode/measure path.
@@ -436,7 +475,7 @@ public class DocumentInvariantFuzzTests
         }
     }
 
-    private static string Step(RichEditor ed, Random rng)
+    internal static string Step(RichEditor ed, Random rng)
     {
         switch (rng.Next(37))
         {

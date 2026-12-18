@@ -1024,15 +1024,16 @@ public partial class RichEditor
             // near the caret. The trailing side falls through to the dismissal below and types normally.
             if (!_caretBlockAfter)
             {
+                // At either end of the range the key changes nothing: no undo step that undoes nothing.
                 if (e.Key == Key.Space || (e.Key == Key.Tab && !shift))
                 {
-                    if (Document != null) PushUndo();
+                    if (Document != null && _caretBlock.Indent < 600) PushUndo();
                     _caretBlock.Indent = Math.Min(_caretBlock.Indent + 20, 600);
                     ResetCaretBlink(); InvalidateVisual(); e.Handled = true; return;
                 }
                 if ((e.Key == Key.Tab && shift) || (e.Key == Key.Back && _caretBlock.Indent > 0))
                 {
-                    if (Document != null) PushUndo();
+                    if (Document != null && _caretBlock.Indent > 0) PushUndo();
                     _caretBlock.Indent = Math.Max(0, _caretBlock.Indent - 20);
                     ResetCaretBlink(); InvalidateVisual(); e.Handled = true; return;
                 }

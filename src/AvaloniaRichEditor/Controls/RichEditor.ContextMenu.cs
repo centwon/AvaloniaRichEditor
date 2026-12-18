@@ -547,7 +547,7 @@ public partial class RichEditor
         }
     }
 
-    private void BuildImageMenu(List<Control> items, ImageBlock img)
+    internal void BuildImageMenu(List<Control> items, ImageBlock img)
     {
         // Edit
         items.Add(Mi(Loc("Copy"), () => { _ = CopyImageToClipboardAsync(img.RawBytes, img.RawBytes == null ? img.Image : null, inline: false, img.Width, img.Height); }, HasPicture(img), RichEditorIcon.Copy, RichEditorShortcuts.Gesture(RichEditorShortcutId.Copy)));
@@ -596,7 +596,7 @@ public partial class RichEditor
 
     // Menu for an inline image (small in-paragraph icon): mirrors the block-image menu but operates on
     // the InlineImage in place.
-    private void BuildInlineImageMenu(List<Control> items, Paragraph p, InlineImage img)
+    internal void BuildInlineImageMenu(List<Control> items, Paragraph p, InlineImage img)
     {
         // Edit
         items.Add(Mi(Loc("Copy"), () => { _ = CopyImageToClipboardAsync(img.RawBytes, img.RawBytes == null ? img.Image : null, inline: true, img.Width, img.Height); }, HasPicture(img), RichEditorIcon.Copy, RichEditorShortcuts.Gesture(RichEditorShortcutId.Copy)));
