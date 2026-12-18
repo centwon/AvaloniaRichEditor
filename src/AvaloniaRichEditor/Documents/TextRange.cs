@@ -191,6 +191,31 @@ public class TextRange
         _end = new TextPointer(sp, _start.Offset);
     }
 
+    // True when Delete would change nothing: the range covers no character, takes no block between its ends and
+    // joins no two paragraphs. Follows Delete's own cases.
+    internal bool DeletesNothing()
+    {
+        if (IsEmpty) return true;
+        var sp = _start.Paragraph;
+        var ep = _end.Paragraph;
+        if (sp == null || ep == null) return true;
+        if (IsSimple) return false; // a non-empty range of one paragraph covers a character
+        var doc = GetFlowDocument(sp);
+        if (doc != null)
+        {
+            var container = ContainerOf(sp);
+            if (!ReferenceEquals(sp, ep) && container != null && ReferenceEquals(container, ContainerOf(ep)))
+                return false; // siblings: the two paragraphs join
+            var startTop = TopLevelBlockOf(doc, sp);
+            var endTop = TopLevelBlockOf(doc, ep);
+            int si = startTop != null ? doc.Blocks.IndexOf(startTop) : -1;
+            int ei = endTop != null ? doc.Blocks.IndexOf(endTop) : -1;
+            if (si >= 0 && ei > si + 1) return false; // whole blocks between the two
+        }
+        foreach (var c in Covered()) if (c.From < c.To) return false;
+        return true;
+    }
+
     /// <summary>Returns the plain text content of this range (paragraphs joined with newlines;
     /// inline image placeholders are dropped).</summary>
     public string GetText()

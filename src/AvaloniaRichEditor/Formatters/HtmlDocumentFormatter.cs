@@ -129,7 +129,7 @@ namespace AvaloniaRichEditor.Formatters
             _prefetchedRemoteImages = null; // no prefetch => remote images are skipped, never fetched here
             _blockOrMediaMemo = null; // fresh memo per parse
             var doc = LoadHtmlDoc(ref html);
-            try { return BuildDocument(doc, html); }
+            try { return Controls.RichEditor.NormalizeLineBreaks(BuildDocument(doc, html)); }
             finally { _blockOrMediaMemo = null; } // don't retain the DOM past the parse
         }
 
@@ -155,7 +155,7 @@ namespace AvaloniaRichEditor.Formatters
             _blockRemoteImages = !allowRemoteImages;
             _prefetchedRemoteImages = prefetched;
             _blockOrMediaMemo = null; // fresh memo per parse
-            try { return BuildDocument(doc, html); }
+            try { return Controls.RichEditor.NormalizeLineBreaks(BuildDocument(doc, html)); }
             finally { _prefetchedRemoteImages = null; _blockOrMediaMemo = null; }
         }
 

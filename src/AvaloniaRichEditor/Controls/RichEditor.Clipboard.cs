@@ -265,6 +265,8 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         var lines = new List<string>(text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'));
         lines.RemoveAll(l => l.Length == 0);
         if (lines.Count == 0) return;
+        // The rows are the lines; another break character inside a field is a line break in that cell.
+        for (int i = 0; i < lines.Count; i++) lines[i] = NormalizeLineBreaks(lines[i]);
 
         // The bounds every other importer applies (round 35), cut as the WinUI control and KanuDoc cut them: columns to
         // 1,000 first, then rows to what 250,000 cells leave (2026-12-03 — cutting the columns by the row count made a
