@@ -191,7 +191,7 @@ public partial class RichEditor  // doc comment lives on the primary declaration
     // made paragraphs (2026-11-09). The caller pushed the undo step.
     internal void InsertPlainText(string text)
     {
-        if (text.Contains('\r')) text = text.Replace("\r\n", "\n").Replace('\r', '\n');
+        text = NormalizeLineBreaks(text);
         if (!text.Contains('\n') || Document == null || IsReadOnly) { TypeText(text); return; }
         if (_selectionStart != _selectionEnd) DeleteSelectionCore();
         if (_caretPosition.Paragraph is not { } p) return;

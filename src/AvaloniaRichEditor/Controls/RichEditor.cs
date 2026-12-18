@@ -1107,13 +1107,23 @@ public partial class RichEditor : Control
     }
 
     // The typing primitive behind InsertText. Pushes no undo checkpoint: every caller has already pushed one.
+    // The model's line break is '\n'. The layout breaks a line at every Unicode line-break character, so one left in
+    // a run looks like a line break and is not one: Word's manual line break comes in plain text as U+000B (its page
+    // break as U+000C), web text carries U+2028/U+2029. The HTML writer put those out as a space, and a click at the
+    // end of a line broken by U+2028 landed on the next line. The scan keeps single-character typing allocation-free.
+    internal static string NormalizeLineBreaks(string text)
+    {
+        if (text.AsSpan().IndexOfAny("\r\v\f\u0085\u2028\u2029") < 0) return text;
+        return text.Replace("\r\n", "\n").Replace('\r', '\n').Replace('\v', '\n').Replace('\f', '\n')
+                   .Replace('\u0085', '\n').Replace('\u2028', '\n').Replace('\u2029', '\n');
+    }
+
     private void TypeText(string text)
     {
         if (Document == null || IsReadOnly || _caretPosition.Paragraph == null) return;
-        // Normalize pasted/external line endings to the model's '\n' (a run may hold soft '\n'; the
-        // editor renders multi-line runs). Without this, CRLF leaves a stray '\r' in the run. The
-        // Contains check keeps the common single-char typing path allocation-free.
-        if (text.Contains('\r')) text = text.Replace("\r\n", "\n").Replace('\r', '\n');
+        // Pasted/external line endings to the model's '\n' (a run may hold soft '\n'; the editor renders
+        // multi-line runs). Without this, CRLF leaves a stray '\r' in the run.
+        text = NormalizeLineBreaks(text);
         if (_selectionStart != _selectionEnd) DeleteSelectionCore();
 
         // Smart list: typing the space after "-"/"*" or "N." at a paragraph start turns it into a list.

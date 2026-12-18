@@ -150,7 +150,7 @@ public partial class RichEditor
         if (!paras.Exists(p => BuildPlain(p).Contains(query, cmp))) return 0;
 
         string normalized = replacement ?? string.Empty;
-        if (normalized.Contains('\r')) normalized = normalized.Replace("\r\n", "\n").Replace('\r', '\n');
+        normalized = NormalizeLineBreaks(normalized);
 
         PushUndo();
         _caretBlock = null; _selectedBlock = null; _selectedInline = null; _selectedInlineTable = null; _cellBlockMark = null;
@@ -262,7 +262,7 @@ public partial class RichEditor
     {
         DeleteSelectionCore();
         // The model's line break is '\n', as TypeText normalizes: a host's "\r\n" left a raw '\r' in the run.
-        if (replacement != null && replacement.Contains('\r')) replacement = replacement.Replace("\r\n", "\n").Replace('\r', '\n');
+        if (replacement != null) replacement = NormalizeLineBreaks(replacement);
         if (!string.IsNullOrEmpty(replacement) && _caretPosition.Paragraph != null)
         {
             TryInsertTextCore(_caretPosition.Paragraph, replacement, _caretPosition.Offset);
