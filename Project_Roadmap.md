@@ -10,8 +10,11 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
 
 ---
 
-## ✅ 현재 상태 (2026-12-18)
+## ✅ 현재 상태 (2026-12-19)
 
+- **실기 확인 — 12-18 감사 수정과 포인터 제스처**(2026-12-19, 미릴리스): 두 데모를 자동 조작(computer use)으로 — 끌기 중 포커스 전환·읽기 전용 전환·IME 조합 중 클릭·표 그리기, Word·한글과의 탭 붙여넣기 왕복. Esc 취소 항목은 사용자가 직접 확인(합성 Esc는 Claude 앱의 턴을 끊어서). 전부 통과, 결함 **3건**은 고침:
+  ① 창보다 짧은 문서가 편집기 여백(12+12 px)만큼 스크롤되어, 아래로 스크롤한 뒤 짧은 파일을 열면 첫 줄이 잘림 — PR #129. ② 열·행·그림 크기 조절 뒤 툴바 Undo 버튼이 다음 캐럿 이동까지 꺼진 채 — PR #130. ③ .NET(WinForms) 클립보드 RTF 끝의 NUL이 보이지 않는 U+0000 하나 든 문단이 됨(Word가 넣은 RTF는 해당 없음) — PR #130, 포트 PR #108.
+  포트만: 버튼을 누른 채 다른 창이 앞으로 와도 끌기가 놓을 때까지 이어지던 것(WinUI는 누르는 동안 캡처를 놓지 않음) — 포트 PR #109로 이 레포와 같은 동작.
 - **전수 감사 — Undo/Redo 대칭 · 글자 단위 · 호스트 재진입 · 읽기 전용/기능 플래그**(2026-12-18, 미릴리스 — 공개 API 변경 없음): 방법은 측정 먼저 — 퍼즈 2,660시드 × 300스텝(스텝마다 Undo=이전, Redo=이후)과 **명령 × 선택 상태 행렬**(키친싱크 문서의 선택 상태 33개 × 키·공개 API·우클릭 메뉴 약 120개). 결함 **5건** 수정, 전부 빨강 먼저 → 수정 → 되돌려 빨강.
   ① `Document` 대입 뒤 캐럿·선택이 옛 문서에 남아 타이핑이 사라지고 옛 문서가 복사되던 것(이벤트 핸들러에서 문서를 바꾸는 호스트는 그 키 입력을 잃었다) — `OnPropertyChanged`가 새 문서 첫 문단으로 옮긴다. `DocumentSwapCaretTests`.
   ② 아무것도 안 바꾸는 명령의 빈 Undo 단계: 없는 강조·색·링크·태그 지우기, 서식 없는 글의 `ClearFormatting`, 같은 크기·글꼴(선택·캐럿 단어·셀 블록 — `TextRange.WouldChange`), 같은 제목 다시 고르기, 들여쓰기 0인 표의 Shift+Tab·600인 표의 Tab. `NoOpFormatUndoTests`·`NoOpParagraphUndoTests`.
@@ -19,7 +22,7 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
   **깨끗했던 것**: Undo/Redo 불일치 0, 한 명령이 두 단계를 쌓는 경우 0, 읽기 전용에서 문서를 바꾸는 명령 0, 기능 플래그를 우회하는 명령 0, 문서·캐럿 없음/분리 상태 예외 0, 서로게이트 쌍을 쪼개는 키·클릭 0, 이모지·결합 문자 형식 왕복 손실 0.
   **남긴 것**: (a) ~~HTML 왕복에서 탭 문자가 공백이 됨~~ → **고침**(같은 날, 사용자 결정): 탭을 `<span style="white-space:pre">&#9;</span>`로 쓰고 리더가 `white-space:pre` span의 글을 그대로 읽는다. 탭 옆 공백은 소프트 줄바꿈 옆처럼 `&nbsp;`(왕복 퍼즈에 탭을 넣자 시드 67·79가 바로 잡았다). 탭 없는 글의 출력은 그대로, 포트도 같은 바이트(포트 PR #104). KanuDoc에는 아직 안 옮겼다. `HtmlTabRoundTripTests`. (b) ←/→·Backspace가 그래핌 클러스터(ZWJ 이모지·결합 문자·국기) 안에서 멈춤(코드 포인트 단위; 클릭은 클러스터 단위). (c) ~~고아 서로게이트를 찾기 쿼리로 주면 쌍의 절반이 매칭~~ → **고침**(같은 날, `IndexOfWhole` — 쌍을 가르는 매칭은 건너뜀, 찾기·바꾸기·개수·하이라이트 공통; `AuditLeftovers2Tests`). (d) ~~빈 Undo 단계 잔여~~ → **고침**(같은 날): 이미 빈 셀들의 셀 블록 Delete/Backspace와, 표 바로 뒤 Shift+←가 만드는 "글자 하나도 안 덮는" 선택의 삭제. 선택 삭제가 지울 것이 있는지 먼저 본다(`SelectionDeleteIsNoOp`·`TextRange.DeletesNothing`, 셀은 JSON으로 비교) — 없으면 선택만 접고 문서·수정됨 표시는 그대로. `NoOpDeleteUndoTests`. (e) ~~로더로 들어온 U+2028 등~~ → **고침**(같은 날): JSON·`.flow`·HTML·RTF 로더가 만든 문서의 모든 런을 `NormalizeLineBreaks`로, TSV 붙여넣기는 필드 안 줄바꿈 문자를 그 셀의 줄바꿈으로. `LoaderLineBreakTests`. 자동화 피어의 `SetValue`도 같은 날 `NormalizeLineBreaks`를 쓰게 고침. (f) 페이지 설정(`PageMargin`·`PageHeader` 등)은 Undo 단계 없이 문서를 바꾼다(설계).
   상시 테스트: `CommandMatrixTests`(13건, 약 30초)와 퍼즈 `RandomEditSequence_EveryStepUndoesAndRedoesExactly`(20시드). 단위 1,792 + 렌더 94 통과, 경고 0.
-- **포인터 제스처를 한 값으로**(2026-12-17, 미릴리스 — 공개 API·동작 변경 없음): 끌어 선택·그림/글자처럼 그림/열/행 리사이즈·개체 끌기·글자 끌기가 bool+대상 필드 열 쌍(`_isResizingColumn/_resizingTable` 등, `_dragUndoPending`·`_dragObject/_dragObjectActive`·`_dragTextArmed/_dragTextActive`)으로 흩어져 놓음·캡처 잃음·모두 취소마다 손으로 비웠다. internal `PointerGesture`(종류+대상, 대상 없이 못 켬, 새 제스처가 앞 것을 끝냄, `Reset()` 하나)로 묶었다. 누름을 넘어 사는 모드 — 표 그리기 대기·포맷 페인터(끌어 선택과 함께 살다 놓을 때 적용)·IME 조합·다음 글자 서식·열린 메뉴 — 와 개체 선택(열·행 리사이즈 중에도 남음)은 따로 둔다. 읽기 전용 전환은 예전처럼 리사이즈만 끝내고 끌어 선택은 이어 간다. `PointerGestureTests` 4건 — 배타성(새 제스처가 앞 것을 안 끝냄)·`Reset`(`UndoPending` 안 비움)·읽기 전용 전환·문서 교체 정리를 일부러 망가뜨리면 각각 이 테스트만 빨강(기존 테스트는 못 잡았다). GUI 확인 남음.
+- **포인터 제스처를 한 값으로**(2026-12-17, 미릴리스 — 공개 API·동작 변경 없음): 끌어 선택·그림/글자처럼 그림/열/행 리사이즈·개체 끌기·글자 끌기가 bool+대상 필드 열 쌍(`_isResizingColumn/_resizingTable` 등, `_dragUndoPending`·`_dragObject/_dragObjectActive`·`_dragTextArmed/_dragTextActive`)으로 흩어져 놓음·캡처 잃음·모두 취소마다 손으로 비웠다. internal `PointerGesture`(종류+대상, 대상 없이 못 켬, 새 제스처가 앞 것을 끝냄, `Reset()` 하나)로 묶었다. 누름을 넘어 사는 모드 — 표 그리기 대기·포맷 페인터(끌어 선택과 함께 살다 놓을 때 적용)·IME 조합·다음 글자 서식·열린 메뉴 — 와 개체 선택(열·행 리사이즈 중에도 남음)은 따로 둔다. 읽기 전용 전환은 예전처럼 리사이즈만 끝내고 끌어 선택은 이어 간다. `PointerGestureTests` 4건 — 배타성(새 제스처가 앞 것을 안 끝냄)·`Reset`(`UndoPending` 안 비움)·읽기 전용 전환·문서 교체 정리를 일부러 망가뜨리면 각각 이 테스트만 빨강(기존 테스트는 못 잡았다). GUI 확인 끝(2026-12-19, 위 항목).
 - **테스트의 비공개 반사 접근 → `internal` 직접 접근**(2026-12-17, 미릴리스 — 공개 API·동작 변경 없음): 테스트 94개 파일의 `BindingFlags.NonPublic` 반사(`GetField`/`GetMethod`/`GetNestedType` + 문자열 이름 헬퍼)를 직접 멤버 접근으로 바꿨다. 라이브러리는 그 멤버들만 `private`→`internal`(한 단어 교체 132줄 — `InternalsVisibleTo`는 이미 있음, `PdfFontSubsetter.PdfObject`/`HarfBuzz`·`RichEditor.TableLayout`/`LayoutEntry` 중첩 타입 포함). 이름을 바꾸면 이제 컴파일러가 잡는다. 남긴 반사는 메타데이터 검사뿐(`HarfBuzz` DllImport 호출 규약, 브러시 스레드 친화성의 정적 필드 열거).
 
 - **HTML 소프트 줄바꿈 뒤 공백 왕복**(2026-12-17, 미릴리스 — API 변경 없음): 퍼즈 시드 20000의 14192·19657(`main` `2b6ee1d`에서도 실패)이 같은 원인이었다. `"\n "`이 `<br/> `로 나가 줄 머리 공백이 HTML에서 접히고, run에 그 뒤가 없으면 `<br>` 뒤 whitespace-only 노드라 리더가 구분자로 버렸다. 따로 있던 `" "` run은 1회차에 `&nbsp;`로 살았다가 리더가 `"\n "`으로 합쳐 2회차에 사라졌다. `PreserveDroppableSpaces`가 줄바꿈 **앞** 공백처럼 **뒤** 공백도 `&nbsp;`로 쓴다. `AuditFix2Tests` 2건(한 run·분리 run), 수정 빼면 2건 빨강. WinUI 포트에도 같은 결함이 있어 같은 수정(centwon/WinUIRichEditor#102, 병합) — 포트 퍼즈 생성기는 이 모양에 안 닿음.
@@ -250,7 +253,8 @@ G2(문단 순회 워커 재귀화) · 1.0 준비 P1~P5(상호작용 테스트 �
 
 ## 🎯 남은 일
 
-**0. 지금 열린 것 (2026-12-17)**
+**0. 지금 열린 것 (2026-12-19)**
+- **다음 릴리스(1.5.0) 시점**: `[Unreleased]`에 12-17~12-19 고침이 쌓였다(두 레포). 낼지·언제는 사용자 결정.
 - **할 일(감사 후속 중기 리팩토링 잔여)**: `RichEditor` 상호작용 상태 분리는 포인터 제스처까지 끝(2026-12-17, 위 현재 상태). 테스트 `BindingFlags.NonPublic`→`internal` 전환은 끝(2026-12-17, 위 현재 상태). (`RtfDocumentFormatter`/`HtmlDocumentFormatter` Writer 분할·`InteractionHost` 자동 정리는 P2에서 완료.)
 - 실기 확인 대기(헤드리스 테스트 없음): 쪽 보기 세 항목·셀 안 표 클릭 화면 튐(11-09), 인라인·셀 안 표 테두리 클릭의 파란 틀과
   그 뒤 키·셀 블록 Ctrl+X·여러 문단 Tab(11-09), 선택 텍스트 끌어 옮기기/복사(#92).
