@@ -448,6 +448,9 @@ public partial class RichEditor : Control
             SetModified(true);          // a raw Document assignment is a change; Load*/Clear reset it below
             UpdateIsDocumentEmpty();    // at once: the new document is complete (undo/redo swap through here too)
             DocumentChanged?.Invoke(this, EventArgs.Empty);
+            // The caret is in another document: the toolbar went on showing the format of the one before it until the
+            // caret moved. Undo and redo report once their caret is placed.
+            if (!_swappingHistoryState) { DocumentOpened?.Invoke(); NotifyStatus(); }
             InvalidateMeasure();
             InvalidateVisual();
         }
@@ -549,6 +552,9 @@ public partial class RichEditor : Control
         _inlineImageRects.Clear();
         _inlineHandles.Clear();
     }
+
+    // A document replaced the one before it — not undo or redo, which DocumentChanged reports as well.
+    internal event Action? DocumentOpened;
 
     // Set while undo/redo swaps a snapshot in, so the Document change keeps the history (see OnPropertyChanged).
     private bool _swappingHistoryState;

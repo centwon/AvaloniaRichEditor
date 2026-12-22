@@ -226,6 +226,9 @@ public partial class RichEditorView : UserControl
         Toolbar.ShowFileActions = ShowFileActions;
         Editor.FindRequested += (_, withReplace) => ShowFindBar(withReplace); // Ctrl+F / Ctrl+H
 
+        // Shown from its top, where the caret is: the view stayed where the previous document had been scrolled to.
+        Editor.DocumentOpened += () => _scroller.Offset = default;
+
         // Keep the status bar live. Counts follow any caret move; the page count and image-limit
         // warning ride the content-only signal (they need O(blocks) walks).
         Editor.SelectionChanged += (_, _) => UpdateCounts();

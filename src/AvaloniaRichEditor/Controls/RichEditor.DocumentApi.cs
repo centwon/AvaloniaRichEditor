@@ -212,6 +212,7 @@ public partial class RichEditor
         CollapseSelectionToCaret();
         _undoManager = NewUndoManager();
         MarkSaved(); // freshly loaded content is the baseline, not a pending modification
+        NotifyStatus(); // the assignment reported before the caret was here
         InvalidateVisual();
     }
 
