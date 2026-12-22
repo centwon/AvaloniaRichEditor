@@ -12,6 +12,7 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
 
 ## ✅ 현재 상태 (2026-12-22)
 
+- **같은 말로 바꾸기**(2026-12-22, 미릴리스 — 공개 API 변경 없음, 포트와 함께): 사용자 결정 — 경고 없이, 이미 바꿀 말 그대로인 곳은 세기만 하고 건드리지 않는다(`AlreadyReads`, 찾은 곳마다 비교). 전에는 지웠다 다시 넣어 서식을 잃고 빈 Undo 단계를 남겼다. `FindReplaceAuditTests` 2건, 명령 행렬에 `ReplaceAll-same` 추가. 단위 1,958 + 렌더 94 통과.
 - **포트 전수 검토에서 나온 공유 결함 수정**(2026-12-22, 미릴리스 — 공개 API 변경 없음): 포트가 파일을 하나씩 읽어 찾은 결함(포트 PR #110)을 같은 시나리오의 테스트로 이쪽에서 돌려, 빨강인 것만 고쳤다. 목록은 CHANGELOG `[Unreleased]`.
   ① 형식: 가져오기 칸 채움의 문서 전체 한도(`ImportCellBudget`), HTML 빈 줄·블록 경계·끝 `<br>`, RTF 문단 속성 이어받기·목록표(`\listtable`/`\listtext`/`\pntext`)·중첩 표 속성, 잘린 중첩 표가 다음 표로 넘어가던 것(`FinalizeTable`), 셀 안에서 표 뒤에 오는 마지막 문단의 정렬·들여쓰기(셀을 닫기 전의 `\pard`가 지웠다 — 포트에도 같은 코드가 있다).
   ② 편집: 링크 전체 편집(`ChangeLink` 한 곳으로 — 캐럿·우클릭·`TrySetHyperlinkAt`), 문단 명령의 대상은 `TextRange.Covered()`, 서식 복사·Tab·바꾸기·표 그리기·반쪽 크기, 용지를 바꿔 여백이 안 맞으면 기본값.
