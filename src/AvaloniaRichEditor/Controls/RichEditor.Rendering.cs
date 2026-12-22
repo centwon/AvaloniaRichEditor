@@ -246,6 +246,9 @@ public partial class RichEditor
                     if (cp != null) { caretPoint = cp; caretHeight = ch; }
                     if (bcr != null) blockCaretRect = bcr;
                 }
+                using (context.PushClip(new Rect(NoChromeColX, viewTop, PaperContentWidth, clipH + NoChromePageGap / 2)))
+                using (context.PushTransform(Matrix.CreateTranslation(NoChromeColX, viewTop - sliceTop)))
+                    FlushPageBottomLines(context);
                 // No paper to bound it here: the page's own column, widened into half the gap on each side.
                 using (context.PushClip(new Rect(NoChromeColX - 4, viewTop - NoChromePageGap / 2,
                                                  PaperContentWidth + 8, clipH + NoChromePageGap)))
@@ -290,6 +293,9 @@ public partial class RichEditor
                     if (cp != null) { caretPoint = cp; caretHeight = ch; }
                     if (bcr != null) blockCaretRect = bcr;
                 }
+                using (context.PushClip(new Rect(clip.X, clip.Y, clip.Width, paper.Bottom - clip.Y)))
+                using (context.PushTransform(Matrix.CreateTranslation(dx, contentBox.Y - sliceTop)))
+                    FlushPageBottomLines(context);
                 // The picture chrome (frame, handles) may lie outside the content box, so it is clipped to the paper — but only
                 // down to a little past this page's slice: below it is the room a moved object left, or the next page's part
                 // of a split table (2026-11-08).
@@ -372,6 +378,53 @@ public partial class RichEditor
         _pictureChrome.Clear();
     }
 
+    // The lines at the foot of the page being drawn whose text reaches below the page's content clip, drawn after the
+    // walk under a clip that goes on to the edge of the paper (see DrawParagraphLines). Emptied by every walk.
+    private readonly List<Action<DrawingContext>> _pageBottomLines = new();
+
+    private void FlushPageBottomLines(DrawingContext context)
+    {
+        foreach (var draw in _pageBottomLines) draw(context);
+        _pageBottomLines.Clear();
+    }
+
+    // A paragraph's text on one page: only the lines of the page's slice. TextLayout.Draw draws them all and leaves the
+    // rest to the clip, which is not enough at the edges. A line box lower than its font (spacing under about 133 %) keeps
+    // the text at its top and lets it reach below: the last line of the page lost its descenders to the clip, and they
+    // turned up at the top of the next page when that page drew the same paragraph. A PDF then carried that line on both
+    // pages, and a viewer found and copied it twice.
+    // The last line is drawn once too, later and under the paper's clip, rather than again for the part that was cut.
+    private void DrawParagraphLines(DrawingContext context, Avalonia.Media.TextFormatting.TextLayout layout, Point origin,
+        double sliceTop, double sliceBottom)
+    {
+        double y = origin.Y, clipBottom = Math.Min(sliceBottom, sliceTop + PaperContentHeight);
+        foreach (var line in layout.TextLines)
+        {
+            double bottom = y + line.Height;
+            if (bottom > sliceTop + 0.5 && y < sliceBottom - 0.5)
+            {
+                var at = new Point(origin.X, y);
+                // An oversized line (taller than the page) stays cut: its box itself does not fit.
+                if (bottom <= clipBottom + 0.5 && y + TextBottom(line) > clipBottom)
+                    _pageBottomLines.Add(ctx => line.Draw(ctx, at));
+                else
+                    line.Draw(context, at);
+            }
+            y = bottom;
+        }
+    }
+
+    // How far below its top a line's text can reach (baseline + the deepest descent) — 0 for one holding a picture or a
+    // table, which grows to the object and must draw with the walk (an inline table queues its cells as it draws).
+    private static double TextBottom(Avalonia.Media.TextFormatting.TextLine line)
+    {
+        double descent = 0;
+        foreach (var run in line.TextRuns)
+            if (run is Avalonia.Media.TextFormatting.ShapedTextRun text) descent = Math.Max(descent, text.Size.Height - text.Baseline);
+            else if (run is Avalonia.Media.TextFormatting.DrawableTextRun) return 0;
+        return line.Baseline + descent;
+    }
+
     private static Rect InsetTableEdges(Rect cell, Rect table)
     {
         const double half = 0.5, eps = 0.01;
@@ -423,6 +476,8 @@ public partial class RichEditor
         // In page view a table, picture or divider that starts at the slice's end belongs to the next page (it moved there
         // whole), and one that ends at the slice's top to the previous one. Drawn here — selected, or only touching the edge —
         // it left its edge as a 1-px line on this page and its selection frame in the room it left (2026-11-08).
+        bool oneOfPages = onlyBlockIndex < 0 && (IsPaged || !chrome); // print paginates a continuous document too
+        _pageBottomLines.Clear();
         bool OnOtherPage(double top, double bottom) => onlyBlockIndex < 0 && IsPaged && (top >= visBottom - 0.5 || bottom <= visTop + 0.5);
         TextPointer? selStart = null, selEnd = null;
         Dictionary<Paragraph, (int From, int To)>? selectedParagraphs = null;
@@ -704,7 +759,8 @@ public partial class RichEditor
                     caretHeight = th;
                     _lastCaretPoint = caretPoint.Value;
                 }
-                layout.Draw(context, new Point(px, yOffset));
+                if (oneOfPages) DrawParagraphLines(context, layout, new Point(px, yOffset), visTop, visBottom);
+                else layout.Draw(context, new Point(px, yOffset));
                 FlushInlineTableDraws(context, chrome, selectedParagraphs, selStart, selEnd, ref caretPoint, ref caretHeight);
                 if (chrome) RegisterInlineImages(context, paragraph, layout, px, yOffset);
                 if (chrome) DrawDropPreview(context, paragraph, layout, px, yOffset);
