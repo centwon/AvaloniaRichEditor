@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Replacing text with what it already reads leaves it alone**: Replace and Replace All deleted each occurrence and typed it again, so it took the format of the text before it (a bold word lost its bold), and a Replace All that changed nothing still recorded an undo step and marked the document modified. An occurrence that already is the replacement is now counted and left as it is; the comparison is per occurrence, so `foo` → `foo` without match case still turns `Foo` into `foo`. `ReplaceAll` returns the same number as before. Tests: `FindReplaceAuditTests`, red without the fix.
 - **Defects the WinUI port's file-by-file review found and this side shared** (tests `PortReviewEditTests`, `PortReviewFormatTests`, `PortReviewHtmlTests`, `PortReviewRtfTests`; 78 of their 102 cases are red without the fixes, the rest guard what must not change):
   - Import memory: the 250,000-cell bound was per table, so a small file with several ragged tables could make millions of padding cells (a 4 KB JSON file: 1.25 million). Padding now has one allowance per document, in JSON, `.flow`, HTML and RTF; cells that are really in the file are never cut.
   - HTML round trip: blank lines and blank list items made in the editor disappeared, in the body and in cells — the marker was written only for a paragraph with no run at all, and the editor's blank paragraph holds an empty one.

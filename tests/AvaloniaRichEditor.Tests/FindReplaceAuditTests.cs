@@ -1,3 +1,4 @@
+using System.Linq;
 using Avalonia.Headless.XUnit;
 using AvaloniaRichEditor.Controls;
 using AvaloniaRichEditor.Documents;
@@ -57,6 +58,43 @@ public class FindReplaceAuditTests
         Assert.Equal(0, n);
         Assert.False(host.Editor.CanUndo);
         Assert.False(host.Editor.IsModified);
+    }
+
+    // Replacing with what is already there is no edit: the occurrences are counted, as Word counts them, and nothing else
+    // happens. It was an undo step, a "modified" flag, and the text deleted and typed again in its neighbour's format.
+    [AvaloniaFact]
+    public void ReplacingWithTheSameText_CountsButChangesNothing()
+    {
+        var p = new Paragraph { Inlines = { new Run { Text = "a " }, new Run { Text = "fo", FontWeight = Avalonia.Media.FontWeight.Bold }, new Run { Text = "o b foo" } } };
+        var doc = new FlowDocument();
+        doc.Blocks.Add(p);
+        var ed = new RichEditor { Document = doc };
+        ed.MarkSaved();
+
+        Assert.Equal(2, ed.ReplaceAll("foo", "foo", matchCase: false));
+        Assert.True(ed.FindNext("foo", false));
+        Assert.True(ed.ReplaceNext("foo", "foo", false)); // on to the next one
+        Assert.Equal((2, 2), ed.GetFindMatchPosition());
+
+        Assert.Equal("a |fo|o b foo", string.Join("|", p.Inlines.OfType<Run>().Select(r => r.Text)));
+        Assert.False(ed.CanUndo || ed.IsModified);
+    }
+
+    // Only the occurrences that already read so are left alone: "Foo" does become "foo".
+    [AvaloniaFact]
+    public void ReplaceAll_LeavesTheOccurrencesThatAlreadyReadSo()
+    {
+        var p = new Paragraph { Inlines = { new Run { Text = "Foo " }, new Run { Text = "fo", FontWeight = Avalonia.Media.FontWeight.Bold }, new Run { Text = "o FOO" } } };
+        var doc = new FlowDocument();
+        doc.Blocks.Add(p);
+        var ed = new RichEditor { Document = doc };
+
+        Assert.Equal(3, ed.ReplaceAll("foo", "foo", matchCase: false));
+
+        Assert.Equal("foo |fo|o foo", string.Join("|", p.Inlines.OfType<Run>().Select(r => r.Text)));
+        ed.Undo();
+        Assert.Equal("Foo foo FOO", ed.GetPlainText());
+        Assert.False(ed.CanUndo);
     }
 
     // Control: with matches it replaces them all, as one undo step.

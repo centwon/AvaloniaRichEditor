@@ -224,6 +224,7 @@ public class CommandMatrixTests
         yield return Api("ReplaceNext", (e, _) => e.ReplaceNext("abc", "Z", false));
         yield return Api("ReplaceAll", (e, _) => e.ReplaceAll("abc", "ZZ", false));
         yield return Api("ReplaceAll-nomatch", (e, _) => e.ReplaceAll("qqq", "ZZ", false));
+        yield return Api("ReplaceAll-same", (e, _) => e.ReplaceAll("abc", "abc", true));
         yield return Api("FindNext", (e, _) => e.FindNext("abc", false));
         yield return Api("InsertRowAbove", (e, _) => e.InsertRowAbove());
         yield return Api("InsertRowBelow", (e, _) => e.InsertRowBelow());
