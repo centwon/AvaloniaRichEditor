@@ -151,12 +151,13 @@ public partial class RichEditor
         var (ms, me) = _selectionStart.CompareTo(_selectionEnd) <= 0 ? (_selectionStart, _selectionEnd) : (_selectionEnd, _selectionStart);
         bool selMatches = ms.Paragraph is { } mp && ReferenceEquals(mp, me.Paragraph)
             && me.Offset - ms.Offset == query.Length && string.Compare(BuildPlain(mp), ms.Offset, query, 0, query.Length, cmp) == 0;
-        if (selMatches && AlreadyReads(BuildPlain(ms.Paragraph!), ms.Offset, query, NormalizeLineBreaks(replacement ?? string.Empty)))
+        string normalized = NormalizeLineBreaks(replacement ?? string.Empty);
+        if (selMatches && AlreadyReads(BuildPlain(ms.Paragraph!), ms.Offset, query, normalized))
             (_selectionStart, _selectionEnd) = (ms, me); // no edit; on from its end, whichever way it was selected
         else if (selMatches)
         {
             PushUndo();
-            ReplaceSelectionText(replacement);
+            ReplaceSelectionText(normalized);
             // The next match's SelectMatch remeasures; with none left (the only match was just replaced) nothing did.
             ResetCaretBlink();
         }
