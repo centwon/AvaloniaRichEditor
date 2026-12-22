@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The last line of a page lost the bottom of its text when the line spacing was tight** (under about 133 %; 12 of a 30 pt "gj"'s
+  rows at 100 %), in the page views, print and PDF. The text of such a line reaches below its box, where the page's clip ended;
+  the cut-off part showed at the top of the next page when the paragraph went on there, and a PDF carried that line on both
+  pages. Page breaks and line distances are unchanged. Tests: `PageBottomLineRenderTests`, `ALineAtAPageBreak_IsWrittenOnce`.
 - **Replacing text with what it already reads leaves it alone**: Replace and Replace All deleted each occurrence and typed it again, so it took the format of the text before it (a bold word lost its bold), and a Replace All that changed nothing still recorded an undo step and marked the document modified. An occurrence that already is the replacement is now counted and left as it is; the comparison is per occurrence, so `foo` → `foo` without match case still turns `Foo` into `foo`. `ReplaceAll` returns the same number as before. Tests: `FindReplaceAuditTests`, red without the fix.
 - **Defects the WinUI port's file-by-file review found and this side shared** (tests `PortReviewEditTests`, `PortReviewFormatTests`, `PortReviewHtmlTests`, `PortReviewRtfTests`; 78 of their 102 cases are red without the fixes, the rest guard what must not change):
   - Import memory: the 250,000-cell bound was per table, so a small file with several ragged tables could make millions of padding cells (a 4 KB JSON file: 1.25 million). Padding now has one allowance per document, in JSON, `.flow`, HTML and RTF; cells that are really in the file are never cut.

@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using AvaloniaRichEditor.Controls;
+using AvaloniaRichEditor.Documents;
 using AvaloniaRichEditor.Formatters;
 using Xunit;
 
@@ -289,6 +290,34 @@ public class VectorPdfTests
             }
         }
         return shown;
+    }
+
+    // Each line is written once. A tightly spaced line reaches below its box, so at a page break it touched both pages
+    // and was written to both: a viewer found and copied it twice. (At 160 % it never was — the control.)
+    [AvaloniaTheory]
+    [InlineData(1.0)]
+    [InlineData(1.6)]
+    public void ALineAtAPageBreak_IsWrittenOnce(double ratio)
+    {
+        var ed = new RichEditor { DefaultFontFamily = Inter, Document = new FlowDocument() };
+        ed.Document!.Blocks.Clear();
+        var text = string.Join("\n", Enumerable.Repeat("Hgj", 60));
+        ed.Document.Blocks.Add(new Paragraph { LineSpacing = ratio, Inlines = { new Run { Text = text, FontSize = 30 } } });
+        ed.Document.Blocks.Add(new Paragraph { LineSpacing = ratio, Inlines = { new Run { Text = text, FontSize = 30 } } });
+        Assert.True(ed.GetPrintPageCount() > 2);
+        using var ms = new MemoryStream();
+        ed.SavePdf(ms);
+
+        int written = 0; // one text object (BT … ET) a line
+        foreach (var (dict, data) in Objects(ms.ToArray()).Values)
+        {
+            if (data == null || !dict.Contains("FlateDecode") || dict.Contains("/Length1")) continue;
+            string s;
+            try { s = Latin(Inflate(data)); } catch (InvalidDataException) { continue; }
+            if (!s.Contains(" Tf")) continue;
+            written += Regex.Matches(s, @"^BT\s*$", RegexOptions.Multiline).Count;
+        }
+        Assert.Equal(2 * 60, written);
     }
 
     // A dropped outline prints as a blank, so this is the property subsetting must keep: every glyph a page

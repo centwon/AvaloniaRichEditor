@@ -395,6 +395,9 @@ public partial class RichEditor
                 using (ctx.PushClip(clip))
                 using (ctx.PushTransform(Avalonia.Matrix.CreateTranslation(PagePadLeft, PagePadTop - sliceTop)))
                     DrawDocumentBlocks(ctx, contentW, sliceTop, sliceBottom, chrome: false);
+                using (ctx.PushClip(new Rect(PagePadLeft, PagePadTop, contentW, paperH - PagePadTop)))
+                using (ctx.PushTransform(Avalonia.Matrix.CreateTranslation(PagePadLeft, PagePadTop - sliceTop)))
+                    FlushPageBottomLines(ctx);
             }
             finally { _imagePixelScale = screenScale; _onPaper = false; }
         }
