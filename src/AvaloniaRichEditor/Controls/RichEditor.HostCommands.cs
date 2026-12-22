@@ -134,7 +134,7 @@ public partial class RichEditor
     public Task PasteAsync(bool plainOnly = false) => plainOnly ? PastePlainTextAsync() : PasteFromClipboardAsync();
 
     /// <summary>Opens the link dialog, as Ctrl+K does: on the address of the link the caret is in, else on
-    /// "https://"; OK applies it to the selection or the caret's word. Needs the editor to be in a
+    /// "https://"; OK applies it to the selection, or to that link or the caret's word. Needs the editor to be in a
     /// <see cref="Avalonia.Controls.Window"/>. Does nothing in a read-only editor.</summary>
     public Task EditHyperlinkAsync() => IsReadOnly ? Task.CompletedTask : EditHyperlinkAsync(CaretLinkUri(), null);
 

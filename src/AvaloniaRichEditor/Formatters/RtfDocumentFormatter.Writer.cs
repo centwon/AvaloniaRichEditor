@@ -362,14 +362,7 @@ internal sealed class RtfWriter
                 _body.Append(@"\pard\intbl");
                 if (depth > 1) _body.Append($@"\itap{depth}");
                 _body.Append(' ');
-                // A nested table leaves \itap set to ITS depth, so the cell has to re-declare its own
-                // before closing — otherwise the reader books this cell into the deeper table.
-                if (WriteCellContent(tb.Cells[row][col], depth))
-                {
-                    _body.Append(@"\pard\intbl");
-                    if (depth > 1) _body.Append($@"\itap{depth}");
-                    _body.Append(' ');
-                }
+                WriteCellContent(tb.Cells[row][col], depth);
                 _body.Append(depth == 1 ? @"\cell" : @"\nestcell");
             }
             // The definition again right before \row, as Word writes it: strict readers — HWP among them — need it in
@@ -388,19 +381,21 @@ internal sealed class RtfWriter
 
     // Everything a cell can hold: several paragraphs (separated by \par), block images, dividers, and
     // tables — nested ones and the inline tables living in a cell paragraph, both written one \itap
-    // deeper. Returns true when it wrote such a table, so the caller can re-declare this cell's depth.
-    private bool WriteCellContent(TableCell cell, int depth)
+    // deeper. It ends at this cell's own depth, in its last paragraph: a \pard before \cell took that one's properties.
+    private void WriteCellContent(TableCell cell, int depth)
     {
-        bool first = true, wroteNested = false;
+        bool first = true;
 
         // A nested table leaves \itap at ITS depth and consumes the paragraph properties. Anything this
         // cell writes afterwards has to re-open the cell's own level first, or Word books that text into
         // the deeper table and drops it (a paragraph after a nested table vanished entirely).
-        void ReopenCell()
+        // `resume`: the paragraph whose text goes on after the table — \pard threw its properties away.
+        void ReopenCell(Paragraph? resume = null)
         {
             _body.Append(@"\pard\intbl");
             if (depth > 1) _body.Append($@"\itap{depth}");
-            _body.Append(' ');
+            if (resume != null) WriteParagraphPropsBody(resume); // ends with its own delimiter space
+            else _body.Append(' ');
             // A fresh paragraph is now open at this cell's level, so the next block writes straight
             // into it rather than prefixing another \par (which would leave a blank line).
             first = true;
@@ -411,6 +406,17 @@ internal sealed class RtfWriter
         void CloseBeforeNested()
         {
             if (!first) _body.Append(@"\par ");
+            first = false;
+        }
+        // A picture or divider after a paragraph: its line does not take that paragraph's alignment or list along.
+        void NextLine()
+        {
+            if (!first)
+            {
+                _body.Append(@"\par \pard\intbl");
+                if (depth > 1) _body.Append($@"\itap{depth}");
+                _body.Append(' ');
+            }
             first = false;
         }
 
@@ -440,8 +446,7 @@ internal sealed class RtfWriter
                     {
                         CloseBeforeNested();
                         WriteTable(it.Table, depth + 1);
-                        wroteNested = true;
-                        ReopenCell(); // the rest of this paragraph belongs to THIS cell, not the inner table
+                        ReopenCell(cpara); // the rest of this paragraph belongs to THIS cell, not the inner table
                     }
                     else WriteInline(inline);
                 }
@@ -450,13 +455,11 @@ internal sealed class RtfWriter
             {
                 CloseBeforeNested();
                 WriteTable(nested, depth + 1);
-                wroteNested = true;
                 ReopenCell();
             }
             else if (blk is ImageBlock cib && (cib.RawBytes != null || cib.CachedBitmap != null))
             {
-                if (!first) _body.Append(@"\par ");
-                first = false;
+                NextLine();
                 WritePict(cib.RawBytes, cib.MimeType, cib.RawBytes == null ? cib.CachedBitmap : null, cib.Width, cib.Height, inline: false);
             }
             else if (blk is DividerBlock)
@@ -464,11 +467,9 @@ internal sealed class RtfWriter
                 // No per-cell rule, as on the WinUI control (2026-11-09): written as a bottom border with no \pard after it,
                 // the border could run on into the cell's next paragraphs in Word, and this reader ignores borders in a
                 // cell anyway. The break keeps the blocks apart.
-                if (!first) _body.Append(@"\par ");
-                first = false;
+                NextLine();
             }
         }
-        return wroteNested;
     }
 
     // {\*\shppict{\pict ...}} — the modern wrapper our parser un-skips; bytes go out as hex, size in twips.

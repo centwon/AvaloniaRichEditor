@@ -822,7 +822,8 @@ public partial class RichEditor
         {
             var endView = ClampToEditorBounds(e.GetPosition(this));
             var rectView = DrawnTableRect(startView, endView);
-            // Place the caret where the drag began so the table inserts there.
+            // Place the caret where the drag began so the table inserts there — not after a picture or table still selected.
+            _caretBlock = null; _selectedBlock = null; _selectedInline = null; _selectedInlineTable = null; _cellBlockMark = null;
             _caretPosition = GetPositionFromPoint(MapViewToDoc(startView));
             CollapseSelectionToCaret();
             if (rectView.Width >= 20 && rectView.Height >= 16)

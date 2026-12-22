@@ -168,7 +168,10 @@ namespace AvaloniaRichEditor.Formatters
             if (mr != 0) pStyle += $"margin-right:{Px(mr)}px;";
             if (mt != 0 || mb != DefaultMarginBottom || mr != 0)
                 extraAttr += $" data-are-m=\"{Px(mt)},{Px(mb)},{Px(mr)}\"";
-            if (p.Inlines.Count == 0) extraAttr += " data-are-empty=\"1\"";
+            // Blank is what writes nothing, not only what holds nothing: a blank line made in the editor holds an empty
+            // run, and asked by the count alone every one of them went out unmarked and was dropped on the way back.
+            bool blank = IsBlank(p);
+            if (blank) extraAttr += " data-are-empty=\"1\"";
             sb.Append($"<{tag}{extraAttr} style=\"{pStyle}\">");
             // "First" means the first inline that writes anything: an empty run before the table writes nothing, and
             // counting it left the table unmarked, so the reader merged it into the paragraph above.
@@ -178,15 +181,28 @@ namespace AvaloniaRichEditor.Formatters
                 EmitInline(sb, p.Inlines[i], opens, i == p.Inlines.Count - 1, tag[0] == 'h' ? p.HeadingLevel : 0);
                 if (!EmitsNothing(p.Inlines[i])) opens = false;
             }
+            EmitClosingBreak(sb, p);
             // The marker alone told only THIS reader about the blank line. An element with no content has
             // zero height, so in a browser the author's blank line was invisible — measured: the gap
             // across it was the same 16px as between any two adjacent paragraphs. The <br> is what gives
             // it a line everywhere else (it is what contenteditable editors emit for the same reason);
             // the marker still carries it back here, and the reader drops this <br> so one blank line
             // does not become two. Same both-ways rule as the paragraph spacing above.
-            if (p.Inlines.Count == 0) sb.Append("<br>");
+            if (blank) sb.Append("<br>");
             sb.Append($"</{tag}>");
             if (newlineAfter) sb.Append('\n');
+        }
+
+        // A soft break at the very end of a paragraph is a line the author made (the caret sits on it), but a <br/> that ends its
+        // block shows none, here or in a browser (DropClosingBreak): a second one makes the first count.
+        private static void EmitClosingBreak(StringBuilder sb, Paragraph p)
+        {
+            for (int i = p.Inlines.Count - 1; i >= 0; i--)
+            {
+                if (EmitsNothing(p.Inlines[i])) continue;
+                if (p.Inlines[i] is Run { Text: { } t } && t.EndsWith('\n')) sb.Append("<br/>");
+                return;
+            }
         }
 
         // Whether a cell paragraph has to go out as its own element. The bare-inline form is kept for plain
@@ -205,6 +221,8 @@ namespace AvaloniaRichEditor.Formatters
         // An inline the reader gets nothing back from: an empty run (at most an empty <b></b>), or a picture with no image.
         private static bool EmitsNothing(Inline inline)
             => inline is Run { Text: null or "" } || (inline is InlineImage im && im.RawBytes == null && im.Image == null);
+
+        private static bool IsBlank(Paragraph p) => p.Inlines.All(EmitsNothing);
 
         // Emits a table as an HTML <table>. Shared by block tables and inline tables (milestone B). Cell
         // content emits every paragraph (separated by <br>), block images, and nested tables (recursing),
@@ -285,7 +303,8 @@ namespace AvaloniaRichEditor.Formatters
                                             || cell.Blocks.Any(b => b is ImageBlock);
                     foreach (var cblk in cell.Blocks)
                     {
-                        if (cblk is Paragraph styled && (needsElementForm || NeedsOwnElement(styled)))
+                        // A blank paragraph beside another block (a nested table, a divider) has no bare form either.
+                        if (cblk is Paragraph styled && (needsElementForm || NeedsOwnElement(styled) || (cell.Blocks.Count > 1 && IsBlank(styled))))
                         {
                             // Element form: the paragraph's own formatting survives. It is block-level, so
                             // it is its own boundary and takes no <br> on either side.
@@ -307,6 +326,7 @@ namespace AvaloniaRichEditor.Formatters
                                 EmitInline(sb, cpara.Inlines[i], opens, i == cpara.Inlines.Count - 1);
                                 if (!EmitsNothing(cpara.Inlines[i])) opens = false;
                             }
+                            EmitClosingBreak(sb, cpara);
                         }
                         else if (cblk is ImageBlock cib && (cib.RawBytes != null || cib.Image != null))
                         { cellLists.CloseAll(); AppendImgTag(sb, cib.RawBytes, cib.MimeType, cib.RawBytes == null ? cib.Image : null, cib.Width, cib.Height, cib.AltText); prevWasBareParagraph = false; }

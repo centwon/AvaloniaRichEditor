@@ -417,6 +417,8 @@ public partial class RichEditorToolbar
     internal async Task ExportToAsync(string name, Stream stream)
     {
         if (Target?.Document == null) return;
+        var saved = Target.Document;
+        int stamp = Target.EditStamp;
         if (name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
         {
             Target.SavePdf(stream);
@@ -445,7 +447,10 @@ public partial class RichEditorToolbar
             using var writer = new StreamWriter(stream, leaveOpen: true);
             await writer.WriteAsync(json);
         }
-        Target.MarkSaved(); // persisted → clear the modified flag (all export formats here are reloadable)
+        // persisted → clear the modified flag (all export formats here are reloadable). Not with an edit made, or another
+        // document opened, while the file was being written: that is not in the file, and marked saved, closing lost it
+        // without a question.
+        if (Target is { } t && ReferenceEquals(t.Document, saved) && t.EditStamp == stamp) t.MarkSaved();
     }
 
     internal static FilePickerFileType[] ImportFileTypes => BuildImportFileTypes();
@@ -522,7 +527,7 @@ public partial class RichEditorToolbar
                 if (RtfDocumentFormatter.TryParse(text, out var d16, out var e16)) Target.LoadDocument(d16);
                 else System.Diagnostics.Debug.WriteLine($"Import failed: {e16}");
             }
-            else if (text.TrimStart().StartsWith("<", StringComparison.Ordinal)) Target.LoadHtml(text);
+            else if (text.TrimStart().StartsWith("<", StringComparison.Ordinal)) await Target.LoadHtmlAsync(text); // its web pictures too, as a paste (AllowRemoteImagesOnPaste)
             else await Target.LoadJsonAsync(text);
             return;
         }
@@ -540,9 +545,38 @@ public partial class RichEditorToolbar
             return;
         }
 
-        string utf8 = System.Text.Encoding.UTF8.GetString(buf, bom, len - bom);
-        if (utf8.TrimStart().StartsWith("<", StringComparison.Ordinal)) Target.LoadHtml(utf8);
-        else await Target.LoadJsonAsync(utf8);
+        string plain = (bom > 0 ? encoding : UnmarkedEncodingOf(buf.AsSpan(0, len))).GetString(buf, bom, len - bom);
+        if (plain.TrimStart().StartsWith("<", StringComparison.Ordinal)) await Target.LoadHtmlAsync(plain);
+        else await Target.LoadJsonAsync(plain);
+    }
+
+    // The encoding of a file with no byte-order mark: UTF-8 (what every exporter here writes) when the bytes are that,
+    // else the one an HTML file names, else the system's own — Word's "Web page" in Korean Windows is CP949, and read as
+    // UTF-8 every Hangul letter was a replacement mark.
+    private static System.Text.Encoding UnmarkedEncodingOf(ReadOnlySpan<byte> b)
+    {
+        if (System.Text.Unicode.Utf8.IsValid(b)) return System.Text.Encoding.UTF8;
+        System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+        var named = System.Text.RegularExpressions.Regex.Match(System.Text.Encoding.Latin1.GetString(b[..Math.Min(b.Length, 4096)]),
+            @"charset\s*=\s*[""']?\s*([\w.:-]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (named.Success)
+        {
+            string name = named.Groups[1].Value.ToLowerInvariant();
+            // As browsers read them: "euc-kr" and its aliases mean the CP949 superset, "iso-8859-1" means Windows-1252.
+            int? page = name switch
+            {
+                "euc-kr" or "ks_c_5601-1987" or "ks_c_5601" or "ksc5601" or "cp949" or "ms949" or "windows-949" or "x-windows-949" => 949,
+                "iso-8859-1" or "latin1" or "us-ascii" => 1252,
+                "utf-8" or "utf8" or "utf-16" or "unicode" => null, // it is not
+                _ => 0,
+            };
+            try
+            {
+                if (page is { } cp) return cp > 0 ? System.Text.Encoding.GetEncoding(cp) : System.Text.Encoding.GetEncoding(name);
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException) { } // a name nobody knows: the system's
+        }
+        return System.Text.Encoding.GetEncoding(0);
     }
 
     // RtfDocumentFormatter.LooksLikeRtf on the raw bytes, so the file is not decoded just to be

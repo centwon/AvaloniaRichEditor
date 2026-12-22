@@ -465,6 +465,14 @@ public partial class RichEditor : Control
             InvalidateMeasure();
             InvalidateVisual();
         }
+        // The other half of CoercePageMargin's refusal: a margin is usable only for a paper, and the paper changes too.
+        // 80 mm margins fit A4 and leave A5 a text column of negative width. The margins then become the default, as a
+        // file holding such a pair reads. A setup being applied (a load, undo) sets its own margins after the paper.
+        if (change.Property == PageSizeProperty || change.Property == PageOrientationProperty)
+        {
+            var (paperW, paperH) = PageSetup.PaperMillimetres(PageSize, PageOrientation);
+            if (!PageSetup.IsUsableMargin(PageMargin, paperW, paperH)) PageMargin = PageSetup.DefaultMargin;
+        }
         if (change.Property == PageSizeProperty || change.Property == ShowPageBoundariesProperty
             || change.Property == PageOrientationProperty || change.Property == PageMarginProperty)
         {
@@ -641,9 +649,12 @@ public partial class RichEditor : Control
     // the report is posted, like TextChanged, and so runs after the command. MarkSaved, a host call, reports at once.
     // That also ends the flash of "modified" at every open: Load* swaps the document in (a raw assignment is an
     // edit) and MarkSaved clears the flag before the posted report runs, which then has nothing to say.
+    /// <summary>Counts edits and document swaps, so an asynchronous save can tell whether one came in meanwhile.</summary>
+    internal int EditStamp { get; private set; }
+
     private void SetModified(bool value)
     {
-        if (value) PostEmptyCheck(); // every edit passes here, at its start
+        if (value) { EditStamp++; PostEmptyCheck(); } // every edit passes here, at its start
         if (IsModified == value) return;
         IsModified = value;
         if (_modifiedReportPosted) return;

@@ -125,7 +125,8 @@ public partial class RichEditor
             coerce: CoercePageMargin);
 
     /// <summary>Gets or sets the page margins (millimetres, four sides). Defaults to
-    /// <see cref="Documents.PageSetup.DefaultMargin"/>.</summary>
+    /// <see cref="Documents.PageSetup.DefaultMargin"/>, and returns to it when the paper changes to one the margins
+    /// do not fit.</summary>
     public PageMargins PageMargin
     {
         get => GetValue(PageMarginProperty);

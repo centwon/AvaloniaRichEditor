@@ -36,14 +36,8 @@ internal sealed class RichEditorAutomationPeer : ControlAutomationPeer, IValuePr
     public void SetValue(string? value)
     {
         if (_owner.IsReadOnly || !_owner.IsEnabled) return;
-        // One <p> per line so a multi-line value keeps its breaks (HtmlEncode alone collapses '\n' into
-        // a single paragraph); each line is encoded so '<'/'&' stay literal. Mirrors GetPlainText, which
-        // joins paragraphs with '\n', so the value round-trips.
-        var sb = new System.Text.StringBuilder();
-        // Every line-break character ends a line, as in what is typed or pasted (RichEditor.NormalizeLineBreaks).
-        foreach (var line in RichEditor.NormalizeLineBreaks(value ?? string.Empty).Split('\n'))
-            sb.Append("<p>").Append(System.Net.WebUtility.HtmlEncode(line)).Append("</p>");
-        _owner.LoadHtml(sb.ToString());
+        // A paragraph per line. Mirrors GetPlainText, which joins paragraphs with '\n', so the value round-trips.
+        _owner.AutomationSetText(value ?? string.Empty);
     }
 
     // Raised by the owner when IsReadOnly toggles, so assistive tech learns the control's editability

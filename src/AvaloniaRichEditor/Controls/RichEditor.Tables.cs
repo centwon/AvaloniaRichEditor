@@ -539,12 +539,12 @@ public partial class RichEditor
             // Tab completes the token before it the way a typed space does — auto-link names space, tab
             // and Enter. The key inserts four spaces and TypeText auto-links only a single typed
             // whitespace, so Tab never linked. (Backported 2026-09-12 from the WinUI port.)
-            var tabPara = _caretPosition.Paragraph;
-            int tabAt = _caretPosition.Offset;
-            TypeText("    ");
-            if (AutoLinkOnType && tabPara != null)
+            const string spaces = "    ";
+            TypeText(spaces);
+            if (AutoLinkOnType && _caretPosition.Paragraph is { } tabPara)
             {
-                TryAutoLink(tabPara, tabAt);
+                // Where the spaces went in, asked afterwards: before a selection they replaced, the caret was further on.
+                TryAutoLink(tabPara, _caretPosition.Offset - spaces.Length);
                 InvalidateVisual(); // the link changes the paragraph's look (underline, colour)
             }
             return;

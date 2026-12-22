@@ -146,8 +146,11 @@ public partial class RichEditor
         // true). The bar checks this too, but a host's own find UI calls in directly. 2026-11-09.
         if (!AllowFindReplace || IsReadOnly || Document == null || string.IsNullOrEmpty(query)) return false;
         var cmp = matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-        bool selMatches = _selectionStart.Paragraph != null && _selectionStart.CompareTo(_selectionEnd) != 0
-            && string.Equals(new TextRange(_selectionStart, _selectionEnd).GetText(), query, cmp);
+        // A match as Find makes one: in the paragraph's own text, where a picture is a character. The range's text leaves
+        // pictures out, so "foo[picture]bar" passed for "foobar" and the picture went with it.
+        var (ms, me) = _selectionStart.CompareTo(_selectionEnd) <= 0 ? (_selectionStart, _selectionEnd) : (_selectionEnd, _selectionStart);
+        bool selMatches = ms.Paragraph is { } mp && ReferenceEquals(mp, me.Paragraph)
+            && me.Offset - ms.Offset == query.Length && string.Compare(BuildPlain(mp), ms.Offset, query, 0, query.Length, cmp) == 0;
         if (selMatches)
         {
             PushUndo();

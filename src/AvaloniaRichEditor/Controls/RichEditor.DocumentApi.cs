@@ -215,6 +215,28 @@ public partial class RichEditor
         InvalidateVisual();
     }
 
+    // Replaces the whole content with plain lines, as an edit: undoable, "modified", and the text as given. It went through
+    // LoadHtml — a load, which clears the undo history and the modified flag, and HTML folds runs of spaces and tabs.
+    internal void AutomationSetText(string value)
+    {
+        if (IsReadOnly) return;
+        if (Document == null) Document = new FlowDocument();
+        PushUndo();
+        _caretBlock = null; _selectedBlock = null; _selectedInline = null; _selectedInlineTable = null; _cellBlockMark = null;
+        Document.Blocks.Clear();
+        Paragraph? last = null;
+        foreach (var line in NormalizeLineBreaks(value).Split('\n'))
+        {
+            last = new Paragraph { Inlines = { new Run { Text = line } } };
+            Document.Blocks.Add(last);
+        }
+        UpdateParents(Document);
+        MarkTextChanged();
+        _caretPosition = new TextPointer(last, GetParagraphLength(last!));
+        CollapseSelectionToCaret();
+        ResetCaretBlink();
+    }
+
     /// <summary>Parses an HTML fragment and inserts the resulting blocks at the caret position.</summary>
     public void InsertHtml(string html)
     {
