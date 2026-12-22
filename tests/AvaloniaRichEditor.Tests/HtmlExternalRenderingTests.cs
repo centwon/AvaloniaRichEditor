@@ -55,7 +55,7 @@ public class HtmlExternalRenderingTests
             var blank = (Paragraph)round.Blocks[1];
             // Not just "no text": a <br> read as content leaves an inline holding "\n", which renders as
             // a SECOND line inside the one blank paragraph.
-            Assert.Empty(blank.Inlines);
+            Assert.All(blank.Inlines, i => Assert.Equal("", Assert.IsType<Run>(i).Text));
             Assert.Equal("", blank.Text());
         }
     }

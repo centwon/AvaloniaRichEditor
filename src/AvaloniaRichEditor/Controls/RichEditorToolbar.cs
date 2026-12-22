@@ -6,10 +6,12 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using AvaloniaRichEditor.Documents;
 
 namespace AvaloniaRichEditor.Controls;
@@ -407,6 +409,7 @@ public partial class RichEditorToolbar : UserControl
             if (_suppress || _fontCombo.SelectedItem is not string fam) return;
             Target?.SetFontFamily(fam);
         };
+        ReapplyOnRepick(_fontCombo, item => Target?.SetFontFamily((string)item));
         Add(_fontCombo);
         }
 
@@ -414,13 +417,14 @@ public partial class RichEditorToolbar : UserControl
         // Font sizes are points (pt). Body default is 10pt; range ~6–72.
         foreach (var s in FontSizes)
             _sizeCombo.Items.Add(new ComboBoxItem { Content = SizeText(s) });
-        _sizeCombo.SelectionChanged += (_, _) =>
+        void ApplySize(object? item)
         {
-            if (_suppress || _sizeCombo.SelectedItem is not ComboBoxItem it) return;
-            if (double.TryParse(it.Content?.ToString(), System.Globalization.NumberStyles.Float,
+            if (double.TryParse((item as ComboBoxItem)?.Content?.ToString(), System.Globalization.NumberStyles.Float,
                     System.Globalization.CultureInfo.InvariantCulture, out double size))
                 Target?.SetFontSize(size);
-        };
+        }
+        _sizeCombo.SelectionChanged += (_, _) => { if (!_suppress) ApplySize(_sizeCombo.SelectedItem); };
+        ReapplyOnRepick(_sizeCombo, ApplySize);
         Add(_sizeCombo);
         Add(Div());
 
@@ -435,22 +439,7 @@ public partial class RichEditorToolbar : UserControl
             if (_suppress || _headingCombo.SelectedIndex < 0) return;
             Target?.SetHeading(_headingCombo.SelectedIndex);
         };
-        // Re-picking the level already shown re-applies it — that restores a heading's bold and size after the
-        // user changed them (HeadingStyle.Retype). SelectionChanged cannot see that pick: the selection does not
-        // change. The press records whether the item was ALREADY the selected one and the release applies only
-        // then, so picking a different level is applied once, by SelectionChanged. (As the WinUI port.)
-        bool reapply = false;
-        foreach (var item in System.Linq.Enumerable.OfType<ComboBoxItem>(_headingCombo.Items))
-        {
-            item.AddHandler(PointerPressedEvent, (s, _) => reapply = ReferenceEquals(_headingCombo.SelectedItem, s),
-                Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
-            item.AddHandler(PointerReleasedEvent, (s, _) =>
-            {
-                if (!reapply || s is not ComboBoxItem ci) return;
-                reapply = false;
-                Target?.SetHeading(_headingCombo.Items.IndexOf(ci));
-            }, Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
-        }
+        ReapplyOnRepick(_headingCombo, item => Target?.SetHeading(_headingCombo.Items.IndexOf(item)));
         Add(_headingCombo);
 
         _alignCombo = Combo(Loc("Alignment"));
@@ -793,6 +782,26 @@ public partial class RichEditorToolbar : UserControl
         return btn;
     }
 
+    // Picking the item already shown applies it again: over a selection that mixes values the box shows the caret's, and
+    // that one could not be given to the rest; on a heading it restores the bold and size the user changed
+    // (HeadingStyle.Retype). SelectionChanged cannot see that pick: the selection does not change. The press records
+    // whether the item was ALREADY the selected one and the release applies only then, so picking a different item is
+    // applied once, by SelectionChanged. (As the WinUI port. On the combo: the drop-down's events reach it.)
+    private static void ReapplyOnRepick(ComboBox combo, Action<object> apply)
+    {
+        object? pressed = null;
+        object? ItemOf(RoutedEventArgs e)
+            => (e.Source as Visual)?.FindAncestorOfType<ComboBoxItem>(includeSelf: true) is { } c ? combo.ItemFromContainer(c) : null;
+        combo.AddHandler(PointerPressedEvent, (_, e) => pressed = ItemOf(e) is { } item && Equals(item, combo.SelectedItem) ? item : null,
+            RoutingStrategies.Bubble, handledEventsToo: true);
+        combo.AddHandler(PointerReleasedEvent, (_, e) =>
+        {
+            var item = pressed;
+            pressed = null;
+            if (item != null && Equals(item, ItemOf(e))) apply(item);
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
+    }
+
     // Line-spacing control: one bordered box (matching the combos) holding the glyph, an editable % box,
     // tight ▲▼ steppers and a ▾ presets dropdown. Each maps to Paragraph.LineSpacing = %/100.
     private Control BuildLineSpacingControl()
@@ -817,25 +826,15 @@ public partial class RichEditorToolbar : UserControl
             VerticalContentAlignment = VerticalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        void Commit(bool returnFocus)
-        {
-            int pct = System.Math.Clamp(CurrentSpacingPercent(), 100, 1000);
-            if (_spacingBox != null) _spacingBox.Text = pct + "%";
-            if (Target != null)
-            {
-                double curLs = Target.GetCaretFormat().LineSpacing;
-                int curPct = (int)System.Math.Round((double.IsNaN(curLs) || curLs <= 0 ? RichEditor.DefaultLineSpacing : curLs) * 100);
-                // Leaving the box unchanged (e.g. clicking in and out on a default 160% paragraph) must not push an edit/undo.
-                if (pct != curPct) Target.SetLineSpacing(pct / 100.0);
-            }
-            if (returnFocus) Target?.Focus();
-        }
         _spacingBox.KeyDown += (_, e) =>
         {
-            if (e.Key == Avalonia.Input.Key.Enter) { Commit(returnFocus: true); e.Handled = true; }
-            else if (e.Key == Avalonia.Input.Key.Escape) { Sync(); Target?.Focus(); e.Handled = true; }
+            if (e.Key == Avalonia.Input.Key.Enter) { ApplySpacingPercent(CurrentSpacingPercent(), onlyIfChanged: true); Target?.Focus(); e.Handled = true; }
+            // Put back by hand: Sync leaves a focused box alone, and losing the focus then applied the abandoned value.
+            else if (e.Key == Avalonia.Input.Key.Escape) { _spacingBox.Text = _spacingShown; Target?.Focus(); e.Handled = true; }
         };
-        _spacingBox.LostFocus += (_, _) => Commit(returnFocus: false);
+        // Left as it was shown: a click in and out changes nothing — not even a selection mixing spacings, where the box
+        // shows only the caret's.
+        _spacingBox.LostFocus += (_, _) => { if (_spacingBox?.Text != _spacingShown) ApplySpacingPercent(CurrentSpacingPercent(), onlyIfChanged: true); };
         ToolTip.SetTip(_spacingBox, Loc("LineSpacing"));
         row.Children.Add(_spacingBox);
 
@@ -858,7 +857,12 @@ public partial class RichEditorToolbar : UserControl
                 VerticalAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center,
             };
             Avalonia.Automation.AutomationProperties.SetName(b, Loc("LineSpacing") + (up ? " +" : " -"));
-            b.Click += (_, _) => ApplySpacingPercent(CurrentSpacingPercent() + delta);
+            b.Click += (_, _) =>
+            {
+                int cur = CurrentSpacingPercent();
+                if (delta < 0 && cur <= 100) return; // below the box's own floor already (90% in a file): a step down went UP to it
+                ApplySpacingPercent(cur + delta);
+            };
             return b;
         }
         var steppers = new StackPanel { Orientation = Orientation.Vertical, VerticalAlignment = VerticalAlignment.Center, Spacing = 0 };
@@ -918,19 +922,32 @@ public partial class RichEditorToolbar : UserControl
         return box;
     }
 
-    // The percentage currently shown in the spacing box (digits only); 100 when empty/unparsable.
+    // The percentage in the spacing box, rounded to a whole one; 100 when empty/unparsable. (Read by its digits alone,
+    // "112.5%" was 1125.)
     private int CurrentSpacingPercent()
     {
-        var sb = new System.Text.StringBuilder();
-        foreach (char c in _spacingBox?.Text ?? "") if (char.IsDigit(c)) sb.Append(c);
-        return int.TryParse(sb.ToString(), out int p) && p > 0 ? p : 100;
+        var m = System.Text.RegularExpressions.Regex.Match(_spacingBox?.Text ?? "", @"[0-9]+(?:[.,][0-9]+)?");
+        return m.Success && double.TryParse(m.Value.Replace(',', '.'), System.Globalization.NumberStyles.AllowDecimalPoint,
+            System.Globalization.CultureInfo.InvariantCulture, out double p) && p >= 0.5 ? (int)System.Math.Round(System.Math.Min(p, 1e6)) : 100;
     }
 
-    // Clamps a line-spacing %, reflects it in the box, and applies it to the caret paragraph.
-    private void ApplySpacingPercent(int pct)
+    private string? _spacingShown; // what the toolbar last put in the box
+
+    private void ShowSpacing(int pct)
     {
+        _spacingShown = pct + "%";
+        if (_spacingBox != null) _spacingBox.Text = _spacingShown;
+    }
+
+    // Clamps a line-spacing %, reflects it in the box, and applies it to the selected paragraphs. onlyIfChanged (the box's
+    // own commit): a value they all already show is no edit. The steppers and presets always apply.
+    private void ApplySpacingPercent(int pct, bool onlyIfChanged = false)
+    {
+        // Before the clamp: a file's 90% is below what the box takes, and leaving it alone must not make it 100%. All the
+        // selected paragraphs, not the caret's: the value it shows can still be new to the others.
+        if (onlyIfChanged && Target?.SelectionShowsLineSpacing(pct) == true) { ShowSpacing(pct); return; }
         pct = System.Math.Clamp(pct, 100, 1000);
-        if (_spacingBox != null) _spacingBox.Text = pct + "%";
+        ShowSpacing(pct);
         Target?.SetLineSpacing(pct / 100.0);
     }
 
@@ -1060,11 +1077,7 @@ public partial class RichEditorToolbar : UserControl
         // Spacing box shows the caret paragraph's current % (unset = the HWP default 160%). Set the text
         // directly (not via ApplySpacingPercent) so reflecting the caret doesn't re-apply to the document.
         if (_spacingBox != null && !_spacingBox.IsFocused)
-        {
-            double ls = f.LineSpacing;
-            int pct = (int)System.Math.Round((double.IsNaN(ls) || ls <= 0 ? RichEditor.DefaultLineSpacing : ls) * 100);
-            _spacingBox.Text = pct + "%";
-        }
+            ShowSpacing(RichEditor.ShownSpacingPercent(f.LineSpacing));
 
         // Picker colours follow the caret's run: explicit colours show as-is, defaults fall back to
         // black text / "no highlight" grey (same brush Apply() uses for a cleared highlight).

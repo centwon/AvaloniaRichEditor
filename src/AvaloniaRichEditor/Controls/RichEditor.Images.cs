@@ -120,14 +120,21 @@ public partial class RichEditor
         InvalidateVisual();
     }
 
+    // The size a preset scales from: the declared one, a side not declared following the picture's proportions — taken
+    // from the natural size, it stretched a picture that has only a width.
+    private static (double W, double H) ScaleBase(double w, double h, Func<Size?> naturalSize)
+    {
+        if (w > 0 && h > 0) return (w, h);
+        if (naturalSize() is not { Width: > 0, Height: > 0 } n) return (0, 0);
+        return w > 0 ? (w, w * n.Height / n.Width) : h > 0 ? (h * n.Width / n.Height, h) : (n.Width, n.Height);
+    }
+
     // Scales the display size by a factor relative to the CURRENT size (so presets compound),
     // falling back to natural size when no explicit size is set. Display size only — bytes untouched.
     internal void ScaleImageSize(ImageBlock img, double factor)
     {
         if (Document == null || !HasPicture(img)) return;
-        Size natural = img.Width > 0 && img.Height > 0 ? default : NaturalSize(img) ?? default;
-        double baseW = img.Width > 0 ? img.Width : natural.Width;
-        double baseH = img.Height > 0 ? img.Height : natural.Height;
+        var (baseW, baseH) = ScaleBase(img.Width, img.Height, () => NaturalSize(img));
         if (baseW <= 0 || baseH <= 0) return; // no size set and none readable: nothing to scale from
         PushUndo();
         img.Width = Math.Max(1, baseW * factor);
@@ -338,9 +345,7 @@ public partial class RichEditor
     internal void ScaleInlineImageSize(InlineImage img, double factor)
     {
         if (Document == null || !HasPicture(img)) return;
-        Size natural = img.Width > 0 && img.Height > 0 ? default : NaturalSize(img) ?? default;
-        double baseW = img.Width > 0 ? img.Width : natural.Width;
-        double baseH = img.Height > 0 ? img.Height : natural.Height;
+        var (baseW, baseH) = ScaleBase(img.Width, img.Height, () => NaturalSize(img));
         if (baseW <= 0 || baseH <= 0) return; // no size set and none readable: nothing to scale from
         PushUndo();
         img.Width = Math.Max(1, baseW * factor);

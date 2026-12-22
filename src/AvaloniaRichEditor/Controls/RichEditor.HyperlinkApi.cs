@@ -59,8 +59,8 @@ public partial class RichEditor
     }
 
     /// <summary>
-    ///     Links the selection to <paramref name="url" /> — or, with no selection, the word at the caret, like the
-    ///     other formatting commands. The address is trimmed; <see langword="null" />, empty or blank removes the
+    ///     Links the selection to <paramref name="url" /> — or, with no selection, the whole link the caret is in,
+    ///     else the word at the caret. The address is trimmed; <see langword="null" />, empty or blank removes the
     ///     link. Does nothing when the editor is read-only.
     /// </summary>
     public void SetHyperlink(string? url) => SetHyperlink(NormalizeLinkUrl(url), null);
@@ -75,13 +75,7 @@ public partial class RichEditor
     {
         if (Document == null || IsReadOnly) return false;
         if (GetLinkRunAtPoint(MapViewToDoc(point)) is not { NavigateUri.Length: > 0 } run) return false;
-        url = NormalizeLinkUrl(url);
-        if (run.NavigateUri == url) return true; // unchanged: no empty undo step
-        PushUndo();
-        run.NavigateUri = url;
-        InvalidateVisual();
-        NotifyStatus();
-        return true;
+        return ChangeLink(run, NormalizeLinkUrl(url));
     }
 
     // Same rule as the WinUI port: a blank address removes the link, any other is trimmed.

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
@@ -18,9 +19,7 @@ namespace AvaloniaRichEditor.Formatters;
 /// <para>Writing covers more than reading, because that is what other applications consume: merged cells
 /// (<c>\clmgf</c>/<c>\clmrg</c>, <c>\clvmgf</c>/<c>\clvmrg</c>), per-cell shading (<c>\clcbpat</c>),
 /// everything a cell holds (several paragraphs, images, dividers, list markers), and tables nested in a
-/// cell (<c>\nestcell</c>/<c>\nestrow</c>, read back as a real nested table). Reading back is still
-/// lossier in places: cell merge flags and shading are ignored, and a nested table's column widths come
-/// out at the default because they live in the ignorable <c>{\*\nesttableprops}</c> group. An
+/// cell (<c>\nestcell</c>/<c>\nestrow</c>, read back as a real nested table). An
 /// <see cref="InlineTable"/> has no RTF equivalent, so it is written as a
 /// block-level table that splits its host paragraph — the content and its order survive, the in-line
 /// placement does not (use <c>.flow</c>/JSON or HTML to keep that).</para>
@@ -147,7 +146,7 @@ internal sealed class RtfParser
     private readonly string _s;
     private int _i;
 
-    private enum Dest { Normal, Skip, ColorTable, Pict, PageChrome, FieldInst, FontTable }
+    private enum Dest { Normal, Skip, ColorTable, Pict, PageChrome, FieldInst, FontTable, ListText, NestProps, ListTable, LevelText, ListOverrides }
 
     private struct State
     {
@@ -213,6 +212,10 @@ internal sealed class RtfParser
     // tells the levels apart — every \nestcell looks the same otherwise.
     private readonly Dictionary<int, List<List<TableCell>>> _nestRows = new();
     private readonly Dictionary<int, List<TableCell>> _nestRow = new();
+    // Those rows' definitions, from {\*\nesttableprops}: the \cellx boundaries and cell properties of each finished row.
+    private readonly Dictionary<int, (List<List<int>> Cellx, List<List<CellProps>> Props)> _nestDefs = new();
+    private List<int> _nestCellx = new();
+    private List<CellProps> _nestCellProps = new();
     private int _itap = 1;
     // Paragraphs already closed in the cell being filled, keyed by the depth that cell belongs to: text
     // that preceded a nested table stays with ITS cell instead of being taken by the deeper one.
@@ -266,6 +269,8 @@ internal sealed class RtfParser
                 if (_st.Dest == Dest.Pict) FinalizePict();
                 else if (_st.Dest == Dest.FieldInst) FinalizeFieldInst();
                 else if (_st.Dest == Dest.PageChrome && _stack.Count == _chromeDepth) FinalizePageChrome();
+                else if (_st.Dest == Dest.ListText && _stack.Count == _listTextDepth) _listText = _listTextChars.ToString();
+                else if (_st.Dest == Dest.LevelText && _stack.Count == _levelTextDepth) FinalizeLevelText();
                 else FlushRun();
                 bool closedRoot = _stack.Count == 1;
                 _st = _stack.Count > 0 ? _stack.Pop() : _st; _i++;
@@ -285,12 +290,12 @@ internal sealed class RtfParser
             else if (_st.Dest == Dest.FontTable) { FontTableChar(c); _i++; }
             // Page chrome collects plain characters too — its text is ordinary text, just bound for the
             // header/footer band instead of the body.
-            else { if (_st.Dest is Dest.Normal or Dest.PageChrome) AppendByte(c); _i++; }
+            else { if (_st.Dest is Dest.Normal or Dest.PageChrome or Dest.ListText or Dest.LevelText) AppendByte(c); _i++; }
         }
         EndRow();        // a table that ran to the document end (no trailing normal paragraph)
         FlushRun();
         FinalizeTable();
-        if (_para.Inlines.Count > 0) _doc.Blocks.Add(_para);
+        if (_para.Inlines.Count > 0) _doc.Blocks.Add(TakeParagraph());
         if (_doc.Blocks.Count == 0) _doc.Blocks.Add(new Paragraph());
         // RTF is brace-balanced, so groups still open here mean the input ENDED early. Nothing above
         // notices: the loop simply runs out of characters and every partial structure is finalized as
@@ -325,6 +330,13 @@ internal sealed class RtfParser
             // AppendByte keeps them to body and header/footer text: gated on the body alone, a header written as
             // "Report \{draft\}" read back as "Report draft", and Word's "e\_mail" came in as "email".
             _i++;
+            // A backslash before a line break is \par (what TextEdit and Cocoa write for every paragraph).
+            if (c is '\r' or '\n')
+            {
+                if (c == '\r' && _i < _s.Length && _s[_i] == '\n') _i++;
+                Apply("par", null);
+                return;
+            }
             // A link address is written through the same escaping, so its `\` and braces belong to the instruction.
             if ((c == '\\' || c == '{' || c == '}') && _st.Dest == Dest.FieldInst) _fldInst.Append(c);
             else if (c == '\\' || c == '{' || c == '}') AppendByte(c);
@@ -371,6 +383,8 @@ internal sealed class RtfParser
         // Header/footer text too: a Word/HWP header in code-page bytes (\'b0\'a1…) came in empty.
         if (!byte.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var b)) return;
         if (_st.Dest is Dest.Normal or Dest.PageChrome) _bytes.Add(b); // decoded with the code page when the byte run is flushed
+        else if (_st.Dest == Dest.ListText) _listTextChars.Append((char)b);
+        else if (_st.Dest == Dest.LevelText) _levelText.Append((char)b);
         else if (_st.Dest == Dest.FontTable) _ftblBytes.Add(b); // CJK font names arrive as \'hh bytes
     }
 
@@ -434,15 +448,50 @@ internal sealed class RtfParser
             // after a \pn (or level word) has made this paragraph one, they no longer leave a stray marker on body text.
             case "pn":
                 if (_st.Dest == Dest.Normal || (_stack.Count > 0 && _stack.Peek().Dest == Dest.Normal))
-                { _para.ListType = ListKind.Bullet; _para.ListMarker = ListMarkerStyle.Default; }
+                { _para.ListType = ListKind.Bullet; _para.ListMarker = ListMarkerStyle.Default; _listCarried = false; }
                 break;
             case "pnlvlblt":
                 if (_st.Dest == Dest.Normal || (_stack.Count > 0 && _stack.Peek().Dest == Dest.Normal))
-                    _para.ListType = ListKind.Bullet;
+                { _para.ListType = ListKind.Bullet; _listCarried = false; }
                 break;
             case "pnlvlbody":
                 if (_st.Dest == Dest.Normal || (_stack.Count > 0 && _stack.Peek().Dest == Dest.Normal))
-                    _para.ListType = ListKind.Ordered;
+                { _para.ListType = ListKind.Ordered; _listCarried = false; }
+                break;
+
+            // Word's own lists (97 on) are \lsN\ilvlN plus the marker as literal text in {\listtext …}: that text is the
+            // marker, not content ("·<tab>item" was the paragraph's text). What it looks like says which list it is.
+            case "ilvl": if (_st.Dest == Dest.Normal) _ilvl = Math.Clamp(p ?? 0, 0, 8); break;
+            // \lsN names the paragraph's list. Hangul writes only that and the list tables, no marker text at all, so its
+            // bullets and numbers came in as plain paragraphs. The tables are read for it (ApplyListTable).
+            case "ls":
+                if (_st.Dest == Dest.Normal) _ls = p ?? 0;
+                else if (_st.Dest == Dest.ListOverrides) { _overrideLs = p ?? 0; CommitOverride(); }
+                break;
+            case "listtable": _st.Dest = _stack.Count > 0 && _stack.Peek().Dest == Dest.Normal ? Dest.ListTable : Dest.Skip; break;
+            case "listoverridetable": _st.Dest = _stack.Count > 0 && _stack.Peek().Dest == Dest.Normal ? Dest.ListOverrides : Dest.Skip; break;
+            case "list": if (_st.Dest == Dest.ListTable) _levels = new(); break;
+            case "listlevel": if (_st.Dest == Dest.ListTable && _levels.Count < 9) _levels.Add((0, "")); break;
+            case "levelnfc": if (_st.Dest == Dest.ListTable && _levels.Count > 0) _levels[^1] = (p ?? 0, _levels[^1].Text); break;
+            case "leveltext":
+                if (_st.Dest != Dest.ListTable) break;
+                _st.Dest = Dest.LevelText;
+                _levelTextDepth = _stack.Count;
+                _levelText.Clear();
+                break;
+            case "listid":
+                if (_st.Dest == Dest.ListTable) _lists[p ?? 0] = _levels;
+                else if (_st.Dest == Dest.ListOverrides) { _overrideId = p; CommitOverride(); }
+                break;
+            case "listoverride": _overrideId = null; _overrideLs = 0; break;
+
+            // \pntext is the same for the older \pn lists (WordPad, and Word's compatible ones): the marker as text, with the
+            // gutter in \li. Only skipped, such a list came in one gutter too deep.
+            case "listtext": case "pntext":
+                if (_st.Dest != Dest.Normal) { _st.Dest = Dest.Skip; break; }
+                _st.Dest = Dest.ListText;
+                _listTextDepth = _stack.Count;
+                _listTextChars.Clear();
                 break;
             case "pndec": if (_para.ListType != ListKind.None) _para.ListMarker = ListMarkerStyle.Default; break;
             case "pnlcltr": if (_para.ListType != ListKind.None) _para.ListMarker = ListMarkerStyle.LowerAlpha; break;
@@ -479,6 +528,8 @@ internal sealed class RtfParser
                 _skipMarkerText = false;   // a marker's text never spans a paragraph reset
                 // The paragraph formatting this reader now takes (\q*, \li, \cbpat) is reset with the rest.
                 _para.TextAlignment = TextAlignment.Left; _para.Indent = 0; _para.Background = null;
+                _para.LineSpacing = double.NaN; _para.LineHeight = double.NaN; _ilvl = 0; _ls = 0;
+                if (_listCarried) ClearListFormat(); // the paragraph before's; a \pn already read for this one stays
                 _paraBottomBorder = false; // a border is paragraph formatting, so the reset clears it
                 _slTwips = 0; _slMult = false; // so is line spacing
                 SetItap(1); break;         // paragraph-property reset; \itap is one of those properties
@@ -501,17 +552,21 @@ internal sealed class RtfParser
             // The list kind + exact marker style, and a signal that the text up to the next \tab is the
             // MARKER rather than content. Every other reader skips the ignorable group and renders that
             // text, which is the point — it is the only spelling both Word and HWP show.
-            case "armkb": _para.ListType = ListKind.Bullet; StartMarkerText(p); break;
-            case "armkn": _para.ListType = ListKind.Ordered; StartMarkerText(p); break;
+            case "armkb": _para.ListType = ListKind.Bullet; _listCarried = false; StartMarkerText(p); break;
+            case "armkn": _para.ListType = ListKind.Ordered; _listCarried = false; StartMarkerText(p); break;
             // Ours (see WriteParagraphPropsBody): the \sl before it only states the default 160% for other
             // readers — the paragraph had no spacing of its own, so it goes back to unset.
             case "arsl": _para.LineSpacing = double.NaN; _para.LineHeight = double.NaN; _slTwips = 0; _slMult = false; break;
 
             // tables. Every one of these is guarded by the destination: Word writes a nested table's row
-            // definition inside the ignorable group {\*\nesttableprops \trowd …\nestrow}, and acting on
+            // definition (its widths, merges and shading: Dest.NestProps) inside the ignorable group {\*\nesttableprops \trowd …\nestrow}, and acting on
             // control words we are supposed to be skipping started a fresh row mid-cell — which threw
             // away the text the parent cell had accumulated so far.
-            case "trowd": if (_st.Dest == Dest.Normal) StartRow(); break;
+            case "trowd":
+                if (_st.Dest == Dest.Normal) StartRow();
+                else if (_st.Dest == Dest.NestProps) { _nestCellx = new(); _nestCellProps = new(); _pendingCell = default; }
+                break;
+            case "nesttableprops": if (_stack.Count > 0 && _stack.Peek().Dest == Dest.Normal) _st.Dest = Dest.NestProps; break;
             case "cell": if (_st.Dest == Dest.Normal) EndCell(); break;
             case "row": if (_st.Dest == Dest.Normal) EndRow(); break;
             case "intbl": break;                  // structure is driven by \cell/\row
@@ -523,19 +578,25 @@ internal sealed class RtfParser
                     _curCellProps.Add(_pendingCell);
                     _pendingCell = default;
                 }
+                else if (_st.Dest == Dest.NestProps)
+                {
+                    _nestCellx.Add(p ?? 0);
+                    _nestCellProps.Add(_pendingCell);
+                    _pendingCell = default;
+                }
                 break;
 
             // Cell merge + shading. The writer has always emitted these (Word and HWP honour them), but
             // reading them back was skipped, so our own export came home with the grid un-merged and the
             // cell colours gone — a round trip through our own format lost more than Word's did.
-            case "clmgf": if (_st.Dest == Dest.Normal) _pendingCell.HMergeFirst = true; break;
-            case "clmrg": if (_st.Dest == Dest.Normal) _pendingCell.HMergeCont = true; break;
-            case "clvmgf": if (_st.Dest == Dest.Normal) _pendingCell.VMergeFirst = true; break;
-            case "clvmrg": if (_st.Dest == Dest.Normal) _pendingCell.VMergeCont = true; break;
-            case "clcbpat": if (_st.Dest == Dest.Normal) _pendingCell.Shading = p ?? 0; break;
-            case "clvertalt": if (_st.Dest == Dest.Normal) _pendingCell.VAlign = CellVerticalAlignment.Top; break;
-            case "clvertalc": if (_st.Dest == Dest.Normal) _pendingCell.VAlign = CellVerticalAlignment.Center; break;
-            case "clvertalb": if (_st.Dest == Dest.Normal) _pendingCell.VAlign = CellVerticalAlignment.Bottom; break;
+            case "clmgf": if (_st.Dest is Dest.Normal or Dest.NestProps) _pendingCell.HMergeFirst = true; break;
+            case "clmrg": if (_st.Dest is Dest.Normal or Dest.NestProps) _pendingCell.HMergeCont = true; break;
+            case "clvmgf": if (_st.Dest is Dest.Normal or Dest.NestProps) _pendingCell.VMergeFirst = true; break;
+            case "clvmrg": if (_st.Dest is Dest.Normal or Dest.NestProps) _pendingCell.VMergeCont = true; break;
+            case "clcbpat": if (_st.Dest is Dest.Normal or Dest.NestProps) _pendingCell.Shading = p ?? 0; break;
+            case "clvertalt": if (_st.Dest is Dest.Normal or Dest.NestProps) _pendingCell.VAlign = CellVerticalAlignment.Top; break;
+            case "clvertalc": if (_st.Dest is Dest.Normal or Dest.NestProps) _pendingCell.VAlign = CellVerticalAlignment.Center; break;
+            case "clvertalb": if (_st.Dest is Dest.Normal or Dest.NestProps) _pendingCell.VAlign = CellVerticalAlignment.Bottom; break;
 
             // A table inside a cell: the model nests (milestone A) and the writer emits these, so they
             // come back as a real nested TableBlock in the parent cell rather than flattened text.
@@ -607,9 +668,8 @@ internal sealed class RtfParser
                 if (_st.Dest == Dest.Normal && p is int mb) { _marginTwips[3] = mb; ApplyMargins(); } break;
 
             case "fonttbl": _st.Dest = Dest.FontTable; _ftblIndex = -1; _ftblName.Clear(); _ftblBytes.Clear(); break;
-            case "stylesheet": case "info": case "pntext": case "themedata":
-            case "datastore": case "xmlnstbl": case "rsidtbl": case "generator": case "listtable":
-            case "listoverridetable": case "revtbl":
+            case "stylesheet": case "info": case "themedata":
+            case "datastore": case "xmlnstbl": case "rsidtbl": case "generator": case "revtbl":
                 _st.Dest = Dest.Skip; break;
 
             // color-table component words
@@ -680,6 +740,11 @@ internal sealed class RtfParser
             if (code < 0) code += 65536;
             if (code >= 0 && code <= 0xFFFF) _fldInst.Append((char)code);
         }
+        else if (_st.Dest is Dest.ListText or Dest.LevelText)
+        {
+            if (code < 0) code += 65536;
+            if (code >= 0 && code <= 0xFFFF) (_st.Dest == Dest.ListText ? _listTextChars : _levelText).Append((char)code);
+        }
         else if (_st.Dest == Dest.FontTable)
         {
             if (code < 0) code += 65536;
@@ -724,6 +789,8 @@ internal sealed class RtfParser
 
     private void AppendByte(char c)
     {
+        if (_st.Dest == Dest.ListText) { _listTextChars.Append(c); return; }
+        if (_st.Dest == Dest.LevelText) { _levelText.Append(c); return; }
         if ((_st.Dest != Dest.Normal && _st.Dest != Dest.PageChrome) || _skipMarkerText) return;
         if (c < 256) _bytes.Add((byte)c);
         else { FlushBytes(); _run.Append(c); }
@@ -918,10 +985,25 @@ internal sealed class RtfParser
         string inst = _fldInst.ToString().Trim();
         _fldInst.Clear();
         if (inst.Length == 0) return;
-        var m = System.Text.RegularExpressions.Regex.Match(inst, "HYPERLINK\\s+(?:\"([^\"]+)\"|(\\S+))",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        int at = inst.IndexOf("HYPERLINK", StringComparison.OrdinalIgnoreCase);
+        if (at < 0) return;
+        // The address is the first word that is neither a switch nor a switch's argument; \l names a place inside it. With
+        // the first word taken as it stood, a link to a bookmark (HYPERLINK \l "bm") went to the address "\l".
+        string? url = null, place = null;
+        char sw = '\0';
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(inst[(at + 9)..], "\"([^\"]*)\"|(\\S+)"))
+        {
+            bool quoted = m.Groups[1].Success;
+            string word = quoted ? m.Groups[1].Value : m.Groups[2].Value;
+            if (!quoted && word.Length == 2 && word[0] == '\\') { sw = char.ToLowerInvariant(word[1]); continue; }
+            if (sw == 'l') place = word;
+            else if (sw is not ('o' or 't')) url ??= word;
+            sw = '\0';
+        }
+        if (string.IsNullOrEmpty(url)) return; // a place in the source document, which has no address here
+        if (!string.IsNullOrEmpty(place)) url += "#" + place;
         // A script link (javascript:, vbscript:, data:) is dropped as the HTML reader drops it.
-        if (m.Success) _pendingFieldUrl = HtmlDocumentFormatter.SafeHref(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value);
+        _pendingFieldUrl = HtmlDocumentFormatter.SafeHref(url);
     }
 
     private Run MakeRun(string text)
@@ -949,6 +1031,106 @@ internal sealed class RtfParser
         return r;
     }
 
+    // The paragraph read so far, finished; the next one starts with its formatting. Paragraph properties hold until \pard
+    // changes them, so "\pard\qc one\par two\par" is two centred lines — each paragraph used to start from nothing, and
+    // only the first was (writers that repeat \pard every time, Word and this one, never showed it).
+    private Paragraph TakeParagraph()
+    {
+        var done = _para;
+        _para = new Paragraph
+        {
+            TextAlignment = done.TextAlignment, Indent = done.Indent, Background = done.Background,
+            LineSpacing = done.LineSpacing, LineHeight = done.LineHeight,
+            ListType = done.ListType, ListMarker = done.ListMarker, ListLevel = done.ListLevel,
+        };
+        _listCarried = done.ListType != ListKind.None;
+        if (_listText is { } marker) { _listText = null; ApplyListText(done, marker); } // this paragraph's own, not carried
+        else if (_ls > 0 && done.ListType == ListKind.None) ApplyListTable(done);
+        return done;
+    }
+
+    private bool _listCarried; // _para's list format came from the paragraph before it
+    private void ClearListFormat()
+    {
+        _para.ListType = ListKind.None; _para.ListMarker = ListMarkerStyle.Default; _para.ListLevel = 0;
+        _listCarried = false;
+    }
+
+    // {\listtext …}: the marker Word worked out for this paragraph, and the level (\ilvlN) it is at. The group comes before
+    // the \pard that sets the paragraph up, so it is applied when the paragraph ends.
+    private string? _listText;
+    private readonly StringBuilder _listTextChars = new();
+    private int _listTextDepth = -1, _ilvl;
+
+    // {\*\listtable}: each list's levels, as number format (\levelnfcN) and marker text; {\*\listoverridetable}: the list
+    // each \lsN stands for.
+    private readonly Dictionary<int, List<(int Format, string Text)>> _lists = new();
+    private readonly Dictionary<int, int> _listOfLs = new();
+    private List<(int Format, string Text)> _levels = new();
+    private readonly StringBuilder _levelText = new();
+    private int _levelTextDepth = -1, _ls, _overrideLs;
+    private int? _overrideId;
+
+    private void CommitOverride() { if (_overrideId is { } id && _overrideLs > 0) _listOfLs[_overrideLs] = id; }
+
+    // The first character is the length; what follows (a stand-in for \uN, the closing semicolon) is not marker.
+    private void FinalizeLevelText()
+    {
+        if (_levels.Count == 0 || _levelText.Length == 0) return;
+        string text = _levelText.ToString(1, Math.Min(_levelText[0], _levelText.Length - 1));
+        _levels[^1] = (_levels[^1].Format, text);
+    }
+
+    private void ApplyListTable(Paragraph p)
+    {
+        if (!_listOfLs.TryGetValue(_ls, out int id) || !_lists.TryGetValue(id, out var levels) || levels.Count == 0) return;
+        var (format, text) = levels[Math.Min(_ilvl, levels.Count - 1)];
+        if (format == 255 || text.Length == 0) return; // a level that shows no marker
+        if (format == 23) { SetList(p, ListKind.Bullet, BulletStyle(text)); return; }
+        SetList(p, ListKind.Ordered, format switch
+        {
+            2 => ListMarkerStyle.LowerRoman,
+            3 => ListMarkerStyle.UpperAlpha,
+            4 => ListMarkerStyle.LowerAlpha,
+            0 when text.EndsWith(')') => ListMarkerStyle.DecimalParen,
+            _ => ListMarkerStyle.Default, // 가나다, circled digits and the like: numbered, in a style this model has
+        });
+    }
+
+    // By the character, or the letter that draws it in Wingdings (Word's and Hangul's bullets) or Courier New ("o").
+    private static ListMarkerStyle BulletStyle(string text) => text switch
+    {
+        "o" or "○" or "◦" or "\u00A1" or "\uF0A1" => ListMarkerStyle.Circle,
+        "\u00A7" or "\uF0A7" or "▪" or "■" or "n" or "\uF06E" => ListMarkerStyle.Square,
+        "-" or "–" or "—" => ListMarkerStyle.Dash,
+        _ => ListMarkerStyle.Default,
+    };
+
+    private void SetList(Paragraph p, ListKind kind, ListMarkerStyle style)
+    {
+        p.ListType = kind;
+        p.ListMarker = style;
+        p.ListLevel = _ilvl;
+        // \li holds the gutter the marker hangs in, which is the list's here and not the author's indent (StartMarkerText).
+        p.Indent = Math.Max(0, p.Indent - RtfDocumentFormatter.ListGutterTwips(p.ListLevel) / 15.0);
+    }
+
+    private void ApplyListText(Paragraph p, string text)
+    {
+        text = text.Trim();
+        if (text.Length == 0) return;
+        // "1." "2)" "1.1." "a)" "(iv)" "가." are numbers; anything else — a symbol, Wingdings' letters, Courier's "o" — a bullet.
+        string body = text.Trim('(', ')', '[', ']', '.', ':', '-', ' ');
+        bool ordered = body.Length > 0 && body.All(c => char.IsLetterOrDigit(c) || c is '.' or '-')
+            && (char.IsAsciiDigit(body[0]) || (text.Length > body.Length && body.Length <= 8));
+        SetList(p, ordered ? ListKind.Ordered : ListKind.Bullet, !ordered ? BulletStyle(text)
+            : char.IsAsciiDigit(body[0]) ? (text.EndsWith(')') ? ListMarkerStyle.DecimalParen : ListMarkerStyle.Default)
+            : body.All(c => c is 'i' or 'v' or 'x') ? ListMarkerStyle.LowerRoman
+            : char.IsAsciiLetterLower(body[0]) ? ListMarkerStyle.LowerAlpha
+            : char.IsAsciiLetterUpper(body[0]) ? ListMarkerStyle.UpperAlpha
+            : ListMarkerStyle.Default);
+    }
+
     private void EndParagraph()
     {
         // Inside a cell, \par is a real paragraph break, as on the WinUI control (2026-11-09): the model holds several
@@ -957,12 +1139,9 @@ internal sealed class RtfParser
         if (_curRow != null)
         {
             FlushRun();
-            if (_para.Inlines.Count > 0)
-            {
-                if (!_cellPending.TryGetValue(_itap, out var pending)) _cellPending[_itap] = pending = new List<Block>();
-                pending.Add(_para);
-                _para = new Paragraph();
-            }
+            // A blank line in the cell too: only a paragraph with something in it was kept.
+            if (_para.Inlines.Count == 0) _para.Inlines.Add(new Run { Text = "" });
+            AddToCell(TakeParagraph());
             return;
         }
         FlushRun();
@@ -984,15 +1163,14 @@ internal sealed class RtfParser
         {
             _paraBottomBorder = false;
             _doc.Blocks.Add(new DividerBlock());
-            _para = new Paragraph();
+            TakeParagraph();
             return;
         }
         _paraBottomBorder = false;
         // A blank line holds one empty run, as the editor's own empty paragraphs do: with none, a blank line the editor
         // added and saved came back different, and the same document saved as different JSON (2026-11-08).
         if (_para.Inlines.Count == 0) _para.Inlines.Add(new Run { Text = "" });
-        _doc.Blocks.Add(_para);
-        _para = new Paragraph();
+        _doc.Blocks.Add(TakeParagraph());
     }
 
     // True immediately after a block picture was added, while its terminating \par is still pending.
@@ -1024,7 +1202,7 @@ internal sealed class RtfParser
         _curCellx = new List<int>(); // \cellx for this row follows \trowd
         _curCellProps = new List<CellProps>();
         _pendingCell = default;
-        _para = new Paragraph();     // first cell's content
+        TakeParagraph();     // first cell's content
     }
 
     private void EndCell()
@@ -1033,13 +1211,15 @@ internal sealed class RtfParser
         int col = _curRow!.Count;
         var cell = TakeCell(childDepth: 2);
         // The row definition precedes the cells' content, so this column's shading is already known.
-        if (col < _curCellProps.Count && _curCellProps[col].Shading is int ci && ci > 0 && ci < _colors.Count)
-        {
-            var bg = _colors[ci];
-            if (bg.A != 0) cell.Background = new ImmutableSolidColorBrush(bg);
-        }
-        if (col < _curCellProps.Count) cell.VerticalAlignment = _curCellProps[col].VAlign;
+        if (col < _curCellProps.Count) ApplyCellProps(cell, _curCellProps[col]);
         _curRow.Add(cell);
+    }
+
+    private void ApplyCellProps(TableCell cell, CellProps props)
+    {
+        if (props.Shading > 0 && props.Shading < _colors.Count && _colors[props.Shading] is { A: not 0 } bg)
+            cell.Background = new ImmutableSolidColorBrush(bg);
+        cell.VerticalAlignment = props.VAlign;
     }
 
     // \nestcell ends one cell of the nested row at the current depth. That cell may itself contain the
@@ -1053,8 +1233,7 @@ internal sealed class RtfParser
 
     // \nestrow ends the nested row at the current depth. It arrives inside {\*\nesttableprops …}, which
     // is an ignorable destination, so this one is deliberately NOT gated on the destination — a reader
-    // that supports nesting has to act on it there. The row's \cellx widths are in that same group and
-    // are not read, so a nested table comes back at the default column width.
+    // that supports nesting has to act on it there. The row's definition is in that same group.
     private void EndNestedRow()
     {
         int depth = Math.Max(2, _itap);
@@ -1062,15 +1241,41 @@ internal sealed class RtfParser
         if (!_nestRows.TryGetValue(depth, out var rows)) _nestRows[depth] = rows = new List<List<TableCell>>();
         rows.Add(row);
         _nestRow.Remove(depth);
+        for (int i = 0; i < row.Count && i < _nestCellProps.Count; i++) ApplyCellProps(row[i], _nestCellProps[i]);
+        if (!_nestDefs.TryGetValue(depth, out var defs)) _nestDefs[depth] = defs = (new(), new());
+        defs.Cellx.Add(_nestCellx);
+        defs.Props.Add(_nestCellProps);
+        _nestCellx = new();
+        _nestCellProps = new();
     }
+
+    // The table whose rows are finished at `depth`, taken out; null when there is none, or a row of it is still open.
+    private TableBlock? TakeNested(int depth)
+    {
+        if (_nestRow.ContainsKey(depth) || !_nestRows.Remove(depth, out var rows)) return null;
+        _nestDefs.Remove(depth, out var defs);
+        if (BuildTable(rows, defs.Cellx) is not { } table) return null;
+        ApplyMerges(table, defs.Props, defs.Cellx);
+        return table;
+    }
+
+    // A paragraph of the cell being filled at the current depth. A nested table before it is finished with, and goes in
+    // ahead of it: held until the cell closed, two nested tables came out as one, after the text between them.
+    private void AddToCell(Paragraph para)
+    {
+        if (!_cellPending.TryGetValue(_itap, out var pending)) _cellPending[_itap] = pending = new List<Block>();
+        if (TakeNested(_itap + 1) is { } nested) pending.Add(nested);
+        pending.Add(para);
+    }
+
+    private readonly ImportCellBudget _cellBudget = new(); // shared by the document's tables
 
     // The cell that just ended: the paragraphs it collected, the table nested one level deeper (if any),
     // and the paragraph currently being filled — in the order they appeared.
     private TableCell TakeCell(int childDepth)
     {
         FlushRun();
-        var cell = new TableCell(_para);
-        _para = new Paragraph();
+        var cell = new TableCell(TakeParagraph());
 
         // A nested row left open (no \nestrow seen, e.g. truncated input) still counts.
         int saved = _itap;
@@ -1084,11 +1289,7 @@ internal sealed class RtfParser
             _cellPending.Remove(childDepth - 1);
             foreach (var b in pending) cell.Blocks.Insert(at++, b);
         }
-        if (_nestRows.TryGetValue(childDepth, out var rows))
-        {
-            _nestRows.Remove(childDepth);
-            if (BuildTable(rows, null) is { } inner) cell.Blocks.Insert(at, inner);
-        }
+        if (TakeNested(childDepth) is { } inner) cell.Blocks.Insert(at, inner);
         return cell;
     }
 
@@ -1110,14 +1311,8 @@ internal sealed class RtfParser
             // (WriteCellContent.CloseBeforeNested); a cell's \par ends a paragraph (EndParagraph), so that break is
             // already the paragraph boundary and leaves nothing behind.
             FlushRun();
-            if (_para.Inlines.Count > 0)
-            {
-                // The paragraph belongs to the cell being filled at the CURRENT depth, not the deeper one.
-                if (!_cellPending.TryGetValue(_itap, out var pending))
-                    _cellPending[_itap] = pending = new List<Block>();
-                pending.Add(_para);
-                _para = new Paragraph();
-            }
+            // The paragraph belongs to the cell being filled at the CURRENT depth, not the deeper one.
+            if (_para.Inlines.Count > 0) AddToCell(TakeParagraph());
         }
         _itap = depth;
     }
@@ -1143,6 +1338,13 @@ internal sealed class RtfParser
         _tableCellProps = null;
         bool inline = _nextTableInline;
         _nextTableInline = false;
+        // What is nested in a table is taken out when the cell around it closes. Anything left was orphaned by cut-off
+        // input, and the NEXT table's first cell picked it up.
+        _nestRow.Clear();
+        _nestRows.Clear();
+        _nestDefs.Clear();
+        _cellPending.Clear();
+        _itap = 1;
         if (BuildTable(rows, cellxRows) is not { } table) return;
         ApplyMerges(table, props, cellxRows);
 
@@ -1267,7 +1469,7 @@ internal sealed class RtfParser
 
     // The union of every row's \cellx boundaries: the column grid the rows are laid onto. A row with
     // fewer boundaries than the union has horizontally merged cells, and which boundaries it SKIPS says
-    // where. Null when no row declared any, which is how a nested table arrives.
+    // where. Null when no row declared any (damaged input).
     private static List<int>? UnionGrid(List<List<int>>? cellxRows)
     {
         if (cellxRows == null) return null;
@@ -1289,7 +1491,7 @@ internal sealed class RtfParser
 
     // Rows of cells -> a TableBlock. Shared by the top-level table and the nested ones, so both get the
     // same shape (spans reset to 1 here — ApplyMerges stamps them — and widths from the union grid).
-    private static TableBlock? BuildTable(List<List<TableCell>>? rows, List<List<int>>? cellxRows)
+    private TableBlock? BuildTable(List<List<TableCell>>? rows, List<List<int>>? cellxRows)
     {
         if (rows == null || rows.Count == 0) return null;
         int rowCount = TableBlock.ImportRows(rows.Count);
@@ -1297,11 +1499,13 @@ internal sealed class RtfParser
 
         var grid = UnionGrid(cellxRows);
         int cols = grid?.Count ?? 0;
-        // Without boundaries (nested tables, damaged input) fall back to the widest row, which is what
+        // Without boundaries (damaged input) fall back to the widest row, which is what
         // this did before merges could be read off the geometry at all.
         for (int r = 0; r < rowCount; r++) if (rows[r].Count > cols) cols = rows[r].Count;
         if (cols == 0) return null;
-        cols = TableBlock.ImportColumns(rowCount, cols); // cells past it are not placed (the `at < cols` below)
+        long own = 0;
+        foreach (var row in rows) own += row.Count;
+        cols = _cellBudget.Columns(rowCount, cols, own); // cells past it are not placed (the `at < cols` below)
         var gridIndex = GridIndex(grid);
 
         var tb = new TableBlock(rowCount, cols);
@@ -1411,7 +1615,7 @@ internal sealed class RtfParser
             // ahead of the table it came after. Every other block append goes through EndParagraph,
             // which finalizes; this one has to do the same.
             FinalizeTable();
-            if (_para.Inlines.Count > 0) { _doc.Blocks.Add(_para); _para = new Paragraph(); }
+            if (_para.Inlines.Count > 0) _doc.Blocks.Add(TakeParagraph());
             var ib = new ImageBlock { Width = w, Height = h };
             ib.SetImageData(bytes, mime, bmp);
             _doc.Blocks.Add(ib);

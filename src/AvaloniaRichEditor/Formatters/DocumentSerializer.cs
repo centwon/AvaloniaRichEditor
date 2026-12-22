@@ -187,10 +187,11 @@ public static class DocumentSerializer
     internal static FlowDocument FromDto(FlowDocumentDto? dto, Dictionary<string, (byte[] Bytes, string Mime)> pool)
     {
         var doc = new FlowDocument { HeadingFormatsApplied = dto?.HeadingFormat >= 1 };
+        var cells = new ImportCellBudget(); // shared by all the document's tables
         if (dto?.Blocks != null)
             foreach (var bd in dto.Blocks)
             {
-                var b = DtoToBlock(bd, pool);
+                var b = DtoToBlock(bd, pool, cells);
                 if (b != null) doc.Blocks.Add(b);
             }
         if (dto?.PageSetup is { } psd)
@@ -390,7 +391,7 @@ public static class DocumentSerializer
     // Far beyond any real document, and matched to the HTML importer's own cap.
     private const int MaxTableDimension = 1000;
 
-    private static Block? DtoToBlock(BlockDto? d, Dictionary<string, (byte[] Bytes, string Mime)> pool)
+    private static Block? DtoToBlock(BlockDto? d, Dictionary<string, (byte[] Bytes, string Mime)> pool, ImportCellBudget cells)
     {
         if (d == null) return null; // a JSON null inside "Blocks" must not take the load down
         switch (d.Type)
@@ -449,14 +450,14 @@ public static class DocumentSerializer
                                 cell.Blocks.Clear();
                                 if (cd.Blocks != null)
                                     foreach (var bd in cd.Blocks)
-                                        if (DtoToBlock(bd, pool) is { } bb) { bb.Parent = cell; cell.Blocks.Add(bb); }
+                                        if (DtoToBlock(bd, pool, cells) is { } bb) { bb.Parent = cell; cell.Blocks.Add(bb); }
                                 if (cell.Blocks.Count == 0) cell.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "" } } });
                             }
                             else
                             {
                                 // Legacy/plain one-paragraph cell. Background lived on the paragraph DTO —
                                 // same field, so this migrates it to the cell transparently.
-                                var para = DtoToParagraph(cd, pool);
+                                var para = DtoToParagraph(cd, pool, cells);
                                 cell = new TableCell(para) { Background = para.Background };
                                 para.Background = null;
                             }
@@ -475,7 +476,9 @@ public static class DocumentSerializer
                 // that really exists wins below, within the import bounds (TableBlock.ImportColumns).
                 int maxCols = Math.Clamp(d.Columns ?? 0, 1, MaxTableDimension);
                 foreach (var row in tb.Cells) if (row.Count > maxCols) maxCols = row.Count;
-                tb.Columns = TableBlock.ImportColumns(tb.Rows, maxCols);
+                long own = 0;
+                foreach (var row in tb.Cells) own += row.Count;
+                tb.Columns = cells.Columns(tb.Rows, maxCols, own);
                 foreach (var row in tb.Cells)
                     if (row.Count > tb.Columns) row.RemoveRange(tb.Columns, row.Count - tb.Columns);
                 // Pad jagged/short rows so the grid stays rectangular — corrupt or hand-edited JSON
@@ -505,7 +508,7 @@ public static class DocumentSerializer
                 // A block type this reader does not know — a newer format's — is read as a paragraph (its text, if
                 // it has any), and said so: saving the document afterwards writes it back without that block.
                 if (d.Type is not null and not "Paragraph") ReportUnknownType("block", d.Type);
-                return DtoToParagraph(d, pool);
+                return DtoToParagraph(d, pool, cells);
         }
     }
 
@@ -513,7 +516,7 @@ public static class DocumentSerializer
         => RichEditorDiagnostics.Report(new NotSupportedException(
             $"Unknown {what} type \"{type}\" in the document: read as plain text; saving drops what it was."));
 
-    private static Paragraph DtoToParagraph(BlockDto d, Dictionary<string, (byte[] Bytes, string Mime)> pool)
+    private static Paragraph DtoToParagraph(BlockDto d, Dictionary<string, (byte[] Bytes, string Mime)> pool, ImportCellBudget cells)
     {
         var p = new Paragraph
         {
@@ -551,7 +554,7 @@ public static class DocumentSerializer
                 }
                 else if (id.Type == "Table" && id.Table != null)
                 {
-                    if (DtoToBlock(id.Table, pool) is TableBlock itb)
+                    if (DtoToBlock(id.Table, pool, cells) is TableBlock itb)
                         p.Inlines.Add(new InlineTable { Table = itb });
                 }
                 else

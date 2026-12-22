@@ -30,9 +30,12 @@ public partial class RichEditor
     {
         if (IsReadOnly) return; // a viewer applies no formatting (as the WinUI control)
         if (_painterFmt != null) { CancelFormatPainter(); return; } // toggle off
-        var p = _selectionStart.Paragraph ?? _caretPosition.Paragraph;
+        // The selection's first character, whichever way it was made: from a backward one, the character after it was taken.
+        var from = _selectionStart.Paragraph == null ? _caretPosition
+            : _selectionStart.CompareTo(_selectionEnd) <= 0 ? _selectionStart : _selectionEnd;
+        var p = from.Paragraph;
         if (p == null) return;
-        int off = _selectionStart.Paragraph != null ? _selectionStart.Offset : _caretPosition.Offset;
+        int off = from.Offset;
         var src = RunAtOffset(p, off) ?? RunAtOffset(p, Math.Max(0, off - 1)) ?? TypingSource(p, off).Run;
         if (src == null) return;
         _painterFmt = (src.FontWeight, src.FontStyle, src.TextDecorations,
@@ -383,6 +386,13 @@ public partial class RichEditor
         NotifyStatus();
     }
 
+    // The line spacing the toolbar's box shows for a paragraph, in percent (unset = the default).
+    internal static int ShownSpacingPercent(double lineSpacing)
+        => (int)Math.Round((double.IsNaN(lineSpacing) || lineSpacing <= 0 ? DefaultLineSpacing : lineSpacing) * 100);
+
+    internal bool SelectionShowsLineSpacing(int percent)
+        => SelectedParagraphsInOrder().TrueForAll(p => ShownSpacingPercent(p.LineSpacing) == percent);
+
     // Every paragraph the current selection touches, in document order and at ANY depth — table cells
     // and nested/inline tables included (or just the caret's paragraph when collapsed). Paragraph-level
     // commands must reach cell paragraphs too; only the ones that splice Document.Blocks need the
@@ -395,16 +405,11 @@ public partial class RichEditor
         // document-order run between its two corners (which misses the part of the first/last cell
         // outside the drag offsets and sweeps in cells outside the rectangle).
         if (SelectedCellsBlock() is { } cells) return CellBlockParagraphs(cells);
-        var all = GetAllParagraphsInOrder();
-        int si = _selectionStart.Paragraph != null ? all.IndexOf(_selectionStart.Paragraph) : -1;
-        int ei = _selectionEnd.Paragraph != null ? all.IndexOf(_selectionEnd.Paragraph) : -1;
-        if (si < 0 || ei < 0)
-        {
-            if (_caretPosition.Paragraph != null) result.Add(_caretPosition.Paragraph);
-            return result;
-        }
-        if (si > ei) (si, ei) = (ei, si);
-        for (int i = si; i <= ei; i++) result.Add(all[i]);
+        // The paragraphs the range covers, as character formatting takes them (PositionOrder). Walked from the start's
+        // to the end's in document order, a selection that began after an inline table took its cells in.
+        if (_selectionStart.CompareTo(_selectionEnd) != 0)
+            foreach (var c in new TextRange(_selectionStart, _selectionEnd).Covered()) result.Add(c.Paragraph);
+        if (result.Count == 0 && _caretPosition.Paragraph != null) result.Add(_caretPosition.Paragraph);
         return result;
     }
 
@@ -594,20 +599,14 @@ public partial class RichEditor
         });
     }
 
-    // Applies (or clears, when url is null) a hyperlink. Uses the selection if there is one;
-    // otherwise falls back to the single run that was right-clicked.
+    // Applies (or clears, when url is null) a hyperlink. Uses the selection if there is one; otherwise the whole link
+    // that was right-clicked, or that the caret is in.
     internal void SetHyperlink(string? url, Run? targetRun)
     {
         if (Document == null || IsReadOnly) return;
-        if (targetRun != null && _selectionStart.CompareTo(_selectionEnd) == 0)
-        {
-            PushUndo();
-            targetRun.NavigateUri = url;
-            InvalidateVisual();
-            NotifyStatus();
-            return;
-        }
-        // The selection — or, with none, the caret's word (at a word boundary: the text typed next), like every
+        if (_selectionStart.CompareTo(_selectionEnd) == 0 && SelectedCellsBlock() == null
+            && ChangeLink(targetRun ?? CaretLinkRun(), url)) return;
+        // The selection — or, with none and no link at the caret, the caret's word (at a word boundary: the text typed next), like every
         // other character format. Without a selection this used to do nothing but push an empty undo step, which
         // is why Insert Link was offered only with a selection (converged with the WinUI port, 2026-09-13).
         ApplyStyleToSelection(r => r.NavigateUri = url);
@@ -615,8 +614,38 @@ public partial class RichEditor
 
     // The address of the link the caret is in — the character before it (the one the caret follows), else the
     // first. Null when the caret is not in a link. Same rule as the WinUI port's CurrentLinkUri.
-    internal string? CaretLinkUri()
-        => _caretPosition.Paragraph is { } p ? RunAtOffset(p, _caretPosition.Offset > 0 ? _caretPosition.Offset - 1 : 0)?.NavigateUri : null;
+    internal string? CaretLinkUri() => CaretLinkRun()?.NavigateUri;
+
+    private Run? CaretLinkRun()
+        => _caretPosition.Paragraph is { } p ? RunAtOffset(p, _caretPosition.Offset > 0 ? _caretPosition.Offset - 1 : 0) : null;
+
+    // Gives the whole link `run` belongs to another address, or none — across the runs its formatting splits it into.
+    // Only the caret's word, or the clicked run, changed, and the rest stayed linked to the old address. False when the
+    // run is no link.
+    private bool ChangeLink(Run? run, string? url)
+    {
+        if (run is not { NavigateUri: { Length: > 0 } uri, Parent: Paragraph p }) return false;
+        int start = 0, end = 0;
+        bool reached = false;
+        foreach (var inl in p.Inlines)
+        {
+            int len = InlineLen(inl);
+            if (len > 0 && !(inl is Run r && r.NavigateUri == uri))
+            {
+                if (reached) break;
+                start = end + len;
+            }
+            if (ReferenceEquals(inl, run)) reached = true;
+            end += len;
+        }
+        var link = new TextRange(new TextPointer(p, start), new TextPointer(p, end));
+        if (!link.WouldChange(r => r.NavigateUri = url)) return true; // unchanged: no empty undo step
+        PushUndo();
+        link.ApplyPropertyValue(r => r.NavigateUri = url);
+        InvalidateVisual();
+        NotifyStatus();
+        return true;
+    }
 
     private async Task EditHyperlinkAsync(string? current, Run? targetRun)
     {
@@ -640,7 +669,7 @@ public partial class RichEditor
         // word — an undo step that undid nothing, and a modified document.
         if (_selectionStart.CompareTo(_selectionEnd) == 0 && url == (targetRun?.NavigateUri ?? CaretLinkUri())) return;
         bool blank = targetRun == null && _selectionStart.CompareTo(_selectionEnd) == 0
-            && _caretPosition.Paragraph is { } p && CaretWord(p) == null;
+            && _caretPosition.Paragraph is { } p && CaretWord(p) == null && string.IsNullOrEmpty(CaretLinkUri());
         // TypeText is the typing primitive and pushes no checkpoint of its own (the key path coalesces them), so
         // the inserted link is one undo step only with this one.
         if (blank && Document != null) PushUndo();

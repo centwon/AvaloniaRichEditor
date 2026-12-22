@@ -124,7 +124,7 @@ public class HyperlinkApiTests
 
         ed.IsReadOnly = false;
         Assert.True(ed.TrySetHyperlinkAt(point, " "));
-        Assert.Null(First(ed).Inlines.OfType<Run>().Single(r => r.Text == "link").NavigateUri);
+        Assert.DoesNotContain(First(ed).Inlines.OfType<Run>(), r => r.NavigateUri != null); // the unlinked run may merge into its neighbour
         Assert.Null(ed.GetHyperlinkAt(point));
     }
 }

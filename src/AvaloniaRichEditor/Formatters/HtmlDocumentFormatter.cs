@@ -23,14 +23,17 @@ namespace AvaloniaRichEditor.Formatters
         private static readonly HashSet<string> BlockOrMedia = new(StringComparer.OrdinalIgnoreCase)
         {
             "div","p","table","ul","ol","li","img","h1","h2","h3","h4","h5","h6",
-            "section","article","figure","figcaption","header","footer","main","aside","tr","blockquote","hr","pre"
+            "section","article","figure","figcaption","header","footer","main","aside","tr","blockquote","hr","pre",
+            // Without these a <dl> ran together ("TermDefinition"), as did two <address> or <center> lines.
+            "dl","dt","dd","address","center","nav","form","fieldset","legend","details","summary"
         };
 
         // Block-level leaf tags that map to their own Paragraph when they have no nested blocks.
         private static readonly HashSet<string> BlockLeaf = new(StringComparer.OrdinalIgnoreCase)
         {
             "p","h1","h2","h3","h4","h5","h6","li","blockquote","div","section","article",
-            "figure","figcaption","header","footer","main","aside","pre","caption"
+            "figure","figcaption","header","footer","main","aside","pre","caption",
+            "dl","dt","dd","address","center","nav","form","fieldset","legend","details","summary"
         };
 
         // Shared across all parses: a new HttpClient per <img> leaks sockets. Auto-redirect and cookies are
@@ -107,6 +110,7 @@ namespace AvaloniaRichEditor.Formatters
         // Per-parse memo for HasBlockOrMedia: Descendants().Any() per node is O(n²) on deep documents (Word/Docs
         // HTML nests hard); the memoized child recursion is O(n) total. As the WinUI control's.
         [ThreadStatic] private static System.Collections.Generic.Dictionary<HtmlNode, bool>? _blockOrMediaMemo;
+        [ThreadStatic] private static ImportCellBudget? _cellBudget; // the parse's, shared by all its tables
 
         /// <summary>Parses an HTML string into a <see cref="FlowDocument"/>.
         /// When <paramref name="allowLocalFileImages"/> is false, <c>file://</c> image sources are
@@ -128,9 +132,10 @@ namespace AvaloniaRichEditor.Formatters
             _blockRemoteImages = !allowRemoteImages;
             _prefetchedRemoteImages = null; // no prefetch => remote images are skipped, never fetched here
             _blockOrMediaMemo = null; // fresh memo per parse
+            _cellBudget = new ImportCellBudget();
             var doc = LoadHtmlDoc(ref html);
             try { return Controls.RichEditor.NormalizeLineBreaks(BuildDocument(doc, html)); }
-            finally { _blockOrMediaMemo = null; } // don't retain the DOM past the parse
+            finally { _blockOrMediaMemo = null; _cellBudget = null; } // don't retain the DOM past the parse
         }
 
         /// <summary>Same as <see cref="ParseHtml(string, bool, bool)"/> but downloads remote (<c>http</c>) images
@@ -155,8 +160,9 @@ namespace AvaloniaRichEditor.Formatters
             _blockRemoteImages = !allowRemoteImages;
             _prefetchedRemoteImages = prefetched;
             _blockOrMediaMemo = null; // fresh memo per parse
+            _cellBudget = new ImportCellBudget();
             try { return Controls.RichEditor.NormalizeLineBreaks(BuildDocument(doc, html)); }
-            finally { _prefetchedRemoteImages = null; _blockOrMediaMemo = null; }
+            finally { _prefetchedRemoteImages = null; _blockOrMediaMemo = null; _cellBudget = null; }
         }
 
         // Excel's CF_HTML fragment markers can sit *inside* the <table>, so the extracted fragment
@@ -369,7 +375,11 @@ namespace AvaloniaRichEditor.Formatters
             bool pendingSpace = false;
             void Flush()
             {
-                if (current != null && current.Inlines.Count > 0) flow.Blocks.Add(current);
+                if (current != null)
+                {
+                    DropClosingBreak(current);
+                    if (current.Inlines.Count > 0) flow.Blocks.Add(current);
+                }
                 current = null;
                 pendingSpace = false; // never carries across a block boundary
             }
@@ -443,7 +453,18 @@ namespace AvaloniaRichEditor.Formatters
                         continue;
                     }
                     Flush();
+                    // A caption is text on its own line over the table (under it with caption-side:bottom); it was dropped.
+                    var caption = child.ChildNodes.FirstOrDefault(n => n.Name.Equals("caption", StringComparison.OrdinalIgnoreCase));
+                    bool below = caption != null && (ReadStyleValue(caption, "caption-side") ?? ReadStyleValue(child, "caption-side"))?.StartsWith("bottom", StringComparison.OrdinalIgnoreCase) == true;
+                    void WalkCaption()
+                    {
+                        var holder = child.OwnerDocument.CreateElement("div");
+                        holder.AppendChild(caption!.CloneNode(true));
+                        WalkBlocks(holder, flow, linkUri, inherited);
+                    }
+                    if (caption != null && !below) WalkCaption();
                     if (tbl != null) flow.Blocks.Add(tbl);
+                    if (caption != null && below) WalkCaption();
                 }
                 else if (name == "img")
                 {
@@ -591,7 +612,8 @@ namespace AvaloniaRichEditor.Formatters
                     // A marked paragraph carries a <br> so a browser gives it a line; that <br> is the
                     // blank line's rendering, not its content, and reading it back would make every
                     // save/load turn one blank line into two.
-                    if (markedEmpty) p.Inlines.Clear();
+                    if (markedEmpty) MakeBlank(p);
+                    else if (name != "pre") DropClosingBreak(p);
                     if (p.Inlines.Count > 0 || markedEmpty)
                         flow.Blocks.Add(p);
                 }
@@ -681,13 +703,31 @@ namespace AvaloniaRichEditor.Formatters
                 // holding a line break, and in the port (which writes no <br>) it vanished, letting the items
                 // either side merge into one list and lose a marker (the port's fuzz, seed 8178, 2026-09-24).
                 bool markedEmpty = Attr(child, "data-are-empty") == "1";
-                if (markedEmpty) p.Inlines.Clear();
+                if (markedEmpty) MakeBlank(p);
+                else DropClosingBreak(p);
                 if (p.Inlines.Count > 0 || markedEmpty) flow.Blocks.Add(p);
 
                 // A sublist nested INSIDE the item (the shape most other producers emit) still follows it.
                 foreach (var nested in child.ChildNodes.Where(n => n.Name.Equals("ul", StringComparison.OrdinalIgnoreCase) || n.Name.Equals("ol", StringComparison.OrdinalIgnoreCase)))
                     ParseList(nested, flow, nested.Name.Equals("ol", StringComparison.OrdinalIgnoreCase) ? ListKind.Ordered : ListKind.Bullet, level + 1, linkUri);
             }
+        }
+
+        // A <br> that ends its block makes no line of its own: "text<br>" is one line in every browser, and "<div><br></div>" —
+        // how contenteditable editors and mail programs write a blank line — is one blank line. Kept as a break it was one line
+        // more each time. The writer says a break that really ends a paragraph with a second <br/> (EmitClosingBreak).
+        private static void DropClosingBreak(Paragraph p)
+        {
+            if (p.Inlines.Count == 0 || p.Inlines[^1] is not Run { Text: "\n" } br) return;
+            p.Inlines.Remove(br);
+            if (p.Inlines.Count == 0) MakeBlank(p); // nothing else in it: a blank line
+        }
+
+        // A blank line as the editor makes one: an empty run, not no inlines (the two save differently).
+        private static void MakeBlank(Paragraph p)
+        {
+            p.Inlines.Clear();
+            p.Inlines.Add(new Run { Text = "" });
         }
 
         // The raw value of a CSS property from a node's style attribute (e.g. "list-style-type" -> "circle"),
@@ -710,7 +750,7 @@ namespace AvaloniaRichEditor.Formatters
         {
             var style = Attr(node, "style");
             if (string.IsNullOrEmpty(style)) return null;
-            var m = System.Text.RegularExpressions.Regex.Match(style, prop + @"\s*:\s*([^;]+)",
+            var m = System.Text.RegularExpressions.Regex.Match(style, @"(?<![\w-])" + prop + @"\s*:\s*([^;]+)",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             return m.Success ? m.Groups[1].Value.Trim() : null;
         }
@@ -731,7 +771,7 @@ namespace AvaloniaRichEditor.Formatters
         // patterns alone outnumber, so a paste re-parsed them per style attribute.
         private static readonly System.Text.RegularExpressions.Regex RxTr = new("<tr[\\s>]", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         private static readonly System.Text.RegularExpressions.Regex RxTable = new("<table", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        private static readonly System.Text.RegularExpressions.Regex RxTextAlign = new("text-align\\s*:\\s*(left|center|right|justify)");
+        private static readonly System.Text.RegularExpressions.Regex RxTextAlign = new("(?<![\\w-])text-align\\s*:\\s*(left|center|right|justify)");
         private static readonly System.Text.RegularExpressions.Regex RxCssSpace = new("[ \t\r\n\f\v]+");
         private static readonly System.Text.RegularExpressions.Regex RxFontWeight = new(@"(?<![\w-])font-weight\s*:\s*([^;]+)");
         private static readonly TimeSpan CssRegexTimeout = TimeSpan.FromMilliseconds(100);
@@ -741,10 +781,12 @@ namespace AvaloniaRichEditor.Formatters
         // quoted name was the text colour (2026-11-08).
         private static readonly System.Text.RegularExpressions.Regex RxColor = new("(?:^|;)\\s*color\\s*:\\s*([^;]+)");
         private static readonly System.Text.RegularExpressions.Regex RxBackground = new("(?:^|;)\\s*background(?:-color)?\\s*:\\s*([^;]+)");
-        private static readonly System.Text.RegularExpressions.Regex RxFontFamily = new("font-family\\s*:\\s*([^;]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        private static readonly System.Text.RegularExpressions.Regex RxFontSize = new("font-size\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(px|pt|rem|em|%)?");
-        private static readonly System.Text.RegularExpressions.Regex RxMarginLeft = new("margin-left\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(px|pt)?");
-        private static readonly System.Text.RegularExpressions.Regex RxPaddingLeft = new("padding-left\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(px|pt)?");
+        private static readonly System.Text.RegularExpressions.Regex RxFontFamily = new("(?<![\\w-])font-family\\s*:\\s*([^;]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        // The property itself, not one ending in its name: Word writes mso-bidi-font-size and mso-fareast-font-family for
+        // other scripts beside (or without) the real one, and the first match won.
+        private static readonly System.Text.RegularExpressions.Regex RxFontSize = new("(?<![\\w-])font-size\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(px|pt|rem|em|%)?");
+        private static readonly System.Text.RegularExpressions.Regex RxMarginLeft = new("(?<![\\w-])margin-left\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(px|pt)?");
+        private static readonly System.Text.RegularExpressions.Regex RxPaddingLeft = new("(?<![\\w-])padding-left\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(px|pt)?");
 
         private static double HeadingSize(string name, out FontWeight weight)
         {
@@ -802,6 +844,7 @@ namespace AvaloniaRichEditor.Formatters
             if (ReadBackground(node) is { } bg) p.Background = bg;
             if (ReadIndentPx(node) is > 0 and var ind) p.Indent = ind;
             if (name == "blockquote") p.IsQuote = true;
+            if (name == "center") p.TextAlignment = TextAlignment.Center;
             if (ReadAlign(node) is var al && al != TextAlignment.Left) p.TextAlignment = al;
             ApplyLineHeightStyle(node, p);
             ApplyMarginMarker(node, p);
@@ -929,20 +972,26 @@ namespace AvaloniaRichEditor.Formatters
                 }
             }
             if (colCount == 0) return null;
-            colCount = TableBlock.ImportColumns(R, colCount);
+            colCount = (_cellBudget ??= new ImportCellBudget()).Columns(R, colCount, cellNodes.Sum(row => (long)row.Count));
 
             var tb = new TableBlock(R, colCount);
             // Restore per-column widths from <colgroup><col style="width:Npx">, if the export emitted them
             // (excludes a nested table's own cols). Falls back to the default width when absent.
-            var colNodes = node.Descendants("col")
-                .Where(co => co.Ancestors("table").FirstOrDefault() == node)
-                .ToList();
-            if (colNodes.Count > 0)
+            // One width per column: a <col> (or a <colgroup> without one) stands for `span` of them. Counted as one, every
+            // width right of it went to the wrong column — Excel writes equal neighbours that way.
+            var colWidths = new List<double>();
+            foreach (var co in node.Descendants().Where(n => (n.Name == "col" || (n.Name == "colgroup" && !n.ChildNodes.Any(k => k.Name == "col")))
+                                                             && n.Ancestors("table").FirstOrDefault() == node))
+            {
+                double cw = ReadPx(co, "width", "width");
+                for (int n = Math.Clamp(co.GetAttributeValue("span", 1), 1, MaxTableColumns); n > 0 && colWidths.Count < colCount; n--) colWidths.Add(cw);
+            }
+            if (colWidths.Count > 0)
             {
                 tb.ColumnWidths.Clear();
                 for (int c = 0; c < colCount; c++)
                 {
-                    double cw = c < colNodes.Count ? ReadPx(colNodes[c], "width", "width") : 0;
+                    double cw = c < colWidths.Count ? colWidths[c] : 0;
                     tb.ColumnWidths.Add(cw > 0 ? cw : 100);
                 }
             }
@@ -960,7 +1009,7 @@ namespace AvaloniaRichEditor.Formatters
                     // the round-trip (mirrors the export's per-cell block emit). WalkBlocks yields the same
                     // block types as a top-level walk; a plain inline cell yields a single paragraph.
                     var cellFlow = new FlowDocument();
-                    WalkBlocks(td, cellFlow);
+                    WalkBlocks(td, cellFlow, inherited: InheritedTextStyle.FromBlockLeaf(td, "td")); // the cell's own bold, colour, size
                     cell.Blocks.Clear();
                     foreach (var b in cellFlow.Blocks) cell.Blocks.Add(b);
                     if (cell.Blocks.Count == 0) cell.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "" } } });
@@ -1262,9 +1311,24 @@ namespace AvaloniaRichEditor.Formatters
         // re-read per node, because the marker sits on the span while the text it colours is its child.
         private static void ParseInlines(HtmlNode node, Paragraph p, FontWeight weight = FontWeight.Normal, FontStyle style = FontStyle.Normal, IBrush? color = null, string? uri = null, double baseSize = 10, bool inLink = false, IBrush? background = null, string? family = null, bool underline = false, bool strike = false, bool ownColor = false, string? tag = null)
         {
+            // A block inside inline content (the <p>s or <div>s of one <li>) starts and ends a line. The item is one paragraph
+            // here, so that is a soft break; read straight through, "first" and "second" became "firstsecond".
+            bool afterBlock = false;
             foreach (var child in node.ChildNodes)
+            {
+                bool block = StartsLine(child.Name);
+                if (afterBlock && child.Name == "#text" && IsCollapsibleWhitespace(child.InnerText)) continue; // layout between blocks
+                int before = p.Inlines.Count;
                 ParseInline(child, p, weight, style, color, uri, baseSize, inLink, background, family, underline, strike, ownColor, tag);
+                if (p.Inlines.Count == before) continue;
+                if (before > 0 && (block || afterBlock) && p.Inlines[before - 1] is not Run { Text: "\n" })
+                    p.Inlines.Insert(before, new Run { Text = "\n" });
+                afterBlock = block;
+            }
         }
+
+        private static bool StartsLine(string name)
+            => BlockOrMedia.Contains(name) && !(name.ToLowerInvariant() is "img" or "ul" or "ol" or "li" or "hr");
 
         // One inline node: its own element (b/i/u/s, a, a styled span…) applies to what it holds. The block walk
         // calls this for an inline element sitting straight in a block container (<td><b>x</b></td>); handing it
