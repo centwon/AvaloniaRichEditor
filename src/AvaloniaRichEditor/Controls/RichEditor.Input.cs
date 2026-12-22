@@ -1572,16 +1572,18 @@ public partial class RichEditor
     // glyph-sized and baseline-anchored next to tall inline content. 1.4 ≈ line height per em.
     // The size is the one the text is DRAWN at (DrawnRunSize) — a heading's is on its runs (HeadingStyle); with
     // no run, the preset the first typed character will get.
-    private double CaretTextHeight(Paragraph p, int offset)
+    private double CaretTextHeight(Paragraph p, int offset) => Math.Ceiling(PtToPx(TypedSizeAt(p, offset)) * 1.4);
+
+    // The size (pt) text typed at an offset is drawn at.
+    private double TypedSizeAt(Paragraph p, int offset)
     {
         bool heading = p.HeadingLevel is >= 1 and <= 6;
         double headingSize = heading ? HeadingFontSize(p.HeadingLevel) : 0;
         // The run the text typed here takes its format from (TypingSource) — beside an image the raw lookup
         // found no run and fell back to the default size.
         var run = TypingSource(p, offset).Run;
-        double fs = run != null ? DrawnRunSize(run, DefaultFontSize)
-                                : heading ? headingSize : DefaultFontSize; // pt
-        return Math.Ceiling(PtToPx(fs) * 1.4);
+        return run != null ? DrawnRunSize(run, DefaultFontSize)
+                           : heading ? headingSize : DefaultFontSize;
     }
 
     // Vertical offset of the glyph-sized caret within its (possibly taller) line box. An atomic object

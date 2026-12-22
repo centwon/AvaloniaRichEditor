@@ -687,13 +687,17 @@ public partial class RichEditor
                     if (paragraph.ListType != ListKind.None)
                         DrawListMarker(context, paragraph, numbering.Next(paragraph), px,
                             EmptyItemBaseline(paragraph, ParagraphWrapWidth(paragraph, maxWidth), yOffset));
+                    // The caret stands as it will beside the first character (the text branch's rule below).
+                    double emptyCaretH = Math.Min(CaretTextHeight(paragraph, 0), beHeight);
+                    double emptyCaretY = yOffset + CaretYInLine(paragraph, beHeight, emptyCaretH);
                     if (chrome && _caretPosition != null && _caretPosition.Paragraph == paragraph)
                     {
-                        caretPoint = new Point(px, yOffset);
+                        caretPoint = new Point(px, emptyCaretY);
+                        caretHeight = emptyCaretH;
                         _lastCaretPoint = caretPoint.Value;
                     }
                     if (chrome && DropPreviewActive && _dropPreview is { } dp && ReferenceEquals(dp.Paragraph, paragraph))
-                        DrawDropCaret(context, px, yOffset, CaretTextHeight(paragraph, 0));
+                        DrawDropCaret(context, px, emptyCaretY, emptyCaretH);
                     yOffset += paragraph.MarginBottom + beHeight; // empty-paragraph height, from BlockExtent
                     continue;
                 }

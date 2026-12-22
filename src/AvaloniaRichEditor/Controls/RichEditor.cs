@@ -1888,6 +1888,16 @@ public partial class RichEditor : Control
         // composition fallback and the line height of an empty heading.
         bool heading = p.HeadingLevel is >= 1 and <= 6;
         double headingSize = heading ? HeadingFontSize(p.HeadingLevel) : 0;
+        // A paragraph with no character stands as its first one will make it: in its empty run's format.
+        bool noText = GetParagraphLength(p) == 0;
+        if (noText && TypingSource(p, 0).Run is { } typed)
+        {
+            defaultSize = DrawnRunSize(typed, defaultSize);
+            defaultProps = new Avalonia.Media.TextFormatting.GenericTextRunProperties(
+                new Typeface(string.IsNullOrEmpty(typed.FontFamily) ? defaultFamily : new FontFamily(typed.FontFamily), typed.FontStyle, typed.FontWeight),
+                PtToPx(defaultSize), null, DrawnForeground(typed) ?? AutoForeground, typed.Background);
+            heading = false; // the run says it all
+        }
 
         var segs = new List<LayoutSeg>();
         double maxRunPt = 0; // largest run size (pt) in the paragraph; drives proportional line spacing

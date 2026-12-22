@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **HTML import: a line break takes the formatting around it**: `<br>` came in as a plain 10 pt run, so the caret at the start of the
   line below it read, and typed, at that size, and formatted text or a link holding a break was cut into three runs. A blank line
   (`<p style="…"><br></p>`) keeps its own size too. Tests: `LineBreakFormatTests`.
+- **An empty line is as tall as its first character will make it**: its height and caret came from the heading level or the default
+  size, whatever its run said, so a 28 pt blank line stood at 10 pt and jumped at the first keystroke — in a table cell too — and an
+  IME composition on it was drawn at 10 pt. Tests: `EmptyLineSizeTests`.
 - **A document just opened is shown from its top, and the toolbar shows its format**: loading or assigning a document raised no
   `StatusChanged`, so the toolbar kept the size and spacing of the previous one until the caret moved, and `RichEditorView` stayed
   scrolled where that one had been. Undo and redo keep the view where it is.
