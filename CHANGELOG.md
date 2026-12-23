@@ -24,6 +24,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rows at 100 %), in the page views, print and PDF. The text of such a line reaches below its box, where the page's clip ended;
   the cut-off part showed at the top of the next page when the paragraph went on there, and a PDF carried that line on both
   pages. Page breaks and line distances are unchanged. Tests: `PageBottomLineRenderTests`, `ALineAtAPageBreak_IsWrittenOnce`.
+- **HTML import: a line break takes the formatting around it**: `<br>` came in as a plain 10 pt run, so the caret at the start of the
+  line below it read, and typed, at that size, and formatted text or a link holding a break was cut into three runs. A blank line
+  (`<p style="…"><br></p>`) keeps its own size too. Tests: `LineBreakFormatTests`.
+- **An empty line is as tall as its first character will make it**: its height and caret came from the heading level or the default
+  size, whatever its run said, so a 28 pt blank line stood at 10 pt and jumped at the first keystroke — in a table cell too — and an
+  IME composition on it was drawn at 10 pt. Tests: `EmptyLineSizeTests`.
+- **A document just opened is shown from its top, and the toolbar shows its format**: loading or assigning a document raised no
+  `StatusChanged`, so the toolbar kept the size and spacing of the previous one until the caret moved, and `RichEditorView` stayed
+  scrolled where that one had been. Undo and redo keep the view where it is.
 - **Replacing text with what it already reads leaves it alone**: Replace and Replace All deleted each occurrence and typed it again, so it took the format of the text before it (a bold word lost its bold), and a Replace All that changed nothing still recorded an undo step and marked the document modified. An occurrence that already is the replacement is now counted and left as it is; the comparison is per occurrence, so `foo` → `foo` without match case still turns `Foo` into `foo`. `ReplaceAll` returns the same number as before. Tests: `FindReplaceAuditTests`, red without the fix.
 - **Defects the WinUI port's file-by-file review found and this side shared** (tests `PortReviewEditTests`, `PortReviewFormatTests`, `PortReviewHtmlTests`, `PortReviewRtfTests`; 78 of their 102 cases are red without the fixes, the rest guard what must not change):
   - Import memory: the 250,000-cell bound was per table, so a small file with several ragged tables could make millions of padding cells (a 4 KB JSON file: 1.25 million). Padding now has one allowance per document, in JSON, `.flow`, HTML and RTF; cells that are really in the file are never cut.

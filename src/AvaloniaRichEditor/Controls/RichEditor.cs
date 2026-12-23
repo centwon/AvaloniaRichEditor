@@ -448,6 +448,9 @@ public partial class RichEditor : Control
             SetModified(true);          // a raw Document assignment is a change; Load*/Clear reset it below
             UpdateIsDocumentEmpty();    // at once: the new document is complete (undo/redo swap through here too)
             DocumentChanged?.Invoke(this, EventArgs.Empty);
+            // The caret is in another document: the toolbar went on showing the format of the one before it until the
+            // caret moved. Undo and redo report once their caret is placed.
+            if (!_swappingHistoryState) { DocumentOpened?.Invoke(); NotifyStatus(); }
             InvalidateMeasure();
             InvalidateVisual();
         }
@@ -549,6 +552,9 @@ public partial class RichEditor : Control
         _inlineImageRects.Clear();
         _inlineHandles.Clear();
     }
+
+    // A document replaced the one before it — not undo or redo, which DocumentChanged reports as well.
+    internal event Action? DocumentOpened;
 
     // Set while undo/redo swaps a snapshot in, so the Document change keeps the history (see OnPropertyChanged).
     private bool _swappingHistoryState;
@@ -1882,6 +1888,16 @@ public partial class RichEditor : Control
         // composition fallback and the line height of an empty heading.
         bool heading = p.HeadingLevel is >= 1 and <= 6;
         double headingSize = heading ? HeadingFontSize(p.HeadingLevel) : 0;
+        // A paragraph with no character stands as its first one will make it: in its empty run's format.
+        bool noText = GetParagraphLength(p) == 0;
+        if (noText && TypingSource(p, 0).Run is { } typed)
+        {
+            defaultSize = DrawnRunSize(typed, defaultSize);
+            defaultProps = new Avalonia.Media.TextFormatting.GenericTextRunProperties(
+                new Typeface(string.IsNullOrEmpty(typed.FontFamily) ? defaultFamily : new FontFamily(typed.FontFamily), typed.FontStyle, typed.FontWeight),
+                PtToPx(defaultSize), null, DrawnForeground(typed) ?? AutoForeground, typed.Background);
+            heading = false; // the run says it all
+        }
 
         var segs = new List<LayoutSeg>();
         double maxRunPt = 0; // largest run size (pt) in the paragraph; drives proportional line spacing

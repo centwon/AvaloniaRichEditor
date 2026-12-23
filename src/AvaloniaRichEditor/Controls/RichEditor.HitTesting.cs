@@ -378,9 +378,8 @@ public partial class RichEditor
                 if (GetParagraphLength(p) == 0)
                 {
                     if (double.IsNaN(p.LineSpacing) && !double.IsNaN(p.LineHeight)) return p.LineHeight;
-                    bool hd = p.HeadingLevel is >= 1 and <= 6;
-                    double basePt = hd ? HeadingFontSize(p.HeadingLevel) : DefaultFontSize;
-                    return (double.IsNaN(p.LineSpacing) ? DefaultLineSpacing : p.LineSpacing) * PtToPx(basePt);
+                    // As tall as its first character will make it (CreateTextLayout measures a cell's the same way).
+                    return (double.IsNaN(p.LineSpacing) ? DefaultLineSpacing : p.LineSpacing) * PtToPx(TypedSizeAt(p, 0));
                 }
                 // Deliberately the PLAIN height even while the IME composes: the caret and link hit-tests
                 // index the plain layout (logical offsets), and pagination splits it. The measure walk applies

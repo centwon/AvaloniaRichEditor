@@ -520,7 +520,19 @@ namespace AvaloniaRichEditor.Formatters
                     // it arrives as content and never reaches this branch.
                     pendingSpace = false;
                     current ??= new Paragraph();
-                    current.Inlines.Add(new Run { Text = "\n" });
+                    // The break belongs to the text around it, and takes its formatting: plain, it cut that text into three runs,
+                    // and the caret at the start of the line below read — and typed — at the default size.
+                    current.Inlines.Add(new Run
+                    {
+                        Text = "\n",
+                        FontWeight = inh.Weight,
+                        FontStyle = inh.Style,
+                        FontSize = inh.Size,
+                        FontFamily = inh.Family,
+                        TextDecorations = RunDecorations.Make(inh.Underline, inh.Strike),
+                        NavigateUri = linkUri,
+                        Foreground = !string.IsNullOrEmpty(linkUri) ? Brushes.Blue : inh.Color
+                    });
                 }
                 else if (name == "#text")
                 {
@@ -720,7 +732,7 @@ namespace AvaloniaRichEditor.Formatters
         {
             if (p.Inlines.Count == 0 || p.Inlines[^1] is not Run { Text: "\n" } br) return;
             p.Inlines.Remove(br);
-            if (p.Inlines.Count == 0) MakeBlank(p); // nothing else in it: a blank line
+            if (p.Inlines.Count == 0) { br.Text = ""; p.Inlines.Add(br); } // nothing else in it: a blank line, in its format
         }
 
         // A blank line as the editor makes one: an empty run, not no inlines (the two save differently).
@@ -1322,9 +1334,11 @@ namespace AvaloniaRichEditor.Formatters
                 ParseInline(child, p, weight, style, color, uri, baseSize, inLink, background, family, underline, strike, ownColor, tag);
                 if (p.Inlines.Count == before) continue;
                 if (before > 0 && (block || afterBlock) && p.Inlines[before - 1] is not Run { Text: "\n" })
-                    p.Inlines.Insert(before, new Run { Text = "\n" });
+                    p.Inlines.Insert(before, Break());
                 afterBlock = block;
             }
+
+            Run Break() => new() { Text = "\n", FontWeight = weight, FontStyle = style, Foreground = color, FontSize = baseSize, NavigateUri = uri, Background = background, FontFamily = family, TextDecorations = RunDecorations.Make(underline, strike), Tag = tag };
         }
 
         private static bool StartsLine(string name)
@@ -1348,7 +1362,12 @@ namespace AvaloniaRichEditor.Formatters
 
             string name = child.Name.ToLowerInvariant();
 
-            if (name == "br") { p.Inlines.Add(new Run { Text = "\n" }); return; }
+            if (name == "br")
+            {
+                // With the formatting of the text around it (see WalkBlocks).
+                p.Inlines.Add(new Run { Text = "\n", FontWeight = cw, FontStyle = cs, Foreground = cc, FontSize = sz, NavigateUri = cu, Background = cbg, FontFamily = cfam, TextDecorations = RunDecorations.Make(cunder, cstrike), Tag = ctag });
+                return;
+            }
             // Nested lists are block-level (handled by ParseList) — don't fold their text inline.
             if (name == "ul" || name == "ol") return;
             // The block walk skips these, but a paragraph's own content came through here, and a page's
