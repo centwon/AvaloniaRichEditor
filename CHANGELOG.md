@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **HTML import: a line break takes the formatting around it**: `<br>` came in as a plain 10 pt run, so the caret at the start of the
   line below it read, and typed, at that size, and formatted text or a link holding a break was cut into three runs. A blank line
   (`<p style="…"><br></p>`) keeps its own size too. Tests: `LineBreakFormatTests`.
+- **Enter goes on in the same format**: at the end of formatted text it opened a plain 10 pt paragraph. The new line now takes the
+  size, weight, font, colours and highlight typing at the caret would have had — a format picked but not typed yet included — and the
+  blank line Enter leaves above the text keeps them too. After a heading comes body text, as before, and a link (with its blue) ends.
+  Tests: `EnterKeepsFormatTests`.
 - **An empty line is as tall as its first character will make it**: its height and caret came from the heading level or the default
   size, whatever its run said, so a 28 pt blank line stood at 10 pt and jumped at the first keystroke — in a table cell too — and an
   IME composition on it was drawn at 10 pt. Tests: `EmptyLineSizeTests`.

@@ -2534,6 +2534,11 @@ public partial class RichEditor : Control
         if (container == null) return;
         int idx = container.IndexOf(p);
         if (idx < 0) return;
+        // Taken before the split: a new line goes on in the format of the text it leaves (Word, HWP). A heading's next
+        // line is body text, and the heading left empty keeps its own preset.
+        bool plain = HeadingStyle.IsHeading(p.HeadingLevel);
+        var below = plain ? new Run { Text = "" } : EmptyRunInCaretFormat();
+        var above = plain ? HeadingStyle.EmptyRun(p.HeadingLevel) : (Run)below.Clone();
         int insertAt = SplitInlinesAt(p, _caretPosition.Offset);
         // Inherit the whole paragraph format (list, indent, alignment, background, line spacing,
         // quote bar, margins, marker style) — but drop back to body text: a heading's Enter starts
@@ -2551,13 +2556,24 @@ public partial class RichEditor : Control
         // The text carried into the new body paragraph leaves the heading's format behind; a heading left
         // empty keeps it on its empty run, so typing there still writes heading text.
         if (!keepHeading) HeadingStyle.Retype(np, p.HeadingLevel, 0, DefaultFontSize);
-        if (np.Inlines.Count == 0) np.Inlines.Add(keepHeading ? HeadingStyle.EmptyRun(np.HeadingLevel) : new Run { Text = "" });
-        if (p.Inlines.Count == 0) p.Inlines.Add(HeadingStyle.EmptyRun(p.HeadingLevel));
+        if (np.Inlines.Count == 0) np.Inlines.Add(plain && keepHeading ? HeadingStyle.EmptyRun(np.HeadingLevel) : below);
+        if (p.Inlines.Count == 0) p.Inlines.Add(above);
         np.Parent = p.Parent;
         container.Insert(idx + 1, np);
         _caretPosition = new TextPointer(np, 0);
         _selectionStart = new TextPointer(np, 0);
         _selectionEnd = new TextPointer(np, 0);
+    }
+
+    // The empty run on a line Enter opens: the format text typed at the caret takes, without its link (nor the blue an
+    // HTML import writes on a link's run).
+    private Run EmptyRunInCaretFormat()
+    {
+        var run = CaretFormatRun() is { } typed ? (Run)typed.Clone() : new Run();
+        run.Text = "";
+        run.NavigateUri = null;
+        if (TypingSource(_caretPosition.Paragraph!, _caretPosition.Offset).Run is { NavigateUri: not (null or "") } && Equals(run.Foreground, Brushes.Blue)) run.Foreground = null;
+        return run;
     }
 
     internal List<Paragraph> GetAllParagraphsInOrder()
