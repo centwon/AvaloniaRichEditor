@@ -22,6 +22,19 @@ public partial class RichEditor
         return null;
     }
 
+    // The cell of `tb` that `p` is in, directly or through a table nested in it. The menu of a table whose cells are
+    // selected can open over a table nested in one of them, and took that one's row and column for its own: Delete Row
+    // took another row, and a row past its end threw (round 37).
+    private static (TableBlock tb, int r, int c)? CellOf(TableBlock tb, Paragraph p)
+    {
+        for (object? cur = p; cur is TextElement te; cur = te.Parent)
+            if (te is TableCell cell && ReferenceEquals(cell.Parent, tb))
+                for (int r = 0; r < tb.Rows; r++)
+                    for (int c = 0; c < tb.Columns; c++)
+                        if (ReferenceEquals(tb.Cells[r][c], cell)) return (tb, r, c);
+        return null;
+    }
+
     // The content width a table inside a cell has to fit in, or null if `t` is not in a cell. Used to clamp
     // the table's width on resize so it stays within its cell: a nested table gets the cell's content box, an
     // inline table in a cell's paragraph that box less the paragraph's gutter. The inline case was missing —
@@ -798,6 +811,15 @@ public partial class RichEditor
         return tb.Cells[ar][ac].Para;
     }
 
+    // The caret has gone into a cell of tb, so tb itself is no longer what Delete is for: held whole when a host inserted a
+    // row in it, it went whole with the next Delete (round 37).
+    private void ReleaseTable(TableBlock tb)
+    {
+        if (ReferenceEquals(_caretBlock, tb)) _caretBlock = null;
+        if (ReferenceEquals(_selectedBlock, tb)) _selectedBlock = null;
+        if (ReferenceEquals(_selectedInlineTable?.it.Table, tb)) _selectedInlineTable = null;
+    }
+
     internal bool TableInsertRow(TableBlock tb, int at)
     {
         if (Document == null || at < 0) return false;
@@ -807,6 +829,7 @@ public partial class RichEditor
         int ar = Math.Clamp(at, 0, tb.Rows - 1);
         _caretPosition = new TextPointer(CellCaretTarget(tb, ar, 0), 0);
         CollapseSelectionToCaret();
+        ReleaseTable(tb);
         DropDetachedObjectSelection();
         // A row/column changes the table's own height, so the document is taller/shorter than the last
         // measure said. These four take neither ResetCaretBlink nor any other path that re-measures
@@ -827,6 +850,7 @@ public partial class RichEditor
         int nr = Math.Clamp(at, 0, tb.Rows - 1);
         _caretPosition = new TextPointer(CellCaretTarget(tb, nr, 0), 0);
         CollapseSelectionToCaret();
+        ReleaseTable(tb);
         DropDetachedObjectSelection();
         InvalidateMeasure(); // see TableInsertRow
         InvalidateVisual();
@@ -843,6 +867,7 @@ public partial class RichEditor
         int ac = Math.Clamp(at, 0, tb.Columns - 1);
         _caretPosition = new TextPointer(CellCaretTarget(tb, 0, ac), 0);
         CollapseSelectionToCaret();
+        ReleaseTable(tb);
         DropDetachedObjectSelection();
         // See TableInsertRow. A column keeps its own width, so this one usually leaves the height alone
         // (measure reports the AVAILABLE width, not the content's) — but paged mode recomputes the page
@@ -862,6 +887,7 @@ public partial class RichEditor
         int nc = Math.Clamp(at, 0, tb.Columns - 1);
         _caretPosition = new TextPointer(CellCaretTarget(tb, 0, nc), 0);
         CollapseSelectionToCaret();
+        ReleaseTable(tb);
         DropDetachedObjectSelection();
         InvalidateMeasure(); // see TableInsertRow
         InvalidateVisual();
@@ -898,7 +924,7 @@ public partial class RichEditor
     private bool TableIsInDocument(TableBlock table)
     {
         foreach (var p in GetAllParagraphsInOrder())
-            if (FindCell(p) is { } loc && ReferenceEquals(loc.tb, table)) return true;
+            if (p.Parent is TableCell cell && ReferenceEquals(cell.Parent, table)) return true;
         return false;
     }
 

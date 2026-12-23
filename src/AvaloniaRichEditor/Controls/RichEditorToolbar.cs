@@ -834,7 +834,17 @@ public partial class RichEditorToolbar : UserControl
         };
         // Left as it was shown: a click in and out changes nothing — not even a selection mixing spacings, where the box
         // shows only the caret's.
-        _spacingBox.LostFocus += (_, _) => { if (_spacingBox?.Text != _spacingShown) ApplySpacingPercent(CurrentSpacingPercent(), onlyIfChanged: true); };
+        // Nor is a box that a rebuild took out of the strip (the new one still says "100%"), or one whose document was
+        // replaced under it, a value given to the paragraph now at the caret (round 37).
+        var box = _spacingBox;
+        FlowDocument? editing = null;
+        box.GotFocus += (_, _) => editing = Target?.Document;
+        box.LostFocus += (_, _) =>
+        {
+            if (!ReferenceEquals(_spacingBox, box)) return;
+            if (!ReferenceEquals(editing, Target?.Document)) Sync();
+            else if (box.Text != _spacingShown) ApplySpacingPercent(CurrentSpacingPercent(), onlyIfChanged: true);
+        };
         ToolTip.SetTip(_spacingBox, Loc("LineSpacing"));
         row.Children.Add(_spacingBox);
 
@@ -904,7 +914,7 @@ public partial class RichEditorToolbar : UserControl
         row.Children.Add(steppers);
 
         // Unify with the toolbar combos: same border colour, height and vertical centring.
-        var box = new Border
+        var frame = new Border
         {
             Child = row,
             Background = Brushes.White,
@@ -917,9 +927,9 @@ public partial class RichEditorToolbar : UserControl
             VerticalAlignment = VerticalAlignment.Center,
         };
         // Open the preset menu below the whole box (like a ComboBox), not anchored to the small ▾ button.
-        Avalonia.Controls.Primitives.FlyoutBase.SetAttachedFlyout(box, flyout);
-        presets.Click += (_, _) => Avalonia.Controls.Primitives.FlyoutBase.ShowAttachedFlyout(box);
-        return box;
+        Avalonia.Controls.Primitives.FlyoutBase.SetAttachedFlyout(frame, flyout);
+        presets.Click += (_, _) => Avalonia.Controls.Primitives.FlyoutBase.ShowAttachedFlyout(frame);
+        return frame;
     }
 
     // The percentage in the spacing box, rounded to a whole one; 100 when empty/unparsable. (Read by its digits alone,

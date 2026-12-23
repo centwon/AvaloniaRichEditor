@@ -146,21 +146,23 @@ internal sealed class RtfParser
     private readonly string _s;
     private int _i;
 
-    private enum Dest { Normal, Skip, ColorTable, Pict, PageChrome, FieldInst, FontTable, ListText, NestProps, ListTable, LevelText, ListOverrides }
+    private enum Dest { Normal, Skip, ColorTable, Pict, PageChrome, FieldInst, FontTable, ListText, NestProps, ListTable, LevelText, ListOverrides, ShapeName, ShapeValue }
 
     private struct State
     {
         public bool Bold, Italic, Underline, Strike;
+        public bool Hidden, Deleted; // \v, and \deleted (Track Changes): text Word does not show, so none of the document's
         public double FontSize;   // points; 0 = use the run default
         public int Color;         // index into _colors; -1 = default (black)
         public int Highlight;     // index into _colors (\highlightN); -1 = none
+        public int Shade;         // the same for \chcbpatN, Word's shading of text; the highlight goes over it
         public string? LinkUrl;   // hyperlink applied to runs inside a \fldrslt group; null = none
         public int Font;          // index into _fontNames (\fN); -1 = default font
         public Dest Dest;
         public int UnicodeSkip;   // chars to swallow after a \uN (set by \ucN)
     }
 
-    private State _st = new() { Color = -1, Highlight = -1, Font = -1, UnicodeSkip = 1 };
+    private State _st = new() { Color = -1, Highlight = -1, Shade = -1, Font = -1, UnicodeSkip = 1 };
 
     // \fonttbl: font index -> family name, so \fN runs keep their font (Word/HWP paste lost every family), plus per-font
     // \fcharset code pages so CJK bytes — font NAMES like "맑은 고딕" and run text — decode with the right encoding even
@@ -263,7 +265,8 @@ internal sealed class RtfParser
             // destination we skip ({\*\nesttableprops …}, bookmarks, fields — all normal in Word output),
             // and the closing brace's FlushRun then runs with that destination still active and throws the
             // pending run away. Word documents lost the text preceding any such group.
-            if (c == '{') { if (_st.Dest == Dest.Normal) FlushRun(); _stack.Push(_st); _i++; }
+            // A header's text too (round 37: "Report {\*\bkmkstart m}2026" came in as "2026").
+            if (c == '{') { if (_st.Dest is Dest.Normal or Dest.PageChrome) FlushRun(); _stack.Push(_st); _i++; }
             else if (c == '}')
             {
                 if (_st.Dest == Dest.Pict) FinalizePict();
@@ -286,7 +289,8 @@ internal sealed class RtfParser
                 if (Uri.IsHexDigit(c) && _pictHex.Length <= DocumentPackage.MaxPictureBytes * 2 + 2) _pictHex.Append(c);
                 _i++;
             }
-            else if (_st.Dest == Dest.FieldInst) { _fldInst.Append(c); _i++; }
+            else if (_st.Dest == Dest.FieldInst) { FieldInstChar(c); _i++; }
+            else if (_st.Dest == Dest.ShapeName) { _shapeProperty.Append(c); _i++; }
             else if (_st.Dest == Dest.FontTable) { FontTableChar(c); _i++; }
             // Page chrome collects plain characters too — its text is ordinary text, just bound for the
             // header/footer band instead of the body.
@@ -338,9 +342,9 @@ internal sealed class RtfParser
                 return;
             }
             // A link address is written through the same escaping, so its `\` and braces belong to the instruction.
-            if ((c == '\\' || c == '{' || c == '}') && _st.Dest == Dest.FieldInst) _fldInst.Append(c);
+            if ((c == '\\' || c == '{' || c == '}') && _st.Dest == Dest.FieldInst) FieldInstChar(c);
             else if (c == '\\' || c == '{' || c == '}') AppendByte(c);
-            else if (c == '~') AppendByte(' ');
+            else if (c == '~') AppendChar('\u00A0'); // was a plain space: the line could break there
             else if (c == '_') AppendByte('\u2011');
             if (c == '*') _st.Dest = Dest.Skip; // unknown optional destination -> ignore its body
             return;
@@ -383,6 +387,7 @@ internal sealed class RtfParser
         // Header/footer text too: a Word/HWP header in code-page bytes (\'b0\'a1…) came in empty.
         if (!byte.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var b)) return;
         if (_st.Dest is Dest.Normal or Dest.PageChrome) _bytes.Add(b); // decoded with the code page when the byte run is flushed
+        else if (_st.Dest == Dest.FieldInst) _fldBytes.Add(b); // a link address with Korean in it (round 37: it lost those)
         else if (_st.Dest == Dest.ListText) _listTextChars.Append((char)b);
         else if (_st.Dest == Dest.LevelText) _levelText.Append((char)b);
         else if (_st.Dest == Dest.FontTable) _ftblBytes.Add(b); // CJK font names arrive as \'hh bytes
@@ -394,17 +399,26 @@ internal sealed class RtfParser
         {
             // document code page for \'hh runs
             case "ansicpg": _codepage = p ?? 1252; _enc = null; break;
+            case "mac": _codepage = 10000; _enc = null; break;
+            case "deff": _defaultFont = p ?? -1; break;
 
             // character formatting — flush the run under the OLD state before the change
             case "b": SetBold(p != 0); break;
             case "i": SetItalic(p != 0); break;
-            case "ul": SetUnderline(p != 0); break;
+            // The model has one underline, so every kind of it is that; the others came in as none (round 37).
+            case "ul": case "ulw": case "uldb": case "uld": case "uldash": case "uldashd": case "uldashdd": case "ulldash":
+            case "ulth": case "ulthd": case "ulthdash": case "ulthdashd": case "ulthdashdd": case "ulthldash":
+            case "ulwave": case "ulhwave": case "ululdbwave":
+                SetUnderline(p != 0); break;
             case "ulnone": SetUnderline(false); break;
-            case "strike": SetStrike(p != 0); break;
+            case "strike": case "striked": SetStrike(p != 0); break;
             case "fs": FlushRun(); _st.FontSize = (p ?? 24) / 2.0; break;
             case "cf": FlushRun(); _st.Color = p ?? -1; break;
             case "highlight": FlushRun(); _st.Highlight = p ?? -1; break;
-            case "plain": FlushRun(); _st.Bold = _st.Italic = _st.Underline = _st.Strike = false; _st.FontSize = 0; _st.Color = -1; _st.Highlight = -1; _st.Font = -1; break;
+            case "chcbpat": FlushRun(); _st.Shade = p ?? -1; break;
+            case "v": FlushRun(); _st.Hidden = p != 0; break;
+            case "deleted": FlushRun(); _st.Deleted = p != 0; break;
+            case "plain": FlushRun(); _st.Hidden = _st.Deleted = false; _st.Bold = _st.Italic = _st.Underline = _st.Strike = false; _st.FontSize = 0; _st.Color = -1; _st.Highlight = _st.Shade = -1; _st.Font = -1; break;
 
             // \fN: inside \fonttbl it BEGINS a font definition; in body text it selects that font for the following run.
             case "f":
@@ -414,6 +428,9 @@ internal sealed class RtfParser
             case "fcharset":
                 if (_st.Dest == Dest.FontTable && _ftblIndex >= 0 && CharsetCodePage(p ?? -1) is { } fcp)
                     _fontCodePages[_ftblIndex] = fcp;
+                break;
+            case "cpg":
+                if (_st.Dest == Dest.FontTable && _ftblIndex >= 0 && p is > 0) _fontCodePages[_ftblIndex] = p.Value;
                 break;
 
             // Paragraph alignment and left indent (body text only: a header's \qc is the header's) — written by this writer and by Word/HWP, and not read here, so an
@@ -500,9 +517,10 @@ internal sealed class RtfParser
 
             // \field {\*\fldinst HYPERLINK "url"}{\fldrslt text}: read the instruction (overriding the \* skip, like
             // \shppict) and hand the parsed URL to the result group's runs.
-            case "field": _pendingFieldUrl = null; break;
-            case "fldinst": _st.Dest = Dest.FieldInst; _fldInst.Clear(); break;
+            case "field": _pendingFieldUrl = null; _pageField = false; break;
+            case "fldinst": _st.Dest = Dest.FieldInst; _fldInst.Clear(); _fldBytes.Clear(); break;
             case "fldrslt":
+                if (_pageField && _st.Dest == Dest.PageChrome) { _st.Dest = Dest.Skip; break; } // one page's number
                 // The result group already reads as its field does — only the link is added. Switching to Normal put
                 // the text of a field in a skipped destination (or a footer's NUMPAGES) into the document body.
                 if (_st.Dest == Dest.Normal) _st.LinkUrl = _pendingFieldUrl;
@@ -514,14 +532,26 @@ internal sealed class RtfParser
                 // Inside a header/footer a \par separates lines of a band this model stores as ONE line —
                 // it must not reach EndParagraph, which would append a paragraph to the DOCUMENT.
                 if (_st.Dest == Dest.PageChrome) { FlushRun(); _chromeText.Append(' '); break; }
+                // A paragraph mark deleted under Track Changes (or hidden) ends nothing: what follows is the same paragraph.
+                if (_st.Dest == Dest.Normal && (_st.Hidden || _st.Deleted)) { FlushRun(); break; }
                 if (_st.Dest == Dest.Normal) EndParagraph();
                 break;
-            case "line": if (_st.Dest == Dest.Normal) _bytes.Add(10); break;
+            // The model has no page break. The text before one and after it are two lines at the least: they ran together.
+            case "page": case "column":
+                if (_st.Dest != Dest.Normal || _st.Hidden || _st.Deleted) break;
+                FlushRun();
+                if (_para.Inlines.Count > 0) EndParagraph();
+                break;
+            case "line":
+                if (_st.Dest == Dest.Normal) _bytes.Add(10);
+                else if (_st.Dest == Dest.PageChrome) AppendChar(' '); // one line, as at a \par above
+                break;
             // A \tab also TERMINATES a list marker's text (see armkb/armkn): that one is structure, so
             // it is consumed rather than emitted. Every other \tab is a real tab.
             case "tab":
                 if (_skipMarkerText) { _skipMarkerText = false; break; }
                 if (_st.Dest == Dest.Normal) _bytes.Add(9);
+                else if (_st.Dest == Dest.PageChrome) AppendChar(' '); // Word's left, centre and right parts ran together
                 break;
             case "pard":
                 if (_st.Dest != Dest.Normal) break;
@@ -613,14 +643,21 @@ internal sealed class RtfParser
             // Text boxes / shapes (HWP 글상자): the editor has no floating frame, so pull out the
             // \shptxt content as normal text (when not inside a header/footer) and skip \sp/\sn/\sv.
             case "shptxt":
-                if (_st.Dest != Dest.PageChrome)
-                {
-                    bool inChrome = false;
-                    foreach (var s in _stack) if (s.Dest == Dest.PageChrome) { inChrome = true; break; }
-                    if (!inChrome) _st.Dest = Dest.Normal;
-                }
+                if (!InPageChrome()) _st.Dest = Dest.Normal;
                 break;
-            case "sp": case "sn": case "sv": _st.Dest = Dest.Skip; break;
+            // A shape's properties: {\sp{\sn name}{\sv value}}. A picture the text flows around is a shape whose "pib" is the
+            // picture, drawn over the shape's rectangle; every other property is skipped (round 37: so was that one).
+            case "shp": _shapeRect = new int[4]; _shapeHasPicture = false; break;
+            case "shpleft": _shapeRect[0] = p ?? 0; break;
+            case "shptop": _shapeRect[1] = p ?? 0; break;
+            case "shpright": _shapeRect[2] = p ?? 0; break;
+            case "shpbottom": _shapeRect[3] = p ?? 0; break;
+            case "shpgrp": _shapeRect = new int[4]; break; // the group's, not each picture's
+            case "sp": _st.Dest = Dest.Skip; break;
+            case "sn": _st.Dest = Dest.ShapeName; _shapeProperty.Clear(); break;
+            case "sv": _st.Dest = Dest.ShapeValue; break;
+            // The same shape again for a reader that knows no shapes.
+            case "shprslt": if (_shapeHasPicture) _st.Dest = Dest.Skip; break;
 
             // unicode
             case "u": EmitUnicode(p ?? 0); break;
@@ -668,6 +705,7 @@ internal sealed class RtfParser
                 if (_st.Dest == Dest.Normal && p is int mb) { _marginTwips[3] = mb; ApplyMargins(); } break;
 
             case "fonttbl": _st.Dest = Dest.FontTable; _ftblIndex = -1; _ftblName.Clear(); _ftblBytes.Clear(); break;
+            case "xe": case "tc": // an index or contents entry: a mark in the text, not text (round 37)
             case "stylesheet": case "info": case "themedata":
             case "datastore": case "xmlnstbl": case "rsidtbl": case "generator": case "revtbl":
                 _st.Dest = Dest.Skip; break;
@@ -684,13 +722,16 @@ internal sealed class RtfParser
                 break;
             case "nonshppict": _st.Dest = Dest.Skip; break;
             case "pict":
-                if (_st.Dest == Dest.Normal)
+                bool shapePicture = _st.Dest == Dest.ShapeValue && _shapeProperty.ToString().Trim() == "pib" && !InPageChrome();
+                if (_st.Dest == Dest.Normal || shapePicture)
                 {
                     FlushRun();
                     _st.Dest = Dest.Pict;
                     _pictHex.Clear();
                     _pictMime = null;
                     _pictWTwips = _pictHTwips = 0;
+                    _pictScaleX = _pictScaleY = 100;
+                    _pictInShape = shapePicture;
                 }
                 break;
             case "pngblip": _pictMime = "image/png"; break;
@@ -700,6 +741,10 @@ internal sealed class RtfParser
             case "dibitmap": _pictMime = "dib"; break; // raw DIB (no BMP file header); wrapped in FinalizePict
             case "picwgoal": _pictWTwips = p ?? 0; break;
             case "pichgoal": _pictHTwips = p ?? 0; break;
+            // The goal is the picture's own size; these are how much of it the text shows (round 37: a photo shrunk in Word
+            // came in full size).
+            case "picscalex": _pictScaleX = p is > 0 ? p.Value : 100; break;
+            case "picscaley": _pictScaleY = p is > 0 ? p.Value : 100; break;
 
             default: break; // unknown control word: ignore (its text, if any, still flows)
         }
@@ -738,6 +783,7 @@ internal sealed class RtfParser
         else if (_st.Dest == Dest.FieldInst)
         {
             if (code < 0) code += 65536;
+            FlushFieldInstBytes();
             if (code >= 0 && code <= 0xFFFF) _fldInst.Append((char)code);
         }
         else if (_st.Dest is Dest.ListText or Dest.LevelText)
@@ -843,7 +889,7 @@ internal sealed class RtfParser
     // Windows \fcharsetN -> code page, for the CJK/legacy sets that matter here. Null = no override.
     private static int? CharsetCodePage(int charset) => charset switch
     {
-        0 => 1252, 128 => 932, 129 => 949, 130 => 1361, 134 => 936, 136 => 950,
+        0 => 1252, 77 => 10000, 128 => 932, 129 => 949, 130 => 1361, 134 => 936, 136 => 950,
         161 => 1253, 162 => 1254, 163 => 1258, 177 => 1255, 178 => 1256,
         186 => 1257, 204 => 1251, 222 => 874, 238 => 1250,
         _ => null,
@@ -856,7 +902,11 @@ internal sealed class RtfParser
     }
 
     // Pending BODY bytes decode with the current font's \fcharset code page when known, else the document's.
-    private Encoding RunEnc => _st.Font >= 0 && _fontCodePages.TryGetValue(_st.Font, out var cp) ? CachedEnc(cp) : Enc;
+    // Text that names no font is in the document's default one (\deff). Its Western code page is not taken over the
+    // document's own: writers leave \fcharset0 on a default font whatever the text is.
+    private Encoding RunEnc => _fontCodePages.TryGetValue(_st.Font >= 0 ? _st.Font : _defaultFont, out var cp)
+        && (_st.Font >= 0 || cp != 1252) ? CachedEnc(cp) : Enc;
+    private int _defaultFont = -1;
 
     // ---- page chrome ({\header …} / {\footer …}) ----
 
@@ -866,8 +916,33 @@ internal sealed class RtfParser
     private bool _chromeTextClosed;    // past the page-number placeholder: the rest is decoration
     private readonly StringBuilder _chromeText = new();
 
+    private int _chromeNumberAt = -1;  // where in _chromeText a PAGE field stood
+
+    private bool InPageChrome()
+    {
+        if (_st.Dest == Dest.PageChrome) return true;
+        foreach (var s in _stack) if (s.Dest == Dest.PageChrome) return true;
+        return false;
+    }
+
+    // Word's page number: a PAGE field, where \chpgn is what this writer uses. What stands between it and the number of
+    // pages ("3 of 9") goes with the numbers; other text is the band's. The result of either is a number for one page, and
+    // became the footer of them all (round 37).
+    private void PageNumberField(bool total)
+    {
+        if (total && _chromeNumberAt < 0) return;
+        _pageField = true;
+        if (total) _chromeText.Length = Math.Min(_chromeText.Length, _chromeNumberAt);
+        else
+        {
+            _chromeNumbers = true;
+            if (_chromeNumberAt < 0) _chromeNumberAt = _chromeText.Length;
+        }
+    }
+
     private void StartPageChrome(bool header)
     {
+        _chromeNumberAt = -1;
         _st.Dest = Dest.PageChrome;
         _chromeIsHeader = header;
         _chromeDepth = _stack.Count;
@@ -963,6 +1038,7 @@ internal sealed class RtfParser
     {
         FlushBytes();
         if (_run.Length == 0) return;
+        if (_st.Hidden || _st.Deleted) { _run.Clear(); return; }
         // Page chrome banks its text instead of discarding it. This is the ONE place that has to know,
         // because FlushRun is called from everywhere — every group close, every font/bold change — and a
         // footer with a page-number field hit exactly that: the field's closing brace ran FlushRun with the
@@ -978,13 +1054,37 @@ internal sealed class RtfParser
         _run.Clear();
     }
 
+    // The instruction's text, its code-page bytes decoded as body text's are.
+    private readonly List<byte> _fldBytes = new();
+    private bool _pageField; // the field being read is a header or footer's page number
+
+    private void FieldInstChar(char c)
+    {
+        if (c < 256) { _fldBytes.Add((byte)c); return; }
+        FlushFieldInstBytes();
+        _fldInst.Append(c);
+    }
+
+    private void FlushFieldInstBytes()
+    {
+        if (_fldBytes.Count == 0) return;
+        _fldInst.Append(RunEnc.GetString(_fldBytes.ToArray()));
+        _fldBytes.Clear();
+    }
+
     // Called when a group holding \fldinst text closes. An empty buffer means a NESTED group inside the instruction
     // closed first — keep the already-captured URL instead of clobbering it.
     private void FinalizeFieldInst()
     {
+        FlushFieldInstBytes();
         string inst = _fldInst.ToString().Trim();
         _fldInst.Clear();
         if (inst.Length == 0) return;
+        if (InPageChrome())
+        {
+            string field = inst.Split(' ', 2)[0].ToUpperInvariant();
+            if (field is "PAGE" or "NUMPAGES") { PageNumberField(total: field == "NUMPAGES"); return; }
+        }
         int at = inst.IndexOf("HYPERLINK", StringComparison.OrdinalIgnoreCase);
         if (at < 0) return;
         // The address is the first word that is neither a switch nor a switch's argument; \l names a place inside it. With
@@ -1021,13 +1121,11 @@ internal sealed class RtfParser
             var col = _colors[_st.Color];
             if (col.A != 0) r.Foreground = new ImmutableSolidColorBrush(col);
         }
-        if (_st.Highlight >= 0 && _st.Highlight < _colors.Count)
-        {
-            var bg = _colors[_st.Highlight];
-            if (bg.A != 0) r.Background = new ImmutableSolidColorBrush(bg);
-        }
+        foreach (int back in new[] { _st.Shade, _st.Highlight })
+            if (back >= 0 && back < _colors.Count && _colors[back].A != 0)
+                r.Background = new ImmutableSolidColorBrush(_colors[back]);
         r.NavigateUri = _st.LinkUrl; // non-null only inside a \fldrslt with a parsed HYPERLINK
-        if (_st.Font >= 0 && _fontNames.TryGetValue(_st.Font, out var fam) && fam != "Default") r.FontFamily = fam; // "Default": this writer's \f0
+        if (_fontNames.TryGetValue(_st.Font >= 0 ? _st.Font : _defaultFont, out var fam) && fam != "Default") r.FontFamily = fam; // "Default": this writer's \f0
         return r;
     }
 
@@ -1547,7 +1645,7 @@ internal sealed class RtfParser
             {
                 int boundary = c < grid.Count ? grid[c] : prev + 1500;
                 double wpx = (boundary - prev) / 15.0;
-                tb.ColumnWidths.Add(wpx >= 16 ? wpx : 100); // floor out 0/negative/garbage boundaries
+                tb.ColumnWidths.Add(wpx); // positive: the grid is sorted, distinct and above 0. A few px where two rows' edges nearly meet (it was made 100, round 37)
                 prev = boundary;
             }
         }
@@ -1566,6 +1664,13 @@ internal sealed class RtfParser
 
     // ---- images ----
 
+    private int _pictScaleX = 100, _pictScaleY = 100;
+    // The shape being read: its rectangle (left, top, right, bottom, twips), the property whose value is next, and whether
+    // it gave a picture.
+    private int[] _shapeRect = new int[4];
+    private readonly StringBuilder _shapeProperty = new();
+    private bool _shapeHasPicture, _pictInShape;
+
     // Decodes the accumulated \pict bytes and places the image: small (<64px) inline, larger as its
     // own block. Twips → px is /15 (1440 twips = 96 px/in). Unsupported blips or undecodable bytes drop.
     private void FinalizePict()
@@ -1573,6 +1678,7 @@ internal sealed class RtfParser
         var hex = _pictHex.ToString();
         _pictHex.Clear();
         int kind = _nextPictKind; _nextPictKind = 0; // taken before any early return, so a dropped picture's marker is not the next one's
+        if (_st.Hidden || _st.Deleted) return;
         if (hex.Length < 8 || hex.Length > DocumentPackage.MaxPictureBytes * 2) return;
         var bytes = HexToBytes(hex);
         if (bytes == null || bytes.Length == 0 || ImageInfo.TooLargeToDecode(bytes)) return;
@@ -1595,6 +1701,13 @@ internal sealed class RtfParser
             // not a decodable PNG/JPEG after all
             catch (Exception ex) { RichEditorDiagnostics.Report(ex); return; }
             w = bmp.Size.Width; h = bmp.Size.Height;
+        }
+        w *= _pictScaleX / 100.0; h *= _pictScaleY / 100.0;
+        if (_pictInShape)
+        {
+            double rw = ((double)_shapeRect[2] - _shapeRect[0]) / 15, rh = ((double)_shapeRect[3] - _shapeRect[1]) / 15;
+            if (rw > 0 && rh > 0) (w, h) = (rw, rh);
+            _shapeHasPicture = true;
         }
         string mime = ImageMime.Detect(bytes);
 

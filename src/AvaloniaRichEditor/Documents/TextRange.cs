@@ -357,7 +357,10 @@ public class TextRange
             return;
         }
         // Every covered paragraph, the cells of an inline table the range takes whole included: their text is selected.
-        foreach (var c in Covered()) ApplyStyleToParagraph(c.Paragraph, c.From, c.To, styleAction);
+        // A blank line among them has no character to style, and what is typed there takes the format of its empty run.
+        foreach (var c in Covered())
+            if (GetParagraphLength(c.Paragraph) == 0) foreach (var r in c.Paragraph.Inlines.OfType<Run>()) styleAction(r);
+            else ApplyStyleToParagraph(c.Paragraph, c.From, c.To, styleAction);
     }
 
     // True when styleAction would change the format of a run this range covers. Asked before the undo checkpoint,
@@ -369,7 +372,7 @@ public class TextRange
         var parts = IsSimple ? new List<CoveredPart> { new(sp, _start.Offset, _end.Offset, false) } : Covered();
         foreach (var c in parts)
         {
-            if (c.From >= c.To) continue; // as ApplyStyleToParagraph
+            if (c.From >= c.To && GetParagraphLength(c.Paragraph) > 0) continue; // as ApplyPropertyValue
             int at = 0;
             foreach (var inline in c.Paragraph.Inlines)
             {
@@ -482,14 +485,18 @@ public class TextRange
     // act as boundaries (never merged). Shared by the editor's manual merge paths too.
     internal static void CoalesceRuns(Paragraph p)
     {
-        for (int i = 0; i < p.Inlines.Count - 1; )
+        for (int i = 0; i < p.Inlines.Count - 1; i++)
         {
-            if (p.Inlines[i] is Run a && p.Inlines[i + 1] is Run b && RunFormatEquals(a, b))
-            {
-                a.Text = (a.Text ?? "") + (b.Text ?? "");
-                p.Inlines.RemoveAt(i + 1); // stay at i to fold a whole run of identical neighbours
-            }
-            else i++;
+            if (p.Inlines[i] is not Run a) continue;
+            // A whole run of identical neighbours at once: joined one by one, the text so far was copied for each, and
+            // a paragraph of 5,000 <br> lines took 10 s and 3.9 GB (round 37).
+            int end = i + 1;
+            while (end < p.Inlines.Count && p.Inlines[end] is Run b && RunFormatEquals(a, b)) end++;
+            if (end == i + 1) continue;
+            var text = new System.Text.StringBuilder();
+            for (int k = i; k < end; k++) text.Append(((Run)p.Inlines[k]).Text);
+            a.Text = text.ToString();
+            p.Inlines.RemoveRange(i + 1, end - i - 1);
         }
     }
 

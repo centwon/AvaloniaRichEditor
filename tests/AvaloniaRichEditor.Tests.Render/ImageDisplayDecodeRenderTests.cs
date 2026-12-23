@@ -234,12 +234,14 @@ public class ImageDisplayDecodeRenderTests
     [AvaloniaFact]
     public void PrintingDecodesAtPrintResolution()
     {
-        var (ed, raw, _) = EditorWithPicture(3000, 2250, 200, 150);
+        var (ed, _, _) = EditorWithPicture(3000, 2250, 200, 150);
 
-        using var page = ed.RenderPrintPage(0, dpi: 96);
+        // Read off the page itself: what is decoded for print is not kept for the screen (Round37PictureRenderTests).
+        using var ms = new System.IO.MemoryStream();
+        ed.SavePdf(ms);
 
-        var px = DisplayBitmapSize(ed, raw)!.Value;
-        Assert.True(px.Width >= 200 * 300 / 96, $"printed from {px.Width}x{px.Height}");
+        var widths = System.Text.RegularExpressions.Regex.Matches(System.Text.Encoding.Latin1.GetString(ms.ToArray()), @"/Width (\d+)");
+        Assert.Contains(widths, w => int.Parse(w.Groups[1].Value) >= 200 * 300 / 96);
     }
 
     // The size presets read the source size from the header, without decoding onto the model.

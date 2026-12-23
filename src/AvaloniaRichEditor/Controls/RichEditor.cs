@@ -224,7 +224,8 @@ public partial class RichEditor : Control
 
     /// <inheritdoc cref="DefaultFontSize"/>
     public static readonly StyledProperty<double> DefaultFontSizeProperty =
-        AvaloniaProperty.Register<RichEditor, double>(nameof(DefaultFontSize), BodyFontSizePt);
+        AvaloniaProperty.Register<RichEditor, double>(nameof(DefaultFontSize), BodyFontSizePt,
+            coerce: (_, v) => double.IsFinite(v) && v > 0 ? v : BodyFontSizePt); // text of size 0 cannot be laid out: it threw
 
     /// <summary>Font size in points (pt) used for runs that don't specify one. Default: 10.</summary>
     public double DefaultFontSize
@@ -331,6 +332,12 @@ public partial class RichEditor : Control
     }
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Paragraph, HeightEntry> _heightCache = new();
 
+    // The heights known before undo or redo swapped another copy of the document in (or a host changed it in place), by
+    // signature and width, which are all a height depends on. The copy's paragraphs are new objects, so none has an entry
+    // of its own and every one was shaped again to be measured: undoing one letter in 8,000 paragraphs took 1.1 s
+    // (round 37). Until the next measure, which takes from here what it needs.
+    private Dictionary<(long Sig, double Width), HeightEntry>? _carriedHeights;
+
     // Kept after a render; the slack keeps the trim from sorting on every frame.
     private const int LayoutKeep = 256, LayoutTrimSlack = 128;
 
@@ -353,6 +360,15 @@ public partial class RichEditor : Control
     internal readonly Dictionary<TableBlock, (double startX, double top, double[] rowH, TableLayout layout)> _tableLayoutCache = new();
 
     private UndoManager NewUndoManager() => new(_displayImages.CachedFor);
+
+    // An empty history has no run of typing going on. Left over from the document before, the run took the first text
+    // typed in the new one for more of the same: no checkpoint, so it could not be undone (round 37).
+    private void StartNewHistory()
+    {
+        _undoManager = NewUndoManager();
+        _editRun = EditRunKind.None;
+        _editRunRearm = EditRunKind.None;
+    }
 
     /// <summary>Initializes a new <see cref="RichEditor"/> with a single empty paragraph and default settings.</summary>
     public RichEditor()
@@ -415,11 +431,16 @@ public partial class RichEditor : Control
         }
         if (change.Property == DocumentProperty)
         {
-            ClearLayoutCaches();
+            // Asked once: a DocumentChanged handler that puts another document in, during an undo, opens that one.
+            bool history = _swappingHistoryState;
+            _swappingHistoryState = false;
+            ClearLayoutCaches(carryHeights: history);
             ResetInteractionState(); // selections/modes point into the document being replaced
             // A host's own model is trusted no more than a file: spans describing no grid crashed the editor or
             // hid cells (see TableBlock.EnsureSpanConsistency). Undo swaps in clones, consistent already.
             if (Document != null) NormalizeTableSpans(Document.Blocks);
+            // Nor its line breaks: with a "\r\n" in a run the caret stopped between the two (round 37).
+            if (Document != null && !history) NormalizeLineBreaks(Document);
             // A document from before heading formats lived on their runs (an older file, a host's own model) gets
             // them now, once — the flag rides along in undo snapshots and saved files, so text the user
             // un-bolded is never re-bolded. See HeadingStyle.Materialize.
@@ -429,19 +450,27 @@ public partial class RichEditor : Control
             // into that one (nothing appeared, nothing was saved) and Ctrl+C copied from it. They start the new
             // document, as after Load*. Undo and redo place theirs once the swap is done; an editor that had no caret
             // gets none.
-            if (!_swappingHistoryState
+            if (!history
                 && (_caretPosition.Paragraph != null || _selectionStart.Paragraph != null || _selectionEnd.Paragraph != null))
             {
                 _caretPosition = new TextPointer(Document == null ? null : GetAllParagraphsInOrder().FirstOrDefault(), 0);
                 CollapseSelectionToCaret();
             }
+            // Before DocumentChanged goes out: its handler saw the caret in the document undo had just taken away, and what it
+            // typed there was lost (round 37).
+            if (history && Document != null)
+            {
+                _caretPosition = _undoManager.GetPointerFromGlobalIndex(Document, _historyState.CaretGlobalIndex);
+                _caretPosition.Offset = _historyState.CaretOffset;
+                CollapseSelectionToCaret();
+            }
             // A new document starts a new history. Undo and redo swap documents through this property too, and
             // only those keep it: a host that opened a file by assigning it left the previous file's edits
             // undoable, so Ctrl+Z brought the OLD file back into the new one, for the next save to write (round 35).
-            if (!_swappingHistoryState)
+            if (!history)
             {
                 _documentLoadGeneration++;
-                _undoManager = NewUndoManager();
+                StartNewHistory();
             }
             SyncPageSetupOnDocumentChanged(); // apply the loaded doc's page setup to the page properties
             _textChangedPending = true; // wholesale content swap
@@ -450,7 +479,7 @@ public partial class RichEditor : Control
             DocumentChanged?.Invoke(this, EventArgs.Empty);
             // The caret is in another document: the toolbar went on showing the format of the one before it until the
             // caret moved. Undo and redo report once their caret is placed.
-            if (!_swappingHistoryState) { DocumentOpened?.Invoke(); NotifyStatus(); }
+            if (!history) { DocumentOpened?.Invoke(); NotifyStatus(); }
             InvalidateMeasure();
             InvalidateVisual();
         }
@@ -559,11 +588,14 @@ public partial class RichEditor : Control
     // Set while undo/redo swaps a snapshot in, so the Document change keeps the history (see OnPropertyChanged).
     private bool _swappingHistoryState;
 
-    private void SwapInHistoryState(FlowDocument doc)
+    private UndoState _historyState;
+
+    private void SwapInHistoryState(UndoState state)
     {
         _swappingHistoryState = true;
-        try { Document = doc; }
-        finally { _swappingHistoryState = false; }
+        _historyState = state;
+        try { Document = state.Document; }
+        finally { _swappingHistoryState = false; _historyState = default; }
     }
 
     private void DoUndo() => ApplyHistory(redo: false);
@@ -579,12 +611,7 @@ public partial class RichEditor : Control
         _editRun = EditRunKind.None;
         CancelObjectDrag();
         CancelTextDrag();
-        SwapInHistoryState(state.Value.Document);
-        UpdateParents(Document);
-        _caretPosition = _undoManager.GetPointerFromGlobalIndex(Document, state.Value.CaretGlobalIndex);
-        _caretPosition.Offset = state.Value.CaretOffset;
-        _selectionStart = new TextPointer(_caretPosition.Paragraph, _caretPosition.Offset);
-        _selectionEnd = new TextPointer(_caretPosition.Paragraph, _caretPosition.Offset);
+        SwapInHistoryState(state.Value); // and its caret
         MarkTextChanged();
         _bringCaretIntoView = true; // the undone edit may be off screen: follow it there, as typing does
         InvalidateVisual();
@@ -753,10 +780,12 @@ public partial class RichEditor : Control
 
     // Undo checkpoint for typed text: coalesces a run of consecutive keystrokes into a single
     // checkpoint. The run ends on any caret move, selection change, or discrete edit
-    // (see ResetCaretBlink / PushUndo).
+    // (see ResetCaretBlink / PushUndo). Text typed over a selection always starts a step: Ctrl+A moves the selection
+    // without a caret move, and the text it replaced shared the step it was typed in — undo went back past it, and
+    // redo did not have it either (round 37).
     private void PushUndoTyping()
     {
-        if (_editRun != EditRunKind.Typing)
+        if (_editRun != EditRunKind.Typing || _selectionStart != _selectionEnd)
         {
             if (Document != null) _undoManager.PushState(Document, _caretPosition);
             _checkpointFresh = true;
@@ -1123,6 +1152,7 @@ public partial class RichEditor : Control
         // The internal callers checkpoint before they call TypeText (typing coalesces its keystrokes into one); a
         // host's call had nobody to, so Ctrl+Z skipped the inserted text and undid the edit before it as well.
         PushUndo();
+        DismissBlockCaret();
         TypeText(text);
     }
 
@@ -1995,6 +2025,7 @@ public partial class RichEditor : Control
             0,
             0);
 
+        LayoutsBuilt++;
         return new Avalonia.Media.TextFormatting.TextLayout(
             new ParagraphTextSource(segs), paraProps, null, Math.Max(1, maxWidth));
     }
@@ -2020,6 +2051,11 @@ public partial class RichEditor : Control
         if (_trustLayoutCache && _heightCache.TryGetValue(p, out var trusted) && trusted.Width == width) return trusted;
         long sig = ParagraphSig(p);
         if (_heightCache.TryGetValue(p, out var e) && e.Width == width && e.Sig == sig) return e;
+        if (_carriedHeights != null && _carriedHeights.TryGetValue((sig, width), out var carried))
+        {
+            _heightCache.AddOrUpdate(p, carried);
+            return carried;
+        }
         double h;
         if (_layoutCache.TryGetValue(p, out var c) && c.Width == width && c.Sig == sig) h = c.Layout.Height;
         // A cached layout gone stale is almost always the paragraph being edited, on screen: rebuild it into
@@ -2048,15 +2084,22 @@ public partial class RichEditor : Control
 
     // Everything shaped for the document: layouts, heights and table geometry. For changes the signatures
     // can't see (the default font, the page width mode) and for a new document.
-    private void ClearLayoutCaches()
+    // carryHeights: for the same document in other objects; see _carriedHeights.
+    private void ClearLayoutCaches(bool carryHeights = false)
     {
+        if (!carryHeights) _carriedHeights = null;
+        else
+        {
+            _carriedHeights ??= new(); // two undos before a measure: the second finds only what the first carried
+            foreach (var (_, e) in _heightCache) _carriedHeights[(e.Sig, e.Width)] = e;
+        }
         _layoutCache.Clear();
         _heightCache.Clear();
         _tableLayoutCache.Clear();
     }
 
     // After a render: drop the least recently used layouts until LayoutKeep remain — but never one this render
-    // used (stamped after `renderStart`): a visible table draws every cell, and a frame's own working set
+    // used (stamped after `renderStart`): a wide table can show more cells than that, and a frame's own working set
     // evicted would be reshaped on the next caret blink. Without it the cache held every paragraph ever DRAWN,
     // and scrolling once to the end draws all of them. A dropped paragraph that comes back into view is shaped
     // again — CPU only; its height is still cached, so nothing moves.
@@ -2070,6 +2113,7 @@ public partial class RichEditor : Control
     }
 
     internal int LayoutCacheCount => _layoutCache.Count; // test hook
+    internal int LayoutsBuilt; // test hook: paragraphs shaped so far
 
     // The 10,000-entry cap above was the only thing that ever pruned, and a Dictionary keyed by paragraph keeps a
     // paragraph an edit removed — with its TextLayout, ~30 KB each, and through the layout's picture callback its
@@ -2642,6 +2686,7 @@ public partial class RichEditor : Control
     // caller deletes it first.
     private void MoveCaretToInsertionPoint()
     {
+        if (_caretBlock != null) { DismissBlockCaret(); return; }
         if (_selectedBlock is { } b && BlockListOf(b) is { } list && list.IndexOf(b) is var bi and >= 0)
         {
             for (int i = bi + 1; i < list.Count; i++)

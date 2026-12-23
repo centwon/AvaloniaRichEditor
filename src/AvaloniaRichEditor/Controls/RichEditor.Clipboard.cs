@@ -23,6 +23,7 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         if (Document == null || IsReadOnly) return;
         var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
         if (clipboard == null) return;
+        DismissBlockCaret();
         // Every await below can outlast a change of document, read-only switch, or a newer paste (a pasted
         // page's pictures download for up to 5 s); stale pastes must not mutate the document out of order.
         var pasteInto = Document;
@@ -195,7 +196,16 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         if (!text.Contains('\n') || Document == null || IsReadOnly) { TypeText(text); return; }
         if (_selectionStart != _selectionEnd) DeleteSelectionCore();
         if (_caretPosition.Paragraph is not { } p) return;
-        InsertBlocksAtCaret(PlainLineParagraphs(text, p, _caretPosition.Offset));
+        var lines = PlainLineParagraphs(text, p, _caretPosition.Offset);
+        // A format turned on at the caret is for the text put in next, as when one line is (TypeText).
+        if (_pendingCaretStyles is { } pend)
+        {
+            _pendingCaretStyles = null;
+            foreach (var line in lines)
+                foreach (var inline in ((Paragraph)line).Inlines)
+                    foreach (var a in pend) a((Run)inline);
+        }
+        InsertBlocksAtCaret(lines);
     }
 
     // Plain text of several lines as paragraphs to splice in at the caret: one per line, each with the format of the
@@ -228,6 +238,7 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         if (Document == null || IsReadOnly) return;
         var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
         if (clipboard == null) return;
+        DismissBlockCaret();
         var pasteInto = Document;
         int pasteGen = ++_pasteGeneration;
         string? text = null;

@@ -165,8 +165,11 @@ public partial class RichEditor
         if (Document == null) return;
         // What assigning a document runs (see OnPropertyChanged), minus what only a new document needs.
         NormalizeTableSpans(Document.Blocks);
+        NormalizeLineBreaks(Document);
         UpdateParents(Document);
-        ClearLayoutCaches();
+        // The heights are asked for by content, so a paragraph the host left alone keeps its own; the layouts go, since a
+        // brush recoloured in place shows in no signature.
+        ClearLayoutCaches(carryHeights: true);
         ResetInteractionState(); // a selected block or picture, a drag, a cell mark: any may have been removed
 
         var paras = GetAllParagraphsInOrder();
@@ -210,7 +213,7 @@ public partial class RichEditor
         var first = GetAllParagraphsInOrder().FirstOrDefault();
         _caretPosition = new TextPointer(first, 0);
         CollapseSelectionToCaret();
-        _undoManager = NewUndoManager();
+        StartNewHistory();
         MarkSaved(); // freshly loaded content is the baseline, not a pending modification
         NotifyStatus(); // the assignment reported before the caret was here
         InvalidateVisual();

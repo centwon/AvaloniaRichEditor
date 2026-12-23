@@ -409,22 +409,24 @@ public partial class RichEditorToolbar
             }
         });
         if (file == null) return;
-        using (var stream = await file.OpenWriteAsync()) await ExportToAsync(file.Name, stream);
+        await ExportToAsync(file.Name, file.OpenWriteAsync);
     }
+
+    internal Task ExportToAsync(string name, Stream stream) => ExportToAsync(name, () => Task.FromResult(stream));
 
     // Writes the target in the format its file name names: .flow = ZIP package, .html/.htm = HTML, .rtf = RTF, .pdf = PDF
     // (as the WinUI view offers, 2026-11-09), else JSON. A PDF cannot be opened again, so it leaves the document modified.
-    internal async Task ExportToAsync(string name, Stream stream)
+    // The file is opened — which empties the one it replaces — only once there is something to write: a document that
+    // could not be turned into the format left that file at 0 bytes (round 37).
+    internal async Task ExportToAsync(string name, Func<Task<Stream>> open)
     {
         if (Target?.Document == null) return;
         var saved = Target.Document;
         int stamp = Target.EditStamp;
-        if (name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
-        {
-            Target.SavePdf(stream);
-            return; // not reloadable: the document stays modified
-        }
-        if (name.EndsWith(".flow", StringComparison.OrdinalIgnoreCase))
+        bool pdf = name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
+        using var stream = new MemoryStream();
+        if (pdf) Target.SavePdf(stream);
+        else if (name.EndsWith(".flow", StringComparison.OrdinalIgnoreCase))
         {
             await Target.SavePackageAsync(stream);
         }
@@ -447,6 +449,9 @@ public partial class RichEditorToolbar
             using var writer = new StreamWriter(stream, leaveOpen: true);
             await writer.WriteAsync(json);
         }
+        stream.Position = 0;
+        using (var file = await open()) await stream.CopyToAsync(file);
+        if (pdf) return; // not reloadable: the document stays modified
         // persisted → clear the modified flag (all export formats here are reloadable). Not with an edit made, or another
         // document opened, while the file was being written: that is not in the file, and marked saved, closing lost it
         // without a question.

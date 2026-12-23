@@ -126,7 +126,7 @@ public partial class RichEditor
     // value is radio-checked; picking one pushes an undo checkpoint and re-measures. Left maps to
     // Block.Indent (the existing left offset); right exists for paragraphs only — nothing flows
     // around images/tables, so a right margin would be invisible there.
-    private MenuItem MarginMenu(Block target)
+    internal MenuItem MarginMenu(Block target)
     {
         // `auto`: lead with Block.AutoTopMargin (NaN, one line gap) — the default top of a table, picture or divider,
         // which no px preset shows checked and nothing else could restore once a preset was picked.
@@ -153,14 +153,20 @@ public partial class RichEditor
             }
             return items.ToArray();
         }
+        // A paragraph's goes on every selected one, as the rest of this menu does; it went on the caret's alone (round 37).
+        Block[] all = target is Paragraph
+            ? SelectedParagraphsInOrder().Where(p => ReferenceEquals(p, target) || Document?.Blocks.Contains(p) == true).ToArray()
+            : new[] { target };
+        Func<double> Of(Func<Block, double> get) => () => Array.TrueForAll(all, b => get(b).Equals(get(target))) ? get(target) : double.NegativeInfinity;
+        Action<double> On(Action<Block, double> set) => v => { foreach (var b in all) set(b, v); };
         var sides = new List<Control>
         {
-            Sub(Loc("MarginTop"), Presets(() => target.MarginTop, v => target.MarginTop = v, auto: target is not Paragraph)),
-            Sub(Loc("MarginBottom"), Presets(() => target.MarginBottom, v => target.MarginBottom = v)),
-            Sub(Loc("MarginLeft"), Presets(() => target.Indent, v => target.Indent = v)),
+            Sub(Loc("MarginTop"), Presets(Of(b => b.MarginTop), On((b, v) => b.MarginTop = v), auto: target is not Paragraph)),
+            Sub(Loc("MarginBottom"), Presets(Of(b => b.MarginBottom), On((b, v) => b.MarginBottom = v))),
+            Sub(Loc("MarginLeft"), Presets(Of(b => b.Indent), On((b, v) => b.Indent = v))),
         };
-        if (target is Paragraph mp)
-            sides.Add(Sub(Loc("MarginRight"), Presets(() => mp.MarginRight, v => mp.MarginRight = v)));
+        if (target is Paragraph)
+            sides.Add(Sub(Loc("MarginRight"), Presets(Of(b => ((Paragraph)b).MarginRight), On((b, v) => ((Paragraph)b).MarginRight = v))));
         return Sub(Loc("Margin"), sides.ToArray());
     }
 
@@ -644,12 +650,13 @@ public partial class RichEditor
     {
         var (ar, ac) = tb.AnchorOf(r, c);
         var target = tb.Cells[ar][ac];
+        var cells = MenuTargetCells(tb, r, c); // every cell of a cell block, as the background beside it
         MenuItem Opt(string key, CellVerticalAlignment va) =>
             RadioItem(Loc(key), "ctxCellVAlign", target.VerticalAlignment == va, () =>
             {
-                if (Document == null || IsReadOnly || target.VerticalAlignment == va) return;
+                if (Document == null || IsReadOnly || cells.All(cell => cell.VerticalAlignment == va)) return;
                 PushUndo();
-                target.VerticalAlignment = va;
+                foreach (var cell in cells) cell.VerticalAlignment = va;
                 InvalidateVisual();
             });
         return Sub(Loc("CellVerticalAlign"),
@@ -677,7 +684,7 @@ public partial class RichEditor
     // port had it; converged 2026-09-14).
     internal MenuItem BuildCellBackgroundSub(TableBlock tb, int r, int c)
     {
-        var targets = CellBackgroundTargets(tb, r, c);
+        var targets = MenuTargetCells(tb, r, c);
         void Apply(IBrush? brush)
         {
             _openContextMenu?.Close();
@@ -709,9 +716,9 @@ public partial class RichEditor
         return new MenuItem { Header = Loc("CellBackground"), IsEnabled = !IsReadOnly && targets.Count > 0, ItemsSource = new Control[] { panel } };
     }
 
-    // The cells a background goes on: the cell block when one is on this table (a one-cell block included), else the
+    // The cells a background or a vertical alignment goes on: the cell block when one is on this table (a one-cell block included), else the
     // cell (r, c); none when the right-click was on the border with no block.
-    private List<TableCell> CellBackgroundTargets(TableBlock tb, int r, int c)
+    private List<TableCell> MenuTargetCells(TableBlock tb, int r, int c)
     {
         var result = new List<TableCell>();
         if (SelectedCellRange(tb) is { } rg)
@@ -729,7 +736,7 @@ public partial class RichEditor
 
     internal void AddTableStructureItems(List<Control> items, TableBlock tb, Paragraph? cell, bool hasSelection)
     {
-        var loc = cell != null ? FindCell(cell) : null;
+        var loc = cell != null ? CellOf(tb, cell) : null;
         int r = loc?.r ?? -1;
         int c = loc?.c ?? -1;
         // Past the caret cell's whole merged area (PastMerge) — shared with the public caret commands.

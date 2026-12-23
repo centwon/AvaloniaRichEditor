@@ -546,6 +546,7 @@ public partial class RichEditor
         }
         else return cr;
         var ir = layout.HitTestTextPosition(displayIndex - 1);
+        if (cr.Y > ir.Y + 0.5) return cr; // the object filled its line: after it is the start of the next (round 37)
         return cr.X <= ir.X + 0.5 ? cr.WithX(ir.X + w) : cr;
     }
 

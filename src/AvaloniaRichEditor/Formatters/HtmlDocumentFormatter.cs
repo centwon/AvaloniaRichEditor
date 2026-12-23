@@ -177,6 +177,7 @@ namespace AvaloniaRichEditor.Formatters
             var doc = new HtmlDocument { OptionUseIdAttribute = false };
             doc.LoadHtml(html);
             CapDepth(doc.DocumentNode);
+            DropHidden(doc.DocumentNode);
             return doc;
         }
 
@@ -223,7 +224,15 @@ namespace AvaloniaRichEditor.Formatters
 
         // Elements whose content is never document text.
         private static bool IsIgnored(string name) => name.ToLowerInvariant() is
-            "#comment" or "script" or "style" or "head" or "meta" or "link" or "template" or "title";
+            "#comment" or "script" or "style" or "head" or "meta" or "link" or "template" or "title" or "svg" or "select";
+
+        // What a browser does not show — a mail's preheader, a page's closed menus — came in as text (round 37).
+        private static void DropHidden(HtmlNode root)
+        {
+            foreach (var n in root.Descendants().Where(n => n.NodeType == HtmlNodeType.Element
+                         && (n.Attributes.Contains("hidden") || RxHidden.IsMatch(Attr(n, "style")))).ToList())
+                n.Remove();
+        }
 
         private static FlowDocument BuildDocument(HtmlDocument doc, string html)
         {
@@ -326,6 +335,8 @@ namespace AvaloniaRichEditor.Formatters
             public string? Family { get; init; }
             public bool Underline { get; init; }
             public bool Strike { get; init; }
+            /// <summary>The table cell's alignment, for the paragraphs in it that state none.</summary>
+            public TextAlignment Align { get; init; }
 
             public static readonly InheritedTextStyle Default = new()
             {
@@ -447,7 +458,7 @@ namespace AvaloniaRichEditor.Formatters
                             flow.Blocks.RemoveAt(flow.Blocks.Count - 1);
                             current = lastPara;
                         }
-                        current ??= new Paragraph();
+                        current ??= new Paragraph { TextAlignment = inh.Align };
                         TakeSpace();
                         current.Inlines.Add(it);
                         continue;
@@ -469,7 +480,7 @@ namespace AvaloniaRichEditor.Formatters
                 else if (name == "img")
                 {
                     var (bytes, bmp, w, h, alt) = LoadImage(child);
-                    if (bmp != null && bytes != null)
+                    if (bytes != null)
                     {
                         if (Attr(child, "data-are-inline") == "1" || (Attr(child, "data-are-block") != "1" && w < IconMaxSize && h < IconMaxSize))
                         {
@@ -490,7 +501,7 @@ namespace AvaloniaRichEditor.Formatters
                                 lastP.Inlines.Add(icon);                          // join the preceding line (e.g. a title)
                             else
                             {
-                                current = new Paragraph();
+                                current = new Paragraph { TextAlignment = inh.Align };
                                 current.Inlines.Add(icon);
                             }
                         }
@@ -519,7 +530,7 @@ namespace AvaloniaRichEditor.Formatters
                     // A space this library MEANT to keep there is written as &nbsp; (see EmitInline), so
                     // it arrives as content and never reaches this branch.
                     pendingSpace = false;
-                    current ??= new Paragraph();
+                    current ??= new Paragraph { TextAlignment = inh.Align };
                     // The break belongs to the text around it, and takes its formatting: plain, it cut that text into three runs,
                     // and the caret at the start of the line below read — and typed — at the default size.
                     current.Inlines.Add(new Run
@@ -540,7 +551,7 @@ namespace AvaloniaRichEditor.Formatters
                     if (!IsCollapsibleWhitespace(t))
                     {
                         TakeSpace();
-                        current ??= new Paragraph();
+                        current ??= new Paragraph { TextAlignment = inh.Align };
                         current.Inlines.Add(new Run
                         {
                             Text = CollapseWhitespace(t),
@@ -583,30 +594,33 @@ namespace AvaloniaRichEditor.Formatters
                         var leafTextStyle = InheritedTextStyle.FromBlockLeaf(child, name);
                         WalkBlocks(child, flow, childLink, leafTextStyle);
                         for (int i = at; i < flow.Blocks.Count; i++)
-                            if (flow.Blocks[i] is Paragraph made) ApplyBlockLeafFormat(child, name, made);
+                            if (flow.Blocks[i] is Paragraph made) ApplyBlockLeafFormat(child, name, made, inh.Align);
                     }
                     else
                     {
                         // Inline wrapper (e.g. <span>/<b>/<a> inside a media-containing <h1>) keeps and merges
                         // inherited text style so children don't fall back to unstyled 10pt Normal.
-                        InheritedTextStyle? childInh = null;
+                        InheritedTextStyle? childInh = InheritedTextStyle.Default with { Align = inh.Align };
                         if (!BlockOrMedia.Contains(name))
                         {
                             var cw = inh.Weight; var cs = inh.Style; var cc = inh.Color;
                             double sz = inh.Size; IBrush? ignoredBg = null; var cfam = inh.Family;
                             bool cunder = inh.Underline, cstrike = inh.Strike;
-                            if (name is "b" or "strong") cw = FontWeight.Bold;
-                            else if (name is "i" or "em") cs = FontStyle.Italic;
-                            else if (name == "u") cunder = true;
-                            else if (name is "s" or "strike" or "del") cstrike = true;
+                            ApplyElement(child, name, ref cw, ref cs, ref cc, ref sz, ref ignoredBg, ref cfam, ref cunder, ref cstrike);
                             ApplyInlineStyle(Attr(child, "style"), ref cw, ref cs, ref cc, ref sz, ref ignoredBg, ref cfam, ref cunder, ref cstrike);
                             childInh = new InheritedTextStyle
                             {
                                 Weight = cw, Style = cs, Color = cc, Size = sz,
-                                Family = cfam, Underline = cunder, Strike = cstrike,
+                                Family = cfam, Underline = cunder, Strike = cstrike, Align = inh.Align,
                             };
                         }
+                        int at = flow.Blocks.Count;
                         WalkBlocks(child, flow, childLink, childInh);
+                        // <blockquote><p>…</p></blockquote>, the way nearly everything writes a quote: the paragraphs in it are
+                        // quotes. Only a blockquote of bare text was one (round 37).
+                        if (name == "blockquote")
+                            for (int i = at; i < flow.Blocks.Count; i++)
+                                if (flow.Blocks[i] is Paragraph quoted) quoted.IsQuote = true;
                     }
                 }
                 else if (BlockLeaf.Contains(name))
@@ -614,7 +628,7 @@ namespace AvaloniaRichEditor.Formatters
                     // Block-level element with only inline content -> its own paragraph.
                     Flush();
                     var p = new Paragraph();
-                    ApplyBlockLeafFormat(child, name, p);
+                    ApplyBlockLeafFormat(child, name, p, inh.Align);
                     var leafStyle = InheritedTextStyle.FromBlockLeaf(child, name);
                     ParseInlines(child, p, leafStyle.Weight, leafStyle.Style, leafStyle.Color, childLink, leafStyle.Size, hasLink,
                         background: null, family: leafStyle.Family, underline: leafStyle.Underline, strike: leafStyle.Strike);
@@ -632,7 +646,7 @@ namespace AvaloniaRichEditor.Formatters
                 else
                 {
                     // Inline element (span, a, b, i, font, ...) -> accumulate into current paragraph.
-                    current ??= new Paragraph();
+                    current ??= new Paragraph { TextAlignment = inh.Align };
                     // Unlike the branches above, this one may contribute NOTHING (an empty or ignorable
                     // element), and a separator with no content after it is a trailing space — so take
                     // it back if nothing followed.
@@ -652,11 +666,23 @@ namespace AvaloniaRichEditor.Formatters
             Flush();
         }
 
+        private static bool IsList(HtmlNode n)
+            => n.Name.Equals("ul", StringComparison.OrdinalIgnoreCase) || n.Name.Equals("ol", StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsInlineTable(HtmlNode n)
+            => n.Name.Equals("table", StringComparison.OrdinalIgnoreCase) && Attr(n, "data-are-inline") == "1";
+
+        // Whether an element holds <li>s of the list it stands in, or a table that is a block — a list in it has its own.
+        private static bool HoldsItems(HtmlNode n)
+            => n.ChildNodes.Any(c => c.Name.Equals("li", StringComparison.OrdinalIgnoreCase) || (!IsList(c) && HoldsItems(c)));
+        private static bool HoldsBlockTable(HtmlNode n)
+            => n.ChildNodes.Any(c => !IsInlineTable(c) && (c.Name.Equals("table", StringComparison.OrdinalIgnoreCase) || (!IsList(c) && HoldsBlockTable(c))));
+
         // Recursively flattens a <ul>/<ol> into list-item paragraphs tagged with their nesting level.
-        private static void ParseList(HtmlNode listNode, FlowDocument flow, ListKind kind, int level, string? linkUri)
+        private static void ParseList(HtmlNode listNode, FlowDocument flow, ListKind kind, int level, string? linkUri, ListMarkerStyle? markerOf = null)
         {
             // Bullet glyph / number format from the list's CSS list-style-type (Default when absent/unknown).
-            var marker = ListMarkerFromCss(ReadStyleValue(listNode, "list-style-type"));
+            var marker = markerOf ?? ListMarkerFromCss(ReadStyleValue(listNode, "list-style-type"));
 
             // ONE pass, in document order. Two things live side by side here and the order between them
             // is the content's order, not a category order:
@@ -672,17 +698,39 @@ namespace AvaloniaRichEditor.Formatters
             // entire file as literal markup. Handling the two in separate passes — sublists first, then
             // items — fixes that but silently REORDERS the first, lifting every nested item above the one
             // it belongs under. Walking the children once is what gets both right.
+            // What stands between the items — text, or a paragraph — is no item, and is kept as what it is (round 37: it was
+            // not read at all). Gathered, so that a line of text and tags stays one paragraph.
+            HtmlNode? loose = null;
+            void FlushLoose()
+            {
+                if (loose != null) WalkBlocks(loose, flow, linkUri);
+                loose = null;
+            }
             foreach (var child in listNode.ChildNodes)
             {
-                bool isSub = child.Name.Equals("ul", StringComparison.OrdinalIgnoreCase)
-                          || child.Name.Equals("ol", StringComparison.OrdinalIgnoreCase);
+                bool isItem = child.Name.Equals("li", StringComparison.OrdinalIgnoreCase);
+                bool isSub = IsList(child);
+                if (!isItem && !isSub)
+                {
+                    if (IsIgnored(child.Name)) continue;
+                    if (loose == null && child.Name == "#text" && IsCollapsibleWhitespace(child.InnerText)) continue;
+                    if (HoldsItems(child)) // items a <div> wraps are this list's all the same
+                    {
+                        FlushLoose();
+                        ParseList(child, flow, kind, level, linkUri, marker);
+                        continue;
+                    }
+                    loose ??= child.OwnerDocument.CreateElement("div");
+                    loose.AppendChild(child.CloneNode(true));
+                    continue;
+                }
+                FlushLoose();
                 if (isSub)
                 {
                     ParseList(child, flow, child.Name.Equals("ol", StringComparison.OrdinalIgnoreCase) ? ListKind.Ordered : ListKind.Bullet,
                               level + 1, linkUri);
                     continue;
                 }
-                if (!child.Name.Equals("li", StringComparison.OrdinalIgnoreCase)) continue;
 
                 var p = new Paragraph { ListType = kind, ListLevel = Math.Min(level, 8), ListMarker = marker }; // RTF's and JSON's range
                 // An <li> that was also a heading (see the export's data-are-h): HTML has no tag for both.
@@ -696,15 +744,22 @@ namespace AvaloniaRichEditor.Formatters
                 // Our own inline table on the item's line: the inline reader knows no tables and flattened it to its cells' text —
                 // structure, other cells and their links gone (the port's fuzz, seed 1488, 2026-11-01). The item is read the way
                 // a <p> holding one is (WalkBlocks), its sublists left to the loop below, and what that made lands in this item.
-                if (child.ChildNodes.Any(n => n.Name.Equals("table", StringComparison.OrdinalIgnoreCase) && Attr(n, "data-are-inline") == "1"))
+                // A page's own table is a block, which no list line holds: it follows the item, and so does what comes after it
+                // (round 37: its cells ran together in the item's text).
+                List<Block>? following = null;
+                bool blockTable = HoldsBlockTable(child);
+                if (blockTable || child.ChildNodes.Any(IsInlineTable))
                 {
                     var item = child.CloneNode(true);
-                    foreach (var sub in item.ChildNodes.Where(n => n.Name.Equals("ul", StringComparison.OrdinalIgnoreCase) || n.Name.Equals("ol", StringComparison.OrdinalIgnoreCase)).ToList())
-                        sub.Remove();
+                    foreach (var sub in item.ChildNodes.Where(IsList).ToList()) sub.Remove();
                     var walked = new FlowDocument();
                     WalkBlocks(item, walked, linkUri, liStyle);
-                    foreach (var made in walked.Blocks.OfType<Paragraph>())
+                    foreach (var b in walked.Blocks)
+                    {
+                        if (following != null || b is not Paragraph { ListType: ListKind.None } made) { (following ??= new List<Block>()).Add(b); continue; }
+                        if (blockTable && p.Inlines.Count > 0) p.Inlines.Add(new Run { Text = "\n", FontSize = liStyle.Size });
                         foreach (var inl in made.Inlines) { inl.Parent = p; p.Inlines.Add(inl); }
+                    }
                 }
                 else ParseInlines(child, p, liStyle.Weight, liStyle.Style, liStyle.Color, uri: linkUri, baseSize: liStyle.Size,
                     inLink: !string.IsNullOrEmpty(linkUri), background: null, family: liStyle.Family,
@@ -718,11 +773,13 @@ namespace AvaloniaRichEditor.Formatters
                 if (markedEmpty) MakeBlank(p);
                 else DropClosingBreak(p);
                 if (p.Inlines.Count > 0 || markedEmpty) flow.Blocks.Add(p);
+                if (following != null) foreach (var b in following) flow.Blocks.Add(b);
 
                 // A sublist nested INSIDE the item (the shape most other producers emit) still follows it.
                 foreach (var nested in child.ChildNodes.Where(n => n.Name.Equals("ul", StringComparison.OrdinalIgnoreCase) || n.Name.Equals("ol", StringComparison.OrdinalIgnoreCase)))
                     ParseList(nested, flow, nested.Name.Equals("ol", StringComparison.OrdinalIgnoreCase) ? ListKind.Ordered : ListKind.Bullet, level + 1, linkUri);
             }
+            FlushLoose();
         }
 
         // A <br> that ends its block makes no line of its own: "text<br>" is one line in every browser, and "<div><br></div>" —
@@ -767,14 +824,14 @@ namespace AvaloniaRichEditor.Formatters
             return m.Success ? m.Groups[1].Value.Trim() : null;
         }
 
-        // Paragraph text alignment from a node's align attr or style text-align.
-        private static TextAlignment ReadAlign(HtmlNode node)
+        // The text alignment a node's align attribute or text-align states, or null when it states none.
+        private static TextAlignment? StatedAlign(HtmlNode node)
         {
             string a = Attr(node, "align").ToLowerInvariant();
             var style = Attr(node, "style").ToLowerInvariant();
             var m = RxTextAlign.Match(style);
             if (m.Success) a = m.Groups[1].Value;
-            return a switch { "center" => TextAlignment.Center, "right" => TextAlignment.Right, "justify" => TextAlignment.Justify, _ => TextAlignment.Left };
+            return a switch { "center" => TextAlignment.Center, "right" => TextAlignment.Right, "justify" => TextAlignment.Justify, "left" => TextAlignment.Left, _ => null };
         }
 
         // Heading sizes in points (pt), mirroring RichEditor.HeadingFontSize so headings render and
@@ -797,8 +854,11 @@ namespace AvaloniaRichEditor.Formatters
         // The property itself, not one ending in its name: Word writes mso-bidi-font-size and mso-fareast-font-family for
         // other scripts beside (or without) the real one, and the first match won.
         private static readonly System.Text.RegularExpressions.Regex RxFontSize = new("(?<![\\w-])font-size\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(px|pt|rem|em|%)?");
-        private static readonly System.Text.RegularExpressions.Regex RxMarginLeft = new("(?<![\\w-])margin-left\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(px|pt)?");
-        private static readonly System.Text.RegularExpressions.Regex RxPaddingLeft = new("(?<![\\w-])padding-left\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(px|pt)?");
+        private static readonly System.Text.RegularExpressions.Regex RxMarginLeft = new("(?<![\\w-])margin-left\\s*:\\s*([0-9]*\\.?[0-9]+)\\s*([a-z%]*)");
+        private static readonly System.Text.RegularExpressions.Regex RxPaddingLeft = new("(?<![\\w-])padding-left\\s*:\\s*([0-9]*\\.?[0-9]+)\\s*([a-z%]*)");
+        private static readonly System.Text.RegularExpressions.Regex RxFontStyle = new("(?<![\\w-])font-style\\s*:\\s*([a-z]+)");
+        private static readonly System.Text.RegularExpressions.Regex RxImportant = new("\\s*!\\s*important", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        private static readonly System.Text.RegularExpressions.Regex RxHidden = new("(?:^|;)\\s*display\\s*:\\s*none", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
         private static double HeadingSize(string name, out FontWeight weight)
         {
@@ -810,6 +870,7 @@ namespace AvaloniaRichEditor.Formatters
                 case "h4": weight = FontWeight.Bold; return 12;
                 case "h5": weight = FontWeight.Bold; return 11;
                 case "h6": weight = FontWeight.Bold; return 10;
+                case "th": weight = FontWeight.Bold; return 10;
                 default: weight = FontWeight.Normal; return 10;
             }
         }
@@ -847,7 +908,7 @@ namespace AvaloniaRichEditor.Formatters
         // The paragraph-level formatting an element carries. Only values the element actually states are
         // written, so applying this to a paragraph the walk already produced cannot clobber that
         // paragraph's own formatting with defaults.
-        private static void ApplyBlockLeafFormat(HtmlNode node, string name, Paragraph p)
+        private static void ApplyBlockLeafFormat(HtmlNode node, string name, Paragraph p, TextAlignment inheritedAlign = TextAlignment.Left)
         {
             if (name.Length == 2 && name[0] == 'h' && name[1] >= '1' && name[1] <= '6') p.HeadingLevel = name[1] - '0';
             // The markers the writer adds where the tag could not say it (see data-are-h / data-are-q there).
@@ -857,7 +918,8 @@ namespace AvaloniaRichEditor.Formatters
             if (ReadIndentPx(node) is > 0 and var ind) p.Indent = ind;
             if (name == "blockquote") p.IsQuote = true;
             if (name == "center") p.TextAlignment = TextAlignment.Center;
-            if (ReadAlign(node) is var al && al != TextAlignment.Left) p.TextAlignment = al;
+            var align = StatedAlign(node);
+            if ((align ?? inheritedAlign) is var al && al != TextAlignment.Left) p.TextAlignment = al;
             ApplyLineHeightStyle(node, p);
             ApplyMarginMarker(node, p);
         }
@@ -917,6 +979,29 @@ namespace AvaloniaRichEditor.Formatters
 
         private static bool IsPreservedText(HtmlNode textNode)
             => textNode.ParentNode is { Name: "span" } span && RxWhiteSpacePre.IsMatch(Attr(span, "style"));
+
+        // The <pre> a text node is in, through inline elements only (<pre><code>…), or null. Its spaces and line ends are
+        // its content: folded, pasted code came in as one line (round 37).
+        private static HtmlNode? PreOf(HtmlNode textNode)
+        {
+            for (var n = textNode.ParentNode; n != null; n = n.ParentNode)
+            {
+                if (n.Name.Equals("pre", StringComparison.OrdinalIgnoreCase)) return n;
+                if (BlockOrMedia.Contains(n.Name)) return null;
+            }
+            return null;
+        }
+
+        // The text of a node in `pre`, less the line end right after the opening tag and the one right before the closing
+        // tag: neither makes a line in a browser.
+        private static string PreText(HtmlNode textNode, HtmlNode pre, string text)
+        {
+            if (ReferenceEquals(pre.FirstChild, textNode) && text.StartsWith('\n')) text = text.Substring(1);
+            if (!text.EndsWith('\n')) return text;
+            for (var n = textNode; !ReferenceEquals(n, pre); n = n.ParentNode)
+                if (n.NextSibling != null) return text;
+            return text.Substring(0, text.Length - 1);
+        }
 
         private static bool IsCollapsibleWhitespace(string s)
         {
@@ -1015,13 +1100,16 @@ namespace AvaloniaRichEditor.Formatters
                     if (col >= colCount) continue;
                     if (cs > 1 || rs > 1) tb.SetSpan(r, col, cs, rs);
                     var cell = tb.Cells[r][col];
-                    cell.Background = ReadBackground(td); // cell-level background lives on the cell
+                    // Cell-level background lives on the cell. A row's fill and alignment are its cells', and a header cell is
+                    // bold and centred: how the web and mail write a table (round 37).
+                    cell.Background = ReadBackground(td) ?? ReadBackground(td.ParentNode);
+                    var align = StatedAlign(td) ?? StatedAlign(td.ParentNode) ?? (td.Name == "th" ? TextAlignment.Center : TextAlignment.Left);
                     cell.VerticalAlignment = ReadCellVAlign(td);
                     // Parse the cell as blocks so nested tables / block images / multiple paragraphs survive
                     // the round-trip (mirrors the export's per-cell block emit). WalkBlocks yields the same
                     // block types as a top-level walk; a plain inline cell yields a single paragraph.
                     var cellFlow = new FlowDocument();
-                    WalkBlocks(td, cellFlow, inherited: InheritedTextStyle.FromBlockLeaf(td, "td")); // the cell's own bold, colour, size
+                    WalkBlocks(td, cellFlow, inherited: InheritedTextStyle.FromBlockLeaf(td, td.Name) with { Align = align }); // the cell's own bold, colour, size
                     cell.Blocks.Clear();
                     foreach (var b in cellFlow.Blocks) cell.Blocks.Add(b);
                     if (cell.Blocks.Count == 0) cell.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "" } } });
@@ -1074,17 +1162,7 @@ namespace AvaloniaRichEditor.Formatters
                 else if (src.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
                       || src.StartsWith("ms-clipboard-file:", StringComparison.OrdinalIgnoreCase))
                 {
-                    // Some clipboard paths REWRITE file:/// references to the ms-clipboard-file: scheme — treat it as file:, or
-                    // every HWP/Word picture reference misses this branch (as the WinUI control, 2026-11-09).
-                    if (src.StartsWith("ms-clipboard-file:", StringComparison.OrdinalIgnoreCase))
-                        src = "file:" + src.Substring("ms-clipboard-file:".Length);
-                    var uri = new Uri(src);
-                    // A file on ANOTHER machine (file://host/share/…) is a UNC path, and on Windows touching it
-                    // opens an SMB connection that offers the user's NTLM credentials to that host — from a
-                    // paste, with an <img src> the copied page chose. AllowLocalFileImages is about this
-                    // machine's files; a network share is never read (measured: a 21 s connect attempt).
-                    if (uri.IsUnc) return (null, null, 0, 0, null);
-                    var path = uri.LocalPath;
+                    if (LocalImagePath(src) is not { } path) return (null, null, 0, 0, null);
                     // Blocked local files still allow %TEMP% for a caller that takes the paste exemption: Word/HWP CF_HTML
                     // reference the pictures the COPY itself just wrote there. Anything else (a hostile page referencing user
                     // files) stays blocked.
@@ -1093,13 +1171,12 @@ namespace AvaloniaRichEditor.Formatters
                     if (fi.Exists && fi.Length <= DocumentPackage.MaxPictureBytes) bytes = System.IO.File.ReadAllBytes(path);
                 }
                 if (bytes == null) return (null, null, 0, 0, null);
-                var bitmap = ImageInfo.Decode(bytes); // bounded: a pasted page chooses the picture (ImageInfo.MaxDecodePixels)
+                var (natW, natH, bitmap) = Probe(bytes);
                 // Only ONE of width/height declared is the common case in foreign HTML, and it means
                 // "scale to this" — the other axis follows the aspect ratio. Taking the natural size for
                 // the missing axis stretched a 200-wide thumbnail of a 1000-tall photo to 200x1000.
                 bool hasW = !double.IsNaN(declW) && declW > 0;
                 bool hasH = !double.IsNaN(declH) && declH > 0;
-                double natW = bitmap.Size.Width, natH = bitmap.Size.Height;
                 double w = natW, h = natH;
                 if (hasW && hasH) { w = declW; h = declH; }
                 else if (hasW) { w = declW; if (natW > 0) h = declW * (natH / natW); }
@@ -1107,6 +1184,43 @@ namespace AvaloniaRichEditor.Formatters
                 return (bytes, bitmap, w, h, alt);
             }
             catch (Exception ex) { RichEditorDiagnostics.Report(ex); return (null, null, 0, 0, null); }
+        }
+
+        // A picture's natural size, and that it can be decoded at all. With the size in its header it is decoded small and let
+        // go: kept whole on the model, twelve 12 MP photos were 509 MB nobody had looked at yet (round 37). It is drawn from
+        // ImageDisplayCache like any other. A header ImageInfo does not read leaves the whole decode, kept as it was.
+        private static (double W, double H, Avalonia.Media.Imaging.Bitmap? Bitmap) Probe(byte[] bytes)
+        {
+            var (w, h) = ImageInfo.GetPixelSize(bytes);
+            if (w > 0 && h > 0 && !ImageInfo.TooLargeToDecode(bytes))
+            {
+                using var ms = new System.IO.MemoryStream(bytes);
+                // Throws for one it cannot read. By its shorter side: a rule 1000 by 1 has no height left at 16 wide.
+                (w <= h ? Avalonia.Media.Imaging.Bitmap.DecodeToWidth(ms, (int)Math.Min(w, 16))
+                        : Avalonia.Media.Imaging.Bitmap.DecodeToHeight(ms, (int)Math.Min(h, 16))).Dispose();
+                return (w, h, null);
+            }
+            var bitmap = ImageInfo.Decode(bytes); // bounded: a pasted page chooses the picture (ImageInfo.MaxDecodePixels)
+            return (bitmap.Size.Width, bitmap.Size.Height, bitmap);
+        }
+
+        // The local file a file: picture names, or null for one on another machine.
+        internal static string? LocalImagePath(string src)
+        {
+            // Some clipboard paths REWRITE file:/// references to the ms-clipboard-file: scheme — treat it as file:, or
+            // every HWP/Word picture reference misses this branch (as the WinUI control, 2026-11-09).
+            if (src.StartsWith("ms-clipboard-file:", StringComparison.OrdinalIgnoreCase))
+                src = "file:" + src.Substring("ms-clipboard-file:".Length);
+            var uri = new Uri(src);
+            // A file on ANOTHER machine (file://host/share/…) is a UNC path, and on Windows touching it
+            // opens an SMB connection that offers the user's NTLM credentials to that host — from a
+            // paste, with an <img src> the copied page chose. AllowLocalFileImages is about this
+            // machine's files; a network share is never read (measured: a 21 s connect attempt).
+            // The path is asked as well as the address: escaped slashes (file:///%2Fhost/share/…) are not a UNC address,
+            // and still name \\host\share once decoded (round 37). The \\?\ and \\.\ forms go with it.
+            if (uri.IsUnc) return null;
+            return OperatingSystem.IsWindows() && System.IO.Path.GetFullPath(uri.LocalPath).StartsWith(@"\\", StringComparison.Ordinal)
+                ? null : uri.LocalPath;
         }
 
         // An attribute's value with its entities decoded. HtmlAgilityPack hands attribute text back raw (its
@@ -1117,7 +1231,9 @@ namespace AvaloniaRichEditor.Formatters
         private static string Attr(HtmlNode node, string name)
         {
             string v = node.GetAttributeValue(name, "");
-            return v.Contains('&') ? Decode(v) : v;
+            if (v.Contains('&')) v = Decode(v);
+            // Part of no value: with it a colour or a numeric weight was not read, and a font was named "Arial !important".
+            return name == "style" && v.Contains('!') ? RxImportant.Replace(v, "") : v;
         }
 
         // HtmlEntity.DeEntitize, plus numeric references past U+FFFF: it makes a char of the number, which fails
@@ -1305,7 +1421,7 @@ namespace AvaloniaRichEditor.Formatters
         private static double ReadPx(HtmlNode node, string attr, string cssProp)
         {
             var a = Attr(node, attr);
-            if (TryFinite(a, out var v)) return v;
+            if (TryFinite(a.EndsWith("px", StringComparison.OrdinalIgnoreCase) ? a[..^2] : a, out var v)) return v;
             var style = Attr(node, "style");
             if (!string.IsNullOrEmpty(style))
             {
@@ -1374,10 +1490,7 @@ namespace AvaloniaRichEditor.Formatters
             // <script> or <style> inside it landed in the document as text (round 35).
             if (IsIgnored(name)) return;
 
-            if (name == "b" || name == "strong") cw = FontWeight.Bold;
-            if (name == "i" || name == "em") cs = FontStyle.Italic;
-            if (name == "u") cunder = true;
-            if (name == "s" || name == "strike" || name == "del") cstrike = true;
+            ApplyElement(child, name, ref cw, ref cs, ref cc, ref sz, ref cbg, ref cfam, ref cunder, ref cstrike);
             // h1..h6 (h4..h6 were missing here, so a heading inside a paragraph lost its bold and size).
             if (name.Length == 2 && name[0] == 'h' && name[1] is >= '1' and <= '6') { sz = HeadingSize(name, out var hw); cw = hw; }
 
@@ -1403,10 +1516,12 @@ namespace AvaloniaRichEditor.Formatters
             if (name == "#text")
             {
                 string text = Decode(child.InnerText);
-                if (IsPreservedText(child))
+                var pre = PreOf(child);
+                if (pre != null || IsPreservedText(child))
                 {
                     // Verbatim: this is how the writer carries a tab (EmitInline), and what the span asks for.
                     text = text.Replace("\r\n", "\n").Replace('\r', '\n');
+                    if (pre != null) text = PreText(child, pre, text);
                     if (text.Length > 0)
                         p.Inlines.Add(new Run { Text = text, FontWeight = cw, FontStyle = cs, Foreground = cc, FontSize = sz, NavigateUri = cu, Background = cbg, FontFamily = cfam, TextDecorations = RunDecorations.Make(cunder, cstrike), Tag = ctag });
                     return;
@@ -1428,7 +1543,7 @@ namespace AvaloniaRichEditor.Formatters
             else if (name == "img")
             {
                 var (bytes, bmp, w, h, alt) = LoadImage(child);
-                if (bmp != null && bytes != null)
+                if (bytes != null)
                 {
                     var im = new InlineImage { Width = w, Height = h, AltText = alt };
                     im.SetImageData(bytes, ImageMime.Detect(bytes), bmp);
@@ -1440,6 +1555,29 @@ namespace AvaloniaRichEditor.Formatters
                 ParseInlines(child, p, cw, cs, cc, cu, sz, childInLink, cbg, cfam, cunder, cstrike, childOwnColor, ctag);
             }
         }
+
+        // What an inline element says by itself, before its style attribute.
+        private static void ApplyElement(HtmlNode node, string name, ref FontWeight weight, ref FontStyle style, ref IBrush? color, ref double size, ref IBrush? background, ref string? family, ref bool underline, ref bool strike)
+        {
+            switch (name)
+            {
+                case "b" or "strong": weight = FontWeight.Bold; break;
+                case "i" or "em": style = FontStyle.Italic; break;
+                case "u" or "ins": underline = true; break;
+                case "s" or "strike" or "del": strike = true; break;
+                case "mark": background = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Colors.Yellow); break;
+                case "font": // older mail and boards write nothing else, and came in without any of it (round 37)
+                    if (ParseCssColor(Attr(node, "color").Trim()) is { } c) color = c;
+                    string face = Attr(node, "face").Split(',')[0].Trim().Trim('\'', '"');
+                    if (face.Length > 0) family = face;
+                    string n = Attr(node, "size").Trim();
+                    if (int.TryParse(n, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int step))
+                        size = FontSizes[Math.Clamp(n[0] is '+' or '-' ? 3L + step : step, 1, 7) - 1];
+                    break;
+            }
+        }
+
+        private static readonly double[] FontSizes = { 7.5, 10, 12, 13.5, 18, 24, 36 }; // <font size="1"> to "7", in points
 
         private static void ApplyInlineStyle(string styleAttr, ref FontWeight weight, ref FontStyle style, ref IBrush? color, ref double size, ref IBrush? background, ref string? family, ref bool underline, ref bool strike)
         {
@@ -1462,7 +1600,8 @@ namespace AvaloniaRichEditor.Formatters
                 else if (v is "normal" or "lighter" || (numeric && n < 600))
                     weight = FontWeight.Normal;
             }
-            if (s.Contains("font-style:italic") || s.Contains("font-style: italic")) style = FontStyle.Italic;
+            var fst = RxFontStyle.Match(s);
+            if (fst.Success) style = fst.Groups[1].Value switch { "italic" or "oblique" => FontStyle.Italic, "normal" => FontStyle.Normal, _ => style };
             if (RxUnderline.IsMatch(s)) underline = true;
             if (RxLineThrough.IsMatch(s)) strike = true;
 
@@ -1487,7 +1626,7 @@ namespace AvaloniaRichEditor.Formatters
             {
                 // Take the first family from a fallback list and strip quotes, e.g. "'Times New Roman', serif" -> Times New Roman.
                 string fam = famMatch.Groups[1].Value.Split(',')[0].Trim().Trim('\'', '"').Trim();
-                if (!string.IsNullOrEmpty(fam)) family = fam;
+                if (fam.Length > 0 && fam.ToLowerInvariant() is not ("inherit" or "initial" or "unset" or "revert")) family = fam;
             }
 
             // Accept px and pt (external editors/HWP paste often uses pt). The model stores pt, so pt
@@ -1514,7 +1653,15 @@ namespace AvaloniaRichEditor.Formatters
             var style = Attr(node, "style").ToLowerInvariant();
             var m = RxMarginLeft.Match(style);
             if (!m.Success) m = RxPaddingLeft.Match(style);
-            if (m.Success && TryFinite(m.Groups[1].Value, out var v) && v > 0 && TryFinite(m.Groups[2].Value == "pt" ? v * 96.0 / 72.0 : v, out var px))
+            // In pixels. Any other unit than pt was read as px: Word's 1.0in indent came in one pixel wide.
+            double unit = m.Groups[2].Value switch
+            {
+                "pt" => 96.0 / 72.0, "pc" => 16, "in" => 96, "cm" => 96 / 2.54, "mm" => 96 / 25.4,
+                "em" or "rem" => 10 * 96.0 / 72.0, // of the 10pt body
+                "%" => 0,
+                _ => 1,
+            };
+            if (m.Success && TryFinite(m.Groups[1].Value, out var v) && v > 0 && TryFinite(v * unit, out var px))
                 return px;
             return 0;
         }
