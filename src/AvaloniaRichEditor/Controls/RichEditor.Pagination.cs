@@ -32,12 +32,16 @@ public partial class RichEditor
     private readonly PageSetup _hostPageSetup = new(); // starts equal to the property defaults
     private int _documentPageSetupEdit;
 
-    // Runs a page-setup change that edits the OPEN DOCUMENT (the toolbar's pickers), not the host defaults.
+    // Runs a page-setup change that edits the OPEN DOCUMENT (the toolbar's pickers), not the host defaults. It is saved
+    // with the document, so it counts as a change to it (1.5.0); a page property the host sets does not, nor does a
+    // viewer's, which has nothing to save.
     internal void EditDocumentPageSetup(System.Action change)
     {
+        var before = (PageSize, PageOrientation, ShowPageBoundaries, PageMargin);
         _documentPageSetupEdit++;
         try { change(); }
         finally { _documentPageSetupEdit--; }
+        if (Document != null && !IsReadOnly && before != (PageSize, PageOrientation, ShowPageBoundaries, PageMargin)) SetModified(true);
     }
 
     private void RecordHostPageSetup(AvaloniaProperty changed)
@@ -448,7 +452,10 @@ public partial class RichEditor
     {
         var breaks = ComputePageBreaks(PaperContentWidth, PaperContentHeight);
         using var ms = new System.IO.MemoryStream();
-        using (var pdf = SkiaSharp.SKDocument.CreatePdf(ms)
+        // Opaque pictures as JPEG: Skia's default keeps them without loss, and six photos of 12 MB made a PDF of 65 MB.
+        var options = SkiaSharp.SKDocumentPdfMetadata.Default;
+        options.EncodingQuality = 95;
+        using (var pdf = SkiaSharp.SKDocument.CreatePdf(ms, options)
             ?? throw new InvalidOperationException("This SkiaSharp build has no PDF backend."))
         {
             for (int i = 0; i < breaks.Count; i++)

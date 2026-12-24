@@ -256,6 +256,46 @@ internal sealed class RtfParser
 
     public RtfParser(string s) => _s = s;
 
+    // Footnotes and endnotes (1.5.0). The model has none, and the note's text ran into the sentence it hangs from, whose
+    // paragraph took the note's alignment and indent too. A note is read by a parser of its own, on the same input from
+    // the same place, so nothing it says reaches the paragraph, cell or table around it; its blocks go to the end of the
+    // document. \chftn, the number Word works out, is "[1]" in the text and at the note.
+    private readonly RtfParser? _noteOf;
+    private readonly List<Block> _notes = new();
+    private int _noteNumber;       // body: the last number given; note: its own, 0 until it asks for one
+    private bool _noteMarkPending; // body: a number was written and its note has not come yet
+
+    private RtfParser(RtfParser body)
+    {
+        _noteOf = body;
+        (_s, _i, _st) = (body._s, body._i, body._st);
+        _st.Dest = Dest.Normal;
+        _st.LinkUrl = null;
+        (_fontNames, _fontCodePages, _encCache) = (body._fontNames, body._fontCodePages, body._encCache);
+        (_colors, _codepage, _defaultFont) = (body._colors, body._codepage, body._defaultFont);
+        (_lists, _listOfLs, _cellBudget) = (body._lists, body._listOfLs, body._cellBudget);
+        _stack.Push(_st); // the note's own group: its closing brace ends this parser
+    }
+
+    private void ReadNote()
+    {
+        FlushRun();
+        var note = new RtfParser(this);
+        var blocks = note.Run().Blocks;
+        if (blocks.Any(b => b is not Paragraph p || p.Inlines.Any(i => i is not Run { Text: "" or null }))) _notes.AddRange(blocks);
+        _noteMarkPending = false;
+        _i = note.UnclosedGroups > 0 ? note._i : note._i - 1; // the group's '}' closes it here as well
+        _st.Dest = Dest.Skip;
+    }
+
+    private void NoteMark()
+    {
+        if (_st.Dest != Dest.Normal || _st.Hidden || _st.Deleted) return;
+        if (_noteOf is not { } body) { _noteNumber++; _noteMarkPending = true; }
+        else if (_noteNumber == 0) _noteNumber = body._noteMarkPending ? body._noteNumber : ++body._noteNumber;
+        foreach (char ch in "[" + _noteNumber.ToString(CultureInfo.InvariantCulture) + "]") AppendChar(ch);
+    }
+
     public FlowDocument Run()
     {
         while (_i < _s.Length)
@@ -300,6 +340,7 @@ internal sealed class RtfParser
         FlushRun();
         FinalizeTable();
         if (_para.Inlines.Count > 0) _doc.Blocks.Add(TakeParagraph());
+        foreach (var b in _notes) _doc.Blocks.Add(b);
         if (_doc.Blocks.Count == 0) _doc.Blocks.Add(new Paragraph());
         // RTF is brace-balanced, so groups still open here mean the input ENDED early. Nothing above
         // notices: the loop simply runs out of characters and every partial structure is finalized as
@@ -397,6 +438,14 @@ internal sealed class RtfParser
     {
         switch (w)
         {
+            case "chftn": NoteMark(); break;
+            // LibreOffice writes {\*\footnote …}. One inside a note is not RTF: its text stays the note's.
+            case "footnote":
+                if (_noteOf != null) { if (_stack.Peek().Dest == Dest.Normal) _st.Dest = Dest.Normal; }
+                else if (_st.Hidden || _st.Deleted) _st.Dest = Dest.Skip;
+                else if (_st.Dest == Dest.Normal || (_st.Dest == Dest.Skip && _stack.Count > 0 && _stack.Peek().Dest == Dest.Normal)) ReadNote();
+                break;
+
             // document code page for \'hh runs
             case "ansicpg": _codepage = p ?? 1252; _enc = null; break;
             case "mac": _codepage = 10000; _enc = null; break;

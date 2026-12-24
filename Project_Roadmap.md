@@ -10,8 +10,12 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
 
 ---
 
-## ✅ 현재 상태 (2026-12-23)
+## ✅ 현재 상태 (2026-12-24)
 
+- **1.5.0 준비 — 동작 변경 6건**(2026-12-24, 사용자 결정: 감사 §7의 A~F 권장안, G는 지금 규칙 유지): A 새 편집기는 빈 문서로 시작(`SetCurrentValue` — 바인딩·스타일이 여전히 이긴다). B 메뉴의 행/열 삭제는
+  선택 범위 전체(`TableDeleteRows`/`TableDeleteColumns`, 모두 고르면 표를 지움), 공개 명령은 한 줄 그대로. C 열을 더해 본문·셀 폭을 넘으면 비례로 줄임(`FitColumns`, 이미 넘던 표는 그 폭 유지). D RTF 각주·미주는 제 파서로 읽어
+  (`ReadNote`) 문서 끝에 모으고 `[n]`으로 표시. E 툴바에서 바꾼 용지·방향·여백만 "수정됨"(`EditDocumentPageSetup`). F PDF의 불투명한 그림은 JPEG 품질 95. 포트는 A~E(F는 해당 없음 — Windows PDF 프린터).
+  테스트 `Release15BehaviourTests`, `PdfPictureCompressionTests`. 데모에서 화면으로 확인(12-25): 행·열 여럿 삭제와 되돌리기, 꽉 찬 표에 열 추가, 각주 RTF, 용지 바꾸기, PDF 내보내기, 모두 선택 위에 치고 되돌리기.
 - **전수조사(라운드 37)에서 찾은 결함과 성능 수정**(2026-12-23, 미릴리스 — 공개 API 변경 없음): 목록·상태는 [`docs/audit-2026-12-23.md`](docs/audit-2026-12-23.md), 겪던 일은 CHANGELOG `[Unreleased]`.
   규칙이 된 것: ① 선택 위에 친 글자는 새 Undo 단계(`PushUndoTyping`), 새 역사는 `StartNewHistory`. ② 표 블록 캐럿에서 글을 넣는 명령은 먼저 `DismissBlockCaret`. ③ 높이는 내용 서명과 폭만의 함수라
   Undo/Redo·`NotifyDocumentChanged`가 넘겨받는다(`_carriedHeights`) — 높이에 영향을 주는 속성을 더하면 `ParagraphSig`에 꼭 넣을 것. ④ 셀 그리기도 화면 밖을 건너뛴다(`OutsideDrawn`, 캐럿이 있는 셀은 예외) —
@@ -322,7 +326,6 @@ WinUI 1.x는 별도로 정한다.
 **알려진 제한 (의도적으로 둠)**
 - 접근성 `ValuePattern.SetValue`(화면 낭독기·받아쓰기 도구)는 `LoadHtml`을 탄다 — undo 기록이 지워지고 `IsModified`가 false가 된다
   (1.3.0 감사, 사용자 결정 10-17: 기록만).
-- RTF 중첩 표의 열 너비는 가져올 때 기본값(`\cellx`가 무시되는 props 그룹 안에 있다).
 - RTF는 비대칭: 인라인 표·대체 텍스트는 RTF 자리가 없음(인라인 표는 `{\*\arinline}`로 자체 왕복만 복원).
 - ~~붙여넣기 배선은 헤드리스에 클립보드가 없어 테스트 밖~~ — **틀린 기록이었다**(라운드34): 헤드리스 `TopLevel.Clipboard`가
   `SetTextAsync`/`SetDataAsync`로 왕복하고 `PasteFromClipboardAsync`를 끝까지 태운다(`ClipboardAuditTests`). 세 경로 배선 테스트는 이제 쓸 수 있다.

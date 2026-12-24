@@ -167,13 +167,13 @@ public class Round37EditingTests
         Assert.Equal("|text", Text(h2.Editor));
     }
 
-    // Control: a viewer makes no document of its own.
+    // Control: a viewer takes none.
     [AvaloniaFact]
-    public void AReadOnlyEditorWithNoDocument_StaysWithout()
+    public void AReadOnlyEditorWithNoDocument_TakesNoTyping()
     {
         using var h = InteractionHost.Create(new RichEditor { IsReadOnly = true });
         h.Type("a");
-        Assert.Null(h.Editor.Document);
+        Assert.True(h.Editor.IsDocumentEmpty);
         Assert.False(h.Editor.IsModified);
     }
 

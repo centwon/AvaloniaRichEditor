@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-25
+
 ### Added
 
 - **Public `RichEditor.SelectAll()` and `RichEditor.DeleteSelection()`** ([#114](https://github.com/centwon/AvaloniaRichEditor/issues/114)): host menus and toolbars can invoke the same staged select-all (`Ctrl+A`) and selection/object deletion (`Delete`) commands as the keyboard and built-in context menu.
@@ -20,7 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`←`/`→` over a selection go to that end of it**, as in other editors; they moved on from the caret, one character past the end or into the middle. `End` goes past the spaces that end a line (a space a wrap leaves hanging still stays out), so `hello ` + `End` + `world` is no longer `helloworld`.
 - **Larger/Smaller step each size in the selection from its own**, not from the caret's: 20 pt beside 10 pt became 10.5, and 120 pt, past the end of the ladder, became 96.
 - **A read-only editor leaves the keys it has no use for to the host**: it marked every key as handled, so a dialog's Cancel never saw `Esc` and the host's `F1` or `Ctrl+P` did nothing while the focus was in the text.
-- **An editor without a document makes one when the user types**: the caret blinked but every letter was dropped. One whose `Document` a host set to `null`, and a read-only one, stay without.
+- **A new `RichEditor` starts with an empty document**, as WPF's `RichTextBox` does. `Document` was `null` until the host set one: the caret blinked, but every letter was dropped. `IsModified` stays false. **Check a host that tells "nothing opened yet" by `Document == null`.** One whose `Document` a host sets to `null` stays without.
+- **Delete Row and Delete Column in the table menu take every row or column of the selected cells**, in one undo step; with all of them selected, the table goes. The public `DeleteRow()`, `DeleteColumn()`, `DeleteTableRow()` and `DeleteTableColumn()` still delete one.
+- **A column added to a table that fills the text, or its cell, narrows the columns in proportion** instead of running past the edge and off the paper. A table that was wider already keeps its width. `TableBlock.InsertColumn` is as it was.
+- **RTF import: footnotes and endnotes go to the end of the document**, marked `[1]`, `[2]` … in the text and at the note. Their text ran into the sentence they hang from, and that paragraph took the note's alignment.
+- **Picking a paper, orientation or margins in the toolbar marks the document modified**: they are saved with it, and closing without saving lost them in silence. A page property the host sets does not.
+- **Photos in a PDF are stored as JPEG (quality 95)** instead of without loss: six photos of 12 MB made a file of 65 MB. Pictures with transparency are still stored without loss.
 - **RTF import: text that names no font is in the document's default font** (`\deff`), as Word shows it; it was left in the editor's own. A fixed space (`\~`) comes in as one (U+00A0) instead of a plain space.
 
 ### Fixed
