@@ -14,14 +14,14 @@
   <!-- NuGet package metadata (roadmap N1, target 0.1.0-alpha) -->
   <PropertyGroup>
     <PackageId>AvaloniaRichEditor</PackageId>
-    <Version>1.4.1</Version>
+    <Version>1.5.0</Version>
     <Authors>centwon</Authors>
     <Description>A from-scratch rich text editor control for Avalonia, built purely on the TextLayout engine. Supports inline formatting, paragraphs, lists, tables (cell merge, nested tables, and HWP-style inline "treat as character" tables), images, hyperlinks, HTML/JSON/RTF round-trip, find/replace, undo/redo, CJK IME, a Word-style page view (continuous or fixed paper), and print/PDF page rendering.</Description>
     <PackageTags>avalonia;richtextbox;editor;wysiwyg;rich-text;flowdocument;text</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <!-- Shown on the package page: the dependency floor moved, and a consumer pinned to Avalonia 12.0.x
          will see a restore error rather than a silent problem. Say why in the place they look first. -->
-    <PackageReleaseNotes>Fixes only, no API change: emptying a paragraph (Backspace, Delete or deleting a selection) keeps its format for the next character typed; a table, picture or divider inserted just after turning a list on with an inline table or picture selected is no longer lost. Full notes: https://github.com/centwon/AvaloniaRichEditor/blob/main/CHANGELOG.md</PackageReleaseNotes>
+    <PackageReleaseNotes>Host API: SelectAll, DeleteSelection, the HyperlinkClicked event and Run.Tag. Many fixes from several full audits: undo that could lose text, network addresses in imported HTML pictures, HTML and RTF round trips, tables, the page view, and speed in large documents. Behaviour changes to check: a new RichEditor starts with an empty document (Document was null); photos in a PDF are stored as JPEG; a paper picked in the toolbar marks the document modified; footnotes in RTF are gathered at the end. Full notes: https://github.com/centwon/AvaloniaRichEditor/blob/main/CHANGELOG.md</PackageReleaseNotes>
     <Copyright>Copyright (c) 2026 centwon</Copyright>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>

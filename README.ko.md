@@ -57,7 +57,7 @@ XAML 한 줄로 완성된 편집기(툴바·쪽 보기·확대·상태 표시줄
 |---|---|
 | 대상 프레임워크 | .NET 10 (`net10.0`) |
 | Avalonia | **12.1.0 이상** (12.0.x는 빈 소프트 줄 배치에서 멈춥니다. 12.1.2로 테스트) |
-| 의존성 | [Avalonia](https://github.com/AvaloniaUI/Avalonia), [HtmlAgilityPack](https://html-agility-pack.net/) — 이 둘뿐 |
+| 의존성 | [Avalonia](https://github.com/AvaloniaUI/Avalonia)(Avalonia.Skia 패키지 포함), [HtmlAgilityPack](https://html-agility-pack.net/) — 이 둘뿐 |
 | 플랫폼 | Windows에서 개발·테스트, macOS/Linux는 best-effort ([자세히](#플랫폼-지원-platform-support)) |
 | Native AOT | 지원 (`IsAotCompatible`) |
 
@@ -139,7 +139,7 @@ Editor.NotifyDocumentChanged();
 
 // 겉모양
 Editor.DefaultForeground = Brushes.WhiteSmoke;                       // 제 색이 없는 글자(어두운 테마)
-Editor.FontFamilyChoices = new[] { "Segoe UI", "Arial", "맑은 고딕" }; // 오른쪽 클릭 글꼴 메뉴
+Editor.FontFamilyChoices = new[] { "Segoe UI", "Arial", "맑은 고딕" }; // 툴바의 글꼴 목록
 ```
 
 툴바만 필요하고 뷰의 나머지는 필요 없다면, 따로 쓰는 `RichEditorToolbar`의 `Target`을 내 `RichEditor`로 지정하면
@@ -205,7 +205,7 @@ Editor.FontFamilyChoices = new[] { "Segoe UI", "Arial", "맑은 고딕" }; // �
 |---|---|---|---|
 | JSON / `.flow` | ✓ | ✓ | 손실 없음. `.flow`는 JSON과 그림을 묶은 zip. [사양서](docs/DOCUMENT_FORMAT.md) |
 | HTML | ✓ | ✓ | 인라인 표까지 손실 없이 왕복. 리치 클립보드 형식이기도 함 |
-| RTF | ✓ | ✓ | Word·한글용. 빈틈: 인라인 표는 블록 표로 가고, 그림 대체 텍스트는 RTF에 담을 곳이 없고, 중첩 표를 다시 읽으면 열 너비가 기본값 |
+| RTF | ✓ | ✓ | Word·한글용. 빈틈: 인라인 표는 블록 표로 가고, 그림 대체 텍스트·행 높이·여백·인용·제목 수준은 쓰지 않음(제목의 모양은 남음). 각주는 문서 끝의 글로 읽음 |
 | PDF | | ✓ | 추린 글꼴을 쓰는 벡터 글자 |
 | 일반 텍스트 | ✓ | ✓ | 클립보드 |
 
@@ -222,8 +222,8 @@ Editor.FontFamilyChoices = new[] { "Segoe UI", "Arial", "맑은 고딕" }; // �
 **Windows**에서 개발·테스트합니다. CI는 Windows·macOS·Linux에서 빌드·테스트하지만, 실제 macOS·Linux 기기에서의
 동작(글꼴, IME, 네이티브 클립보드)은 **best-effort**이며 신고를 받아 고칩니다.
 
-- 글꼴을 가정하지 않습니다. 글자는 `DefaultFontFamily`로 대체되고, 오른쪽 클릭 글꼴 목록은 `FontFamilyChoices`에서
-  옵니다. 둘 다 대상 플랫폼과 언어에 맞게 지정하세요(데모는 한글 글꼴을 씁니다).
+- 글꼴을 가정하지 않습니다. 글자는 `DefaultFontFamily`로 대체되고, 툴바의 글꼴 목록은 `FontFamilyChoices`에서
+  옵니다. 둘 다 대상 플랫폼과 언어에 맞게 지정하세요.
 - 클립보드 HTML은 형식으로 찾고 Windows `CF_HTML` 머리말을 처리합니다. 다른 플랫폼의 일반 `text/html`은 그대로 통과합니다.
 
 ## 접근성 (Accessibility)

@@ -889,7 +889,7 @@ public partial class RichEditor
         base.OnTextInput(e);
         if (IsReadOnly) return;
         if (string.IsNullOrEmpty(e.Text)) return;
-        EnsureCaret(createDocument: true);
+        EnsureCaret();
         if (Document == null) return; // nothing to type into, and nothing modified
         _selectedBlock = null;
         _caretBlock = null;
@@ -898,13 +898,11 @@ public partial class RichEditor
         e.Handled = true;
     }
 
-    // What is typed needs a document and a caret. An editor nobody gave a document (the README's first example), or one
-    // focused with Tab and never clicked, dropped every letter and called itself modified (round 37). A host that set
-    // the document to null has none open, and keeps it so.
-    private void EnsureCaret(bool createDocument)
+    // What is typed needs a caret. An editor focused with Tab and never clicked dropped every letter and called itself
+    // modified (round 37).
+    private void EnsureCaret()
     {
         if (IsReadOnly) return;
-        if (Document == null && createDocument && !IsSet(DocumentProperty)) Document = new FlowDocument();
         if (Document != null && _caretPosition.Paragraph == null && GetAllParagraphsInOrder().FirstOrDefault() is { } first)
             SetCaretCollapsed(first, 0);
     }
@@ -990,7 +988,7 @@ public partial class RichEditor
             _gesture.Reset();
 
         // Not for a key that deletes: with no caret to be seen there is nothing it was aimed at.
-        if (e.Key is not (Key.Delete or Key.Back)) EnsureCaret(createDocument: e.Key == Key.Enter || (e.Key == Key.V && ctrl));
+        if (e.Key is not (Key.Delete or Key.Back)) EnsureCaret();
 
         // Escape ends a drag of text, a picture or a table with nothing moved, as everywhere; the button coming up then
         // drops nothing (round 37).

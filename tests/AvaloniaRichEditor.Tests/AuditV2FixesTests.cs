@@ -186,7 +186,7 @@ public class AuditV2FixesTests
     [Fact]
     public void Rtf_ParInsideSkippedGroup_DoesNotSplitBodyParagraph()
     {
-        string rtf = @"{\rtf1\ansi Hello{\*\footnote note\par line2\par} World\par}";
+        string rtf = @"{\rtf1\ansi Hello{\*\somedest note\par line2\par} World\par}";
         var doc = RtfDocumentFormatter.Parse(rtf);
         var p = Assert.IsType<Paragraph>(Assert.Single(doc.Blocks));
         Assert.Equal("Hello World", p.Text());

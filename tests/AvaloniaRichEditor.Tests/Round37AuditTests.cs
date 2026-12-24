@@ -122,7 +122,8 @@ public class Round37AuditTests
         doc.Blocks.Add(outer);
         var ed = new RichEditor { Document = doc, PageSize = RichEditorPageSize.Continuous };
         using var h = InteractionHost.Create(ed, 800, 900);
-        ed.SelectWholeTable(outer);
+        ed._selectionStart = new TextPointer(outer.Cells[2][0].Para, 0); // the row the nested table is in
+        ed._selectionEnd = ed._caretPosition = new TextPointer(outer.Cells[2][1].Para, 1);
         h.Render();
 
         var target = nested.Cells[nestedRows == 2 ? 0 : 4][0].Para;

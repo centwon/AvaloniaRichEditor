@@ -398,6 +398,11 @@ public partial class RichEditor : Control
             _isCaretVisible = !_isCaretVisible;
             InvalidateVisual();
         };
+
+        // An editor nobody gives a document starts with an empty one, as WPF's RichTextBox: with none there is no caret and
+        // nothing to insert into. As a current value, so a style or a binding still sets the property; and not a change to save.
+        SetCurrentValue(DocumentProperty, new FlowDocument());
+        MarkSaved();
     }
 
     // Every table in the blocks — in cells (covered ones too) and inside inline tables — made consistent.

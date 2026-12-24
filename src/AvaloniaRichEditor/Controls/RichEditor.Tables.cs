@@ -841,13 +841,17 @@ public partial class RichEditor
         return true;
     }
 
-    internal bool TableDeleteRow(TableBlock tb, int at)
+    internal bool TableDeleteRow(TableBlock tb, int at) => TableDeleteRows(tb, at, at);
+
+    // Rows r0..r1 in one undo step. Every row of several takes the table with it, as cutting them does (CutCellBlock).
+    internal bool TableDeleteRows(TableBlock tb, int r0, int r1)
     {
-        if (Document == null || tb.Rows <= 1 || at < 0) return false;
+        if (Document == null || tb.Rows <= 1 || r0 < 0) return false;
         PushUndo();
-        tb.DeleteRow(at);
+        if (r0 == 0 && r1 >= tb.Rows - 1) { RemoveTable(tb); NotifyStatus(); return true; }
+        for (int r = r1; r >= r0; r--) tb.DeleteRow(r);
         UpdateParents(Document);
-        int nr = Math.Clamp(at, 0, tb.Rows - 1);
+        int nr = Math.Clamp(r0, 0, tb.Rows - 1);
         _caretPosition = new TextPointer(CellCaretTarget(tb, nr, 0), 0);
         CollapseSelectionToCaret();
         ReleaseTable(tb);
@@ -858,12 +862,36 @@ public partial class RichEditor
         return true;
     }
 
+    private static double TableWidth(TableBlock tb)
+    {
+        double w = 0;
+        for (int c = 0; c < tb.Columns; c++) w += c < tb.ColumnWidths.Count ? tb.ColumnWidths[c] : 100;
+        return w;
+    }
+
+    // A column added to a table that fills the text or its cell went past the edge, off the paper in a print (1.5.0): the
+    // columns narrow in proportion to fit. A table that was wider already keeps the width it had.
+    private void FitColumns(TableBlock tb, double before)
+    {
+        double room = EnclosingCellInnerWidth(tb)
+            ?? (Bounds.Width <= 60 && !IsPaged ? double.PositiveInfinity // not laid out yet
+                : tb.Parent is InlineTable { Parent: Paragraph host } ? ContentLayoutWidth - 20 - ParaLeft(host) - host.MarginRight
+                : ContentLayoutWidth - 20 - tb.Indent);
+        double now = TableWidth(tb), limit = Math.Max(room, before);
+        if (now <= limit) return;
+        while (tb.ColumnWidths.Count < tb.Columns) tb.ColumnWidths.Add(100);
+        for (int c = 0; c < tb.Columns; c++) tb.ColumnWidths[c] *= limit / now;
+        InvalidateTableChain(tb); // the geometry cache does not look at widths
+    }
+
     internal bool TableInsertColumn(TableBlock tb, int at)
     {
         if (Document == null || at < 0) return false;
         PushUndo();
+        double before = TableWidth(tb);
         tb.InsertColumn(at);
         UpdateParents(Document);
+        FitColumns(tb, before);
         int ac = Math.Clamp(at, 0, tb.Columns - 1);
         _caretPosition = new TextPointer(CellCaretTarget(tb, 0, ac), 0);
         CollapseSelectionToCaret();
@@ -878,13 +906,16 @@ public partial class RichEditor
         return true;
     }
 
-    internal bool TableDeleteColumn(TableBlock tb, int at)
+    internal bool TableDeleteColumn(TableBlock tb, int at) => TableDeleteColumns(tb, at, at);
+
+    internal bool TableDeleteColumns(TableBlock tb, int c0, int c1) // see TableDeleteRows
     {
-        if (Document == null || tb.Columns <= 1 || at < 0) return false;
+        if (Document == null || tb.Columns <= 1 || c0 < 0) return false;
         PushUndo();
-        tb.DeleteColumn(at);
+        if (c0 == 0 && c1 >= tb.Columns - 1) { RemoveTable(tb); NotifyStatus(); return true; }
+        for (int c = c1; c >= c0; c--) tb.DeleteColumn(c);
         UpdateParents(Document);
-        int nc = Math.Clamp(at, 0, tb.Columns - 1);
+        int nc = Math.Clamp(c0, 0, tb.Columns - 1);
         _caretPosition = new TextPointer(CellCaretTarget(tb, 0, nc), 0);
         CollapseSelectionToCaret();
         ReleaseTable(tb);

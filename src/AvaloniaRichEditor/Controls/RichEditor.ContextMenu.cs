@@ -741,15 +741,19 @@ public partial class RichEditor
         int c = loc?.c ?? -1;
         // Past the caret cell's whole merged area (PastMerge) — shared with the public caret commands.
         var (rBelow, cRight) = loc is { } at ? PastMerge(at.tb, at.r, at.c) : (r + 1, c + 1);
+        // Delete Row and Delete Column take every row or column of the cell block the menu is on (1.5.0); the public
+        // DeleteRow() and DeleteColumn() are still the caret's one.
+        var range = SelectedCellRange(tb);
+        var (r0, r1) = range is { } rr && r >= rr.r0 && r <= rr.r1 ? (rr.r0, rr.r1) : (r, r);
+        var (c0, c1) = range is { } cr && c >= cr.c0 && c <= cr.c1 ? (cr.c0, cr.c1) : (c, c);
         items.Add(Mi(Loc("InsertRowAbove"), () => TableInsertRow(tb, r), r >= 0, RichEditorIcon.InsertRowAbove));
         items.Add(Mi(Loc("InsertRowBelow"), () => TableInsertRow(tb, rBelow), r >= 0, RichEditorIcon.InsertRowBelow));
-        items.Add(Mi(Loc("DeleteRow"), () => TableDeleteRow(tb, r), r >= 0 && tb.Rows > 1, RichEditorIcon.DeleteRow));
+        items.Add(Mi(Loc("DeleteRow"), () => TableDeleteRows(tb, r0, r1), r >= 0 && tb.Rows > 1, RichEditorIcon.DeleteRow));
         items.Add(new Separator());
         items.Add(Mi(Loc("InsertColumnLeft"), () => TableInsertColumn(tb, c), c >= 0, RichEditorIcon.InsertColumnLeft));
         items.Add(Mi(Loc("InsertColumnRight"), () => TableInsertColumn(tb, cRight), c >= 0, RichEditorIcon.InsertColumnRight));
-        items.Add(Mi(Loc("DeleteColumn"), () => TableDeleteColumn(tb, c), c >= 0 && tb.Columns > 1, RichEditorIcon.DeleteColumn));
+        items.Add(Mi(Loc("DeleteColumn"), () => TableDeleteColumns(tb, c0, c1), c >= 0 && tb.Columns > 1, RichEditorIcon.DeleteColumn));
         items.Add(new Separator());
-        var range = SelectedCellRange(tb);
         bool canMerge = range is { } rg && IsCleanRect(tb, rg.r0, rg.c0, rg.r1, rg.c1);
         items.Add(Mi(Loc("MergeCells"), () =>
         {

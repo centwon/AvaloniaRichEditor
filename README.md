@@ -56,7 +56,7 @@ Every frame shows the control handling real input. See
 |---|---|
 | Target framework | .NET 10 (`net10.0`) |
 | Avalonia | **12.1.0 or later** (12.0.x hangs laying out a blank soft line; tested against 12.1.2) |
-| Dependencies | [Avalonia](https://github.com/AvaloniaUI/Avalonia) and [HtmlAgilityPack](https://html-agility-pack.net/), nothing else |
+| Dependencies | [Avalonia](https://github.com/AvaloniaUI/Avalonia) (with its Avalonia.Skia package) and [HtmlAgilityPack](https://html-agility-pack.net/), nothing else |
 | Platforms | Developed and tested on Windows; macOS/Linux are best-effort ([details](#platform-support)) |
 | Native AOT | Supported (`IsAotCompatible`) |
 
@@ -139,7 +139,7 @@ Editor.NotifyDocumentChanged();
 
 // Appearance
 Editor.DefaultForeground = Brushes.WhiteSmoke;                       // text with no colour of its own (dark themes)
-Editor.FontFamilyChoices = new[] { "Segoe UI", "Arial", "맑은 고딕" }; // the right-click font menu
+Editor.FontFamilyChoices = new[] { "Segoe UI", "Arial", "맑은 고딕" }; // the toolbar's font list
 ```
 
 A standalone `RichEditorToolbar` can be pointed at your own `RichEditor` (`Target`) when you want the toolbar but
@@ -203,7 +203,7 @@ not the rest of the view.
 |---|---|---|---|
 | JSON / `.flow` | ✓ | ✓ | Lossless. `.flow` is the JSON plus its pictures in one zip. [Specification](https://github.com/centwon/AvaloniaRichEditor/blob/main/docs/DOCUMENT_FORMAT.md) |
 | HTML | ✓ | ✓ | Round-trips losslessly, inline tables included; also the rich clipboard format |
-| RTF | ✓ | ✓ | For Word and HWP. Gaps: an inline table arrives there as a block table, picture alt text has no RTF form, and a nested table read back gets default column widths |
+| RTF | ✓ | ✓ | For Word and HWP. Gaps: an inline table arrives there as a block table, and picture alt text, row heights, margins, quotes and heading levels are not written (a heading keeps its look). Footnotes are read as text at the end |
 | PDF | | ✓ | Vector text with subset fonts |
 | Plain text | ✓ | ✓ | Clipboard |
 
@@ -221,8 +221,8 @@ ships).
 It is developed and tested on **Windows**. CI builds and tests on Windows, macOS and Linux, but behaviour on real
 macOS and Linux machines (fonts, IME, the native clipboard) is **best-effort** and followed up from reports.
 
-- No fonts are assumed: text falls back to `DefaultFontFamily`, and the right-click font list comes from
-  `FontFamilyChoices`. Set both for your platform and language (the demo uses Korean fonts).
+- No fonts are assumed: text falls back to `DefaultFontFamily`, and the toolbar's font list comes from
+  `FontFamilyChoices`. Set both for your platform and language.
 - Clipboard HTML is matched by format and the Windows `CF_HTML` header is handled; plain `text/html` on other
   platforms passes through unchanged.
 

@@ -141,8 +141,7 @@ public class DamagedRtfTests
     [AvaloniaFact]
     public void LoadRtf_DamagedInput_WithNothingOpen_LoadsAnEmptyDocument()
     {
-        var ed = new RichEditor();
-        Assert.Null(ed.Document);
+        var ed = new RichEditor { Document = null };
         ed.LoadRtf(Damaged);
         Assert.NotNull(ed.Document);
     }
