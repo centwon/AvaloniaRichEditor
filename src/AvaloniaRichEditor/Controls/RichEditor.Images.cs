@@ -10,13 +10,14 @@ namespace AvaloniaRichEditor.Controls;
 // block<->inline conversion. Part of RichEditor (split out of the main file for readability).
 public partial class RichEditor
 {
-    // Caps an inserted image's display width to the editor's content width (keeping aspect ratio),
-    // so an image larger than the document doesn't overflow. Display size only — the bytes are intact,
-    // and the user can still resize it larger by hand.
+    // Caps an inserted image's display size to the editor's content width and, on paper, to the page's height (keeping
+    // aspect ratio), so an image larger than the document doesn't overflow: past a page's foot it is cut off (round 37).
+    // Display size only — the bytes are intact, and the user can still resize it larger by hand.
     private (double w, double h) CapToContentWidth(double w, double h)
     {
         double max = Bounds.Width > 60 ? ContentLayoutWidth - 20 : 0;
         if (max > 0 && w > max) { h = w > 0 ? h * (max / w) : h; w = max; }
+        if (IsPaged && PaperContentHeight is var page and > 0 && h > page) { w *= page / h; h = page; }
         return (w, h);
     }
 
@@ -29,6 +30,11 @@ public partial class RichEditor
     // still gets the full bitmap, as documented.
 
     internal readonly ImageDisplayCache _displayImages = new();
+
+    // The bitmaps of a print pass, decoded at print resolution and gone with it. Kept in the cache above, one PDF left every
+    // picture of the document at print size (21 -> 214 MB), and the undo history, which counts them, with fewer steps
+    // (round 37). Null outside a pass.
+    private ImageDisplayCache? _printImages;
 
     // Device pixels per DIP for the pictures drawn in the current pass. Render sets it from the screen;
     // printing raises it to print resolution for the duration.
@@ -75,7 +81,9 @@ public partial class RichEditor
         double rh = double.IsFinite(h) && h > 0 ? h : 1;
         int pw = (int)Math.Clamp(Math.Ceiling(rw * scale), 1, ImageDisplayCache.MaxDisplayDim);
         int ph = (int)Math.Clamp(Math.Ceiling(rh * scale), 1, ImageDisplayCache.MaxDisplayDim);
-        return _displayImages.Get(rawBytes, cached, pw, ph);
+        return _printImages != null
+            ? _printImages.Get(rawBytes, _displayImages.CachedFor(rawBytes) ?? cached, pw, ph)
+            : _displayImages.Get(rawBytes, cached, pw, ph);
     }
 
     // The picture's natural size in DIPs: from the header when the format is one ImageInfo reads, else from a
@@ -243,8 +251,8 @@ public partial class RichEditor
         if (anchor == null) return;
 
         PushUndo();
-        double w = double.IsNaN(ib.Width) ? (NaturalSize(ib)?.Width ?? 16) : ib.Width;
-        double h = double.IsNaN(ib.Height) ? (NaturalSize(ib)?.Height ?? 16) : ib.Height;
+        var (w, h) = ScaleBase(ib.Width, ib.Height, () => NaturalSize(ib)); // a side not set follows the other
+        if (w <= 0 || h <= 0) (w, h) = (ib.Width > 0 ? ib.Width : 16, ib.Height > 0 ? ib.Height : 16);
         double avail = FindCell(anchor) is { } loc ? CellContentWidth(loc.tb, loc.r, loc.c) - CellParaLeft(anchor)
             : Bounds.Width > 60 ? ContentLayoutWidth - 40 : 600; // not laid out yet: the same fallback the table sizing uses
         double maxW = Math.Max(40, Math.Min(avail, 240));

@@ -313,13 +313,13 @@ public class LayoutCacheBoundTests
         finally { host.Close(); }
     }
 
-    // A visible table draws every cell; its cells are one frame's working set and must all survive the trim,
-    // or each caret blink would shape them again.
+    // The cells of a wide table on the screen are one frame's working set and must all survive the trim, or each caret
+    // blink would shape them again. (Rows off the screen are not drawn, since round 37: 400 rows of one column used to do.)
     [AvaloniaFact]
     public void ATrim_NeverEvictsWhatTheFrameDrawingItUsed()
     {
-        var tb = new TableBlock(400, 1);
-        for (int r = 0; r < 400; r++) tb.Cells[r][0].Para.Inlines.Add(new Run { Text = $"cell {r}" });
+        var tb = new TableBlock(60, 20);
+        for (int r = 0; r < 60; r++) for (int c = 0; c < 20; c++) tb.Cells[r][c].Para.Inlines.Add(new Run { Text = $"{r}" });
         var doc = new FlowDocument();
         doc.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "before" } } });
         doc.Blocks.Add(tb);
@@ -328,7 +328,11 @@ public class LayoutCacheBoundTests
         {
             host.Editor.InvalidateVisual();
             host.Frame();
-            Assert.True(host.Editor.LayoutCacheCount >= 400, $"{host.Editor.LayoutCacheCount} layouts after drawing a 400-cell table");
+            Assert.True(host.Editor.LayoutCacheCount >= 600, $"{host.Editor.LayoutCacheCount} layouts after drawing a table of 1,200 cells");
+            int built = host.Editor.LayoutsBuilt;
+            host.Editor.InvalidateVisual();
+            host.Frame();
+            Assert.Equal(built, host.Editor.LayoutsBuilt);
         }
         finally { host.Close(); }
     }

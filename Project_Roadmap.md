@@ -10,8 +10,13 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
 
 ---
 
-## ✅ 현재 상태 (2026-12-22)
+## ✅ 현재 상태 (2026-12-23)
 
+- **전수조사(라운드 37)에서 찾은 결함과 성능 수정**(2026-12-23, 미릴리스 — 공개 API 변경 없음): 목록·상태는 [`docs/audit-2026-12-23.md`](docs/audit-2026-12-23.md), 겪던 일은 CHANGELOG `[Unreleased]`.
+  규칙이 된 것: ① 선택 위에 친 글자는 새 Undo 단계(`PushUndoTyping`), 새 역사는 `StartNewHistory`. ② 표 블록 캐럿에서 글을 넣는 명령은 먼저 `DismissBlockCaret`. ③ 높이는 내용 서명과 폭만의 함수라
+  Undo/Redo·`NotifyDocumentChanged`가 넘겨받는다(`_carriedHeights`) — 높이에 영향을 주는 속성을 더하면 `ParagraphSig`에 꼭 넣을 것. ④ 셀 그리기도 화면 밖을 건너뛴다(`OutsideDrawn`, 캐럿이 있는 셀은 예외) —
+  그리면서 등록하는 자리(`_nestedTableRects`, `_cellImageRects` 등)는 화면 근처 것만 있다. ⑤ HTML 그림은 크기만 읽고 디코드를 남기지 않는다. ⑥ 인쇄용 그림은 따로 풀고 버린다(`_printImages`).
+  테스트 `Round37*Tests`, `LocalImagePathTests`. 화면에서 직접 확인은 아직.
 - **HTML 줄바꿈의 서식 · 문서를 연 뒤의 툴바와 스크롤**(2026-12-22, 미릴리스 — 공개 API 변경 없음): 실기 확인에서 찾았다. ① `<br>`과 `<li>` 안 블록 사이 줄바꿈이 둘레의 글자
   서식을 받지 않아 큰 글자 문단의 줄 머리 커서가 10pt로 보였다. 빈 줄도 제 크기를 지킨다(`DropClosingBreak`가 그 줄바꿈을 비워 쓴다). ② 문서를 넣어도 `StatusChanged`가 오지 않아
   툴바가 앞 문서의 값에 머물렀다. ③ `RichEditorView`가 앞 문서의 스크롤 자리에 남았다(`DocumentOpened`, Undo/Redo 제외). 포트도 ①·③을 같이 고쳤다. 테스트 `LineBreakFormatTests` 11건.
@@ -272,6 +277,7 @@ G2(문단 순회 워커 재귀화) · 1.0 준비 P1~P5(상호작용 테스트 �
 ## 🎯 남은 일
 
 **0. 지금 열린 것 (2026-12-19)**
+- **전수조사(라운드 37)의 남은 것**(2026-12-23): 결정할 것 7가지(7절)와 눈·실기로 볼 것(위 "처리 현황")은 [`docs/audit-2026-12-23.md`](docs/audit-2026-12-23.md). 포트(WinUIRichEditor) 대조는 아직 — 화면을 뺀 코드 결함은 대부분 같은 뿌리일 수 있다.
 - **다음 릴리스(1.5.0) 시점**: `[Unreleased]`에 12-17~12-19 고침이 쌓였다(두 레포). 낼지·언제는 사용자 결정.
 - **할 일(감사 후속 중기 리팩토링 잔여)**: `RichEditor` 상호작용 상태 분리는 포인터 제스처까지 끝(2026-12-17, 위 현재 상태). 테스트 `BindingFlags.NonPublic`→`internal` 전환은 끝(2026-12-17, 위 현재 상태). (`RtfDocumentFormatter`/`HtmlDocumentFormatter` Writer 분할·`InteractionHost` 자동 정리는 P2에서 완료.)
 

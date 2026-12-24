@@ -113,15 +113,9 @@ public partial class RichEditor
             foreach (var p in CellBlockParagraphs(cells)) Covered(p, 0, int.MaxValue);
         else if (_selectionStart.Paragraph != null && _selectionEnd.Paragraph != null && _selectionStart.CompareTo(_selectionEnd) != 0)
         {
-            TextPointer s = _selectionStart, e = _selectionEnd;
-            if (s.CompareTo(e) > 0) (s, e) = (e, s);
-            bool inRange = false;
-            foreach (var p in GetAllParagraphsInOrder())
-            {
-                if (ReferenceEquals(p, s.Paragraph)) inRange = true;
-                if (inRange) Covered(p, ReferenceEquals(p, s.Paragraph) ? s.Offset : 0, ReferenceEquals(p, e.Paragraph) ? e.Offset : int.MaxValue);
-                if (ReferenceEquals(p, e.Paragraph)) break;
-            }
+            // What the style will be applied to, by the same walk: with one of its own, the cells of an inline table before the
+            // selection's start in its paragraph counted here and were never styled, so bold did not turn off (round 37).
+            foreach (var c in new TextRange(_selectionStart, _selectionEnd).Covered()) Covered(c.Paragraph, c.From, c.To);
         }
         else if (_caretPosition.Paragraph is { } cp)
         {
@@ -148,26 +142,25 @@ public partial class RichEditor
     private static readonly double[] FontSizeLadder =
         { 8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 56, 72, 96 };
 
-    /// <summary>Bumps the font size to the next larger step on the standard ladder (based on the caret size).</summary>
+    /// <summary>Bumps the font size to the next larger step on the standard ladder, each size in the selection from its own.</summary>
     public void IncreaseFontSize() => StepFontSize(+1);
-    /// <summary>Drops the font size to the next smaller step on the standard ladder (based on the caret size).</summary>
+    /// <summary>Drops the font size to the next smaller step on the standard ladder, each size in the selection from its own.</summary>
     public void DecreaseFontSize() => StepFontSize(-1);
 
-    private void StepFontSize(int dir)
+    // Run by run: one size for the whole selection, a step from the caret's, made 20 pt text beside 10 pt smaller with
+    // "larger" (round 37).
+    private void StepFontSize(int dir) => ApplyStyleToSelection(r =>
     {
-        double cur = GetCaretFormat().FontSize;
-        double target;
-        if (dir > 0)
-        {
-            target = FontSizeLadder[^1];
-            foreach (var v in FontSizeLadder) if (v > cur + 0.01) { target = v; break; }
-        }
-        else
-        {
-            target = FontSizeLadder[0];
-            for (int i = FontSizeLadder.Length - 1; i >= 0; i--) if (FontSizeLadder[i] < cur - 0.01) { target = FontSizeLadder[i]; break; }
-        }
-        SetFontSize(target);
+        double cur = DrawnRunSize(r, DefaultFontSize), next = NextFontSize(cur, dir);
+        if (next != cur) r.FontSize = next;
+    });
+
+    // The ladder's next size; a size past its end stays (120 pt "larger" went down to 96).
+    internal static double NextFontSize(double cur, int dir)
+    {
+        if (dir > 0) { foreach (var v in FontSizeLadder) if (v > cur + 0.01) return v; }
+        else for (int i = FontSizeLadder.Length - 1; i >= 0; i--) if (FontSizeLadder[i] < cur - 0.01) return FontSizeLadder[i];
+        return cur;
     }
     /// <summary>Sets the foreground brush of the current selection (or the caret run); pass <see langword="null"/>
     /// to clear back to the automatic default (<see cref="DefaultForeground"/> — matters for dark-theme hosts, where a
@@ -658,12 +651,24 @@ public partial class RichEditor
         ApplyHyperlinkFromDialog(url, targetRun);
     }
 
+    // The address meant by what is in the link dialog, which opens with "https://" typed: an address pasted after that has
+    // two schemes, one pasted over it may have none ("www.…" was a link that opened nothing), and as it opened it is none.
+    private static string DialogAddress(string typed)
+    {
+        const string prefix = "https://";
+        typed = typed.Trim();
+        if (typed.StartsWith("www.", StringComparison.OrdinalIgnoreCase)) return prefix + typed;
+        if (!typed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return typed;
+        string rest = typed[prefix.Length..].TrimStart();
+        return rest.Length == 0 || System.Text.RegularExpressions.Regex.IsMatch(rest, @"^([a-zA-Z][a-zA-Z0-9+.\-]*://|mailto:)") ? rest : typed;
+    }
+
     // The link dialog's OK: the selection, the caret's word, or the clicked link gets the link. With none — a blank
     // spot — the address itself goes in as the link's text, as Word does: arming a link for "the next typed text"
     // showed nothing at all, so the inserted link looked lost (live check, 2026-09-14; the port does the same).
     internal void ApplyHyperlinkFromDialog(string url, Run? targetRun)
     {
-        url = url.Trim();
+        url = DialogAddress(url);
         if (url.Length == 0) return;
         // OK on the unchanged address with nothing selected is not an edit: it re-applied the same link to the caret's
         // word — an undo step that undid nothing, and a modified document.

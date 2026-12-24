@@ -182,6 +182,10 @@ public partial class RichEditor
             return;
         }
 
+        // The wheel button and the back and forward ones are not the editor's: each moved the caret and dropped the selection.
+        if (e.GetCurrentPoint(this).Properties.PointerUpdateKind is PointerUpdateKind.MiddleButtonPressed
+            or PointerUpdateKind.XButton1Pressed or PointerUpdateKind.XButton2Pressed) return;
+
         // "Draw table" mode: start the rubber-band instead of normal caret/selection handling. Clamp to
         // the editor's bounds so the rubber-band (and the table sized from it) never extend past the
         // visible content area — otherwise the preview is clipped while the released size isn't (mismatch).
@@ -885,11 +889,24 @@ public partial class RichEditor
         base.OnTextInput(e);
         if (IsReadOnly) return;
         if (string.IsNullOrEmpty(e.Text)) return;
+        EnsureCaret(createDocument: true);
+        if (Document == null) return; // nothing to type into, and nothing modified
         _selectedBlock = null;
         _caretBlock = null;
         PushUndoTyping(); // coalesce consecutive keystrokes into one undo checkpoint
         TypeText(e.Text);
         e.Handled = true;
+    }
+
+    // What is typed needs a document and a caret. An editor nobody gave a document (the README's first example), or one
+    // focused with Tab and never clicked, dropped every letter and called itself modified (round 37). A host that set
+    // the document to null has none open, and keeps it so.
+    private void EnsureCaret(bool createDocument)
+    {
+        if (IsReadOnly) return;
+        if (Document == null && createDocument && !IsSet(DocumentProperty)) Document = new FlowDocument();
+        if (Document != null && _caretPosition.Paragraph == null && GetAllParagraphsInOrder().FirstOrDefault() is { } first)
+            SetCaretCollapsed(first, 0);
     }
 
     // Runs a matched command shortcut from the central table. Copy/Cut/Paste/SelectAll/Undo are
@@ -972,6 +989,19 @@ public partial class RichEditor
             or PointerGesture.GestureKind.ResizeColumn or PointerGesture.GestureKind.ResizeRow)
             _gesture.Reset();
 
+        // Not for a key that deletes: with no caret to be seen there is nothing it was aimed at.
+        if (e.Key is not (Key.Delete or Key.Back)) EnsureCaret(createDocument: e.Key == Key.Enter || (e.Key == Key.V && ctrl));
+
+        // Escape ends a drag of text, a picture or a table with nothing moved, as everywhere; the button coming up then
+        // drops nothing (round 37).
+        if (e.Key == Key.Escape && (_gesture.DraggedObject != null || _gesture.IsTextDrag))
+        {
+            CancelObjectDrag();
+            CancelTextDrag();
+            e.Handled = true;
+            return;
+        }
+
         // Escape abandons an armed/in-progress "draw table" mode.
         if (e.Key == Key.Escape && _pendingTableDraw != null) { CancelTableDraw(); e.Handled = true; return; }
 
@@ -987,7 +1017,9 @@ public partial class RichEditor
             bool copyOrAll = ctrl && (e.Key == Key.C || e.Key == Key.A || e.Key == Key.F); // + Find: it only reads
             if (e.Key == Key.F3) { if (AllowFindReplace && FindAgain(shift)) e.Handled = true; return; }
             bool cellBlock = e.Key == Key.F5; // selects a cell, which Ctrl+C then copies as a 1×1 table
-            if (!nav && !copyOrAll && !cellBlock) { e.Handled = true; return; }
+            // Any other key is the host's: marked handled, a dialog's Cancel never saw Esc, nor the window its F1 or
+            // Ctrl+P, while the focus was in the text (round 37).
+            if (!nav && !copyOrAll && !cellBlock) return;
         }
 
         // A Ctrl chord with an object selected — a picture or an inline or nested table — lets go of it, as on the WinUI
@@ -1059,10 +1091,7 @@ public partial class RichEditor
             // start of the one after it). Without this the caret kept whatever position it held when the
             // block caret was set, so a letter typed with the caret sitting after a table went back into
             // the table's last cell.
-            var dismissed = _caretBlock;
-            _caretBlock = null;
-            MoveCaretToBlockNeighbor(dismissed, before: !_caretBlockAfter);
-            InvalidateVisual();
+            DismissBlockCaret();
         }
 
         // Any key other than the deletion keys cancels a block-image selection — except Ctrl
@@ -1217,6 +1246,18 @@ public partial class RichEditor
             }
         }
 
+        // An arrow leaves a selection at that end of it, as everywhere else. It moved on from the caret: past the end, or
+        // into the middle of what was selected (round 37).
+        if (e.Key is Key.Left or Key.Right && !shift
+            && _selectionStart.Paragraph != null && _selectionEnd.Paragraph != null && _selectionStart.CompareTo(_selectionEnd) != 0)
+        {
+            var edge = (_selectionStart.CompareTo(_selectionEnd) < 0) == (e.Key == Key.Left) ? _selectionStart : _selectionEnd;
+            _caretPosition = new TextPointer(edge.Paragraph, edge.Offset) { AtLineEnd = edge.AtLineEnd };
+            ApplyCaretSelection(shift: false);
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.Left)
         {
             // At a paragraph start, step onto an adjacent image/table as a block caret (from its right = "after").
@@ -1277,7 +1318,7 @@ public partial class RichEditor
             if (_caretPosition.Paragraph?.Parent is TableCell ucell && !ReferenceEquals(ucell.Para, _caretPosition.Paragraph))
             {
                 double tyc = Math.Max(0, _lastCaretPoint.Y - Math.Max(8, _lastCaretHeight) - 2);
-                _caretPosition = GetPositionFromPoint(new Point(_lastCaretPoint.X, tyc));
+                CrossVertically(tyc, down: false, shift);
                 ApplyCaretSelection(shift); e.Handled = true; return;
             }
             // HWP: ↑ out of the first row lands in the paragraph BEFORE the table, not on a block caret
@@ -1293,20 +1334,9 @@ public partial class RichEditor
             // In a (possibly tall) cell, step just above the cell's top edge so the move always clears
             // it into the row above; outside a cell, a small fixed step is enough.
             double ty = CaretCellRect() is { } upCell ? upCell.Top - 2 : Math.Max(0, _lastCaretPoint.Y - 20);
-            if (!shift && BlockAtY(ty) is { } ub && !CaretInBlock(ub))
-            {
-                // HWP: ↑ arriving at a table steps INTO its last row (the column under the caret's x).
-                // An image has no text to enter, so it keeps the block caret (editable mode only).
-                if (ub is TableBlock utb && TryEnterTableRow(utb, firstRow: false))
-                { ApplyCaretSelection(shift); InvalidateVisual(); e.Handled = true; return; }
-                if (!IsReadOnly)
-                {
-                    _caretBlock = ub; _caretBlockAfter = true; // entering a block from below
-                    ResetCaretBlink(); InvalidateVisual(); e.Handled = true; return;
-                }
-            }
-            _caretPosition = GetPositionFromPoint(new Point(_lastCaretPoint.X, ty));
-            ApplyCaretSelection(shift);
+            if (CrossVertically(ty, down: false, shift)) ApplyCaretSelection(shift);
+            else ResetCaretBlink();
+            InvalidateVisual();
             e.Handled = true;
             return;
         }
@@ -1323,7 +1353,7 @@ public partial class RichEditor
             if (_caretPosition.Paragraph?.Parent is TableCell dcell && !ReferenceEquals(LastParaOf(dcell), _caretPosition.Paragraph))
             {
                 double tyc = _lastCaretPoint.Y + Math.Max(8, _lastCaretHeight) + 2;
-                _caretPosition = GetPositionFromPoint(new Point(_lastCaretPoint.X, tyc));
+                CrossVertically(tyc, down: true, shift);
                 ApplyCaretSelection(shift); e.Handled = true; return;
             }
             // HWP: ↓ out of the last row lands in the paragraph AFTER the table, not on a block caret
@@ -1342,21 +1372,9 @@ public partial class RichEditor
             double ty = CaretCellRect() is { } dnCell ? dnCell.Bottom + 2
                 : _caretPosition.Paragraph is { } dnPara && NextBlockTop(dnPara) is { } nextTop ? nextTop + 2
                 : _lastCaretPoint.Y + 30;
-            if (!shift && BlockAtY(ty) is { } db && !CaretInBlock(db))
-            {
-                // HWP: ↓ arriving at a table steps INTO its first row (the column under the caret's x)
-                // rather than parking on the block caret beside it — from which a second ↓ then skipped
-                // the whole table. An image has no text to enter, so it keeps the block caret (editable mode only).
-                if (db is TableBlock dtb && TryEnterTableRow(dtb, firstRow: true))
-                { ApplyCaretSelection(shift); InvalidateVisual(); e.Handled = true; return; }
-                if (!IsReadOnly)
-                {
-                    _caretBlock = db; _caretBlockAfter = false; // entering a block from above
-                    ResetCaretBlink(); InvalidateVisual(); e.Handled = true; return;
-                }
-            }
-            _caretPosition = GetPositionFromPoint(new Point(_lastCaretPoint.X, ty));
-            ApplyCaretSelection(shift);
+            if (CrossVertically(ty, down: true, shift)) ApplyCaretSelection(shift);
+            else ResetCaretBlink();
+            InvalidateVisual();
             e.Handled = true;
             return;
         }
@@ -1514,12 +1532,7 @@ public partial class RichEditor
                 // renders multi-line paragraphs) instead of a paragraph split.
                 if (shift)
                 {
-                    if (_selectionStart != _selectionEnd) DeleteSelectionCore();
-                    TryInsertTextCore(_caretPosition.Paragraph!, "\n", _caretPosition.Offset);
-                    _caretPosition.Offset++;
-                    _selectionStart = new TextPointer(_caretPosition.Paragraph, _caretPosition.Offset);
-                    _selectionEnd = new TextPointer(_caretPosition.Paragraph, _caretPosition.Offset);
-                    MarkTextChanged();
+                    TypeText("\n"); // typed like any character: it takes a format picked and not typed yet
                     ResetCaretBlink(); InvalidateVisual(); e.Handled = true; return;
                 }
                 var p = _caretPosition.Paragraph;
@@ -1659,6 +1672,17 @@ public partial class RichEditor
         _caretPosition = new TextPointer(target, off);
         _selectionStart = new TextPointer(target, off);
         _selectionEnd = new TextPointer(target, off);
+    }
+
+    // The block caret stands for the end of the paragraph before the block, or the start of the one after it: whatever is
+    // typed, pasted or inserted goes there. Only typing did; the rest went where the text caret had been before — in the
+    // table's last cell, as a rule (round 37).
+    private void DismissBlockCaret()
+    {
+        if (_caretBlock is not { } dismissed) return;
+        _caretBlock = null;
+        MoveCaretToBlockNeighbor(dismissed, before: !_caretBlockAfter);
+        InvalidateVisual();
     }
 
     private void SetCaretCollapsed(Paragraph p, int off)
@@ -1804,7 +1828,10 @@ public partial class RichEditor
                     else
                     {
                         int e = Math.Min(s + lines[i].Length, len);
-                        while (e > s && char.IsWhiteSpace(plain[e - 1])) e--; // soft-wrap/newline trailing ws
+                        // Only a WRAP leaves its spaces hanging past the line. Trimmed from a line that ends of itself, End
+                        // stopped before a space just typed, and the next word was typed against the last (round 37).
+                        if (e > s && plain[e - 1] == '\n') e--;
+                        else if (i + 1 < lines.Count) while (e > s && char.IsWhiteSpace(plain[e - 1])) e--;
                         target = e;
                         // A line that wraps with no whitespace to trim (a long unbroken word) ends ON the
                         // boundary offset, which is also the next line's first offset. Without affinity the
@@ -1859,6 +1886,34 @@ public partial class RichEditor
         bool landedAtLineEnd = idx >= nextStart;
         if (landedAtLineEnd) idx = nextStart;
         _caretPosition = new TextPointer(p, Math.Clamp(idx, 0, len)) { AtLineEnd = landedAtLineEnd };
+        return true;
+    }
+
+    // ↑/↓ out of the caret's paragraph, keeping its x: to the first place above or below it, looking from `y` on. One
+    // look was not enough: under a wide space, in a line taller than the step, or (extending a selection) just past a
+    // table or picture, the paragraph nearest to `y` is still the caret's own, and the key did nothing (round 37).
+    // False when the caret became a block caret, which moves no text caret. At the document's end the caret stays on
+    // its line.
+    private bool CrossVertically(double y, bool down, bool shift)
+    {
+        var from = _caretPosition;
+        double x = _lastCaretPoint.X, last = down ? Math.Max(y, Bounds.Height) : 0;
+        for (double at = y; ; at += down ? 8 : -8)
+        {
+            if (!shift && BlockAtY(at) is { } b && !CaretInBlock(b))
+            {
+                // HWP: arriving at a table steps INTO its nearest row (the column under the caret's x) rather than parking
+                // on the block caret beside it — from which a second ↓ then skipped the whole table. An image has no text
+                // to enter, so it keeps the block caret (editable mode only).
+                if (b is TableBlock tb && TryEnterTableRow(tb, firstRow: down)) return true;
+                if (!IsReadOnly) { _caretBlock = b; _caretBlockAfter = !down; return false; }
+            }
+            var hit = GetPositionFromPoint(new Point(x, at));
+            if (hit.Paragraph != null && !ReferenceEquals(hit.Paragraph, from.Paragraph)
+                && (down ? hit.CompareTo(from) > 0 : hit.CompareTo(from) < 0)) { _caretPosition = hit; return true; }
+            if (down ? at >= last : at <= last) break;
+        }
+        _caretPosition = GetPositionFromPoint(new Point(x, y));
         return true;
     }
 

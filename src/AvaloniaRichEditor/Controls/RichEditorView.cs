@@ -148,6 +148,10 @@ public partial class RichEditorView : UserControl
     {
         // The View is the full host, so its toolbar carries everything: page/zoom + file actions.
         Editor.ViewMode = RichEditorViewMode.Page; // the view shows pages; a bare editor reflows
+        // Ctrl+wheel, on its way down to the page: on the way up the scroller has taken the wheel already wherever it had
+        // room to scroll, so a long document scrolled instead of zooming (round 37).
+        AddHandler(PointerWheelChangedEvent, (_, e) => { if (e.KeyModifiers.HasFlag(KeyModifiers.Control)) OnPointerWheelChanged(e); },
+            Avalonia.Interactivity.RoutingStrategies.Tunnel);
         // Level before Target: a toolbar without a target builds no strip, so the strip is built once, at Maximum.
         Toolbar = new RichEditorToolbar { ToolbarLevel = ToolbarLevel.Maximum, Target = Editor };
         // Zoom is view-level here (a LayoutTransform around the editor), so the toolbar's zoom combo is
@@ -323,7 +327,7 @@ public partial class RichEditorView : UserControl
     {
         if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
-            ZoomToPercent(ZoomFactor + (e.Delta.Y > 0 ? 0.1 : -0.1));
+            if (e.Delta.Y != 0) ZoomToPercent(ZoomFactor + (e.Delta.Y > 0 ? 0.1 : -0.1));
             e.Handled = true;
             return;
         }

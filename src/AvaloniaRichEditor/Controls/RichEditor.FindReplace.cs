@@ -71,7 +71,7 @@ public partial class RichEditor
                 if (idx < 0) break;
                 total++;
                 if (selIsMatch && ReferenceEquals(p, s.Paragraph) && idx == s.Offset) current = total;
-                from = idx + 1;
+                from = idx + q.Length; // as Next and Replace All go: "aa" is in "aaaa" twice
             }
         }
         return (current, total);
@@ -157,7 +157,10 @@ public partial class RichEditor
         else if (selMatches)
         {
             PushUndo();
-            ReplaceSelectionText(normalized);
+            ReplaceLocalText(ms.Paragraph!, ms.Offset, query.Length, normalized);
+            _caretPosition = new TextPointer(ms.Paragraph, ms.Offset + normalized.Length);
+            CollapseSelectionToCaret();
+            MarkTextChanged();
             // The next match's SelectMatch remeasures; with none left (the only match was just replaced) nothing did.
             ResetCaretBlink();
         }
@@ -201,9 +204,7 @@ public partial class RichEditor
                 int curPos = idx + delta;
                 if (!AlreadyReads(plain, idx, query, normalized))
                 {
-                    DeleteLocalText(p, curPos, query.Length);
-                    if (normalized.Length > 0)
-                        TryInsertTextCore(p, normalized, curPos);
+                    ReplaceLocalText(p, curPos, query.Length, normalized);
                 }
                 delta += normalized.Length - query.Length;
                 lastPara = p;
@@ -297,16 +298,25 @@ public partial class RichEditor
         InvalidateVisual();
     }
 
-    private void ReplaceSelectionText(string replacement)
+    // Puts `replacement` in the place of `length` characters of `p` — in the run the first of them is in, so it takes that
+    // one's format and link, as in Word. Deleted first and typed again, it took the format of the text BEFORE it: a bold
+    // word came back plain and a word in a link left it (round 37).
+    private void ReplaceLocalText(Paragraph p, int index, int length, string replacement)
     {
-        DeleteSelectionCore();
-        // The model's line break is '\n', as TypeText normalizes: a host's "\r\n" left a raw '\r' in the run.
-        if (replacement != null) replacement = NormalizeLineBreaks(replacement);
-        if (!string.IsNullOrEmpty(replacement) && _caretPosition.Paragraph != null)
+        int pos = 0;
+        foreach (var inl in p.Inlines)
         {
-            TryInsertTextCore(_caretPosition.Paragraph, replacement, _caretPosition.Offset);
-            _caretPosition.Offset += replacement.Length;
+            int len = InlineLen(inl);
+            if (index < pos + len)
+            {
+                if (inl is not Run run) break; // the match starts with an object (U+FFFC): there is no format to take
+                run.Text = run.Text!.Insert(index - pos, replacement);
+                DeleteLocalText(p, index + replacement.Length, length);
+                return;
+            }
+            pos += len;
         }
-        CollapseSelectionToCaret();
+        DeleteLocalText(p, index, length);
+        if (replacement.Length > 0) TryInsertTextCore(p, replacement, index);
     }
 }

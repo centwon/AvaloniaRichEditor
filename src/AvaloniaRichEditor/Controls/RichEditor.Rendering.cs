@@ -112,7 +112,7 @@ public partial class RichEditor
             _measuredHeight = Math.Max(MinHeight, FiniteExtent(MeasureContentHeight(w)));
             return new Size(w, _measuredHeight);
         }
-        finally { _trustLayoutCache = false; } // never leak the trusted state past this measure pass
+        finally { _trustLayoutCache = false; _carriedHeights = null; } // never leak the trusted state past this measure pass
     }
 
     // Every size and margin a document states is finite — the JSON reader refuses 1e400 — but two of them can add
@@ -466,6 +466,30 @@ public partial class RichEditor
         }
     }
 
+    // The part of the document the current walk draws, for the cells of its tables: a table was drawn whole whenever any of
+    // it showed, so each caret blink and scroll step redrew every cell of it — 71 ms a frame at 4,000 cells (round 37). A
+    // cell, or a block in one, outside it is stepped over by its height; the ones the caret is in are drawn wherever they
+    // are, as top-level blocks are.
+    private double _drawTop, _drawBottom;
+    private bool OutsideDrawn(double top, double bottom) => bottom < _drawTop - 2 || top > _drawBottom + 2;
+    private bool HoldsCaret(Block b) => _caretPosition?.Paragraph is { } p && IsWithin(p, b);
+
+    // The selection's paragraphs, kept from one paint to the next: with a large document all selected, collecting them was
+    // most of every caret blink (54 ms and 22 MB at 16,000 paragraphs, round 37). Good as long as the layouts are.
+    private Dictionary<Paragraph, (int From, int To)>? _selectedParagraphs;
+    private (Paragraph Start, int From, Paragraph End, int To) _selectedParagraphsOf;
+
+    private Dictionary<Paragraph, (int From, int To)> SelectedParagraphs(TextPointer start, TextPointer end)
+    {
+        var of = (start.Paragraph!, start.Offset, end.Paragraph!, end.Offset);
+        if (_trustLayoutCache && _selectedParagraphs != null && _selectedParagraphsOf == of) return _selectedParagraphs;
+        var parts = new Dictionary<Paragraph, (int From, int To)>();
+        foreach (var c in new TextRange(start, end).Covered())
+            if (c.To > c.From) parts[c.Paragraph] = (c.From, c.To);
+        _selectedParagraphsOf = of;
+        return _selectedParagraphs = parts;
+    }
+
     // Page view replays this once per visible page under a clip+translation, with the page's
     // document slice as the cull window; the continuous mode calls it once with the viewport.
     // chrome=false (print/export rendering) draws content only: no selection highlights, caret
@@ -478,7 +502,7 @@ public partial class RichEditor
         // it left its edge as a 1-px line on this page and its selection frame in the room it left (2026-11-08).
         bool oneOfPages = onlyBlockIndex < 0 && (IsPaged || !chrome); // print paginates a continuous document too
         _pageBottomLines.Clear();
-        bool OnOtherPage(double top, double bottom) => onlyBlockIndex < 0 && IsPaged && (top >= visBottom - 0.5 || bottom <= visTop + 0.5);
+        bool OnOtherPage(double top, double bottom) => oneOfPages && (top >= visBottom - 0.5 || bottom <= visTop + 0.5);
         TextPointer? selStart = null, selEnd = null;
         Dictionary<Paragraph, (int From, int To)>? selectedParagraphs = null;
         int selCmp = _selectionStart.Paragraph != null && _selectionEnd.Paragraph != null
@@ -490,10 +514,11 @@ public partial class RichEditor
             // The part of each paragraph that Delete and Copy take (TextRange.Covered): a host whose inline table holds
             // an endpoint is lit only on the selected side of the table. Lit from the start's paragraph to the end's in
             // document order, the cells and host text a selection into an inline table did not cover were lit too.
-            selectedParagraphs = new Dictionary<Paragraph, (int From, int To)>();
-            foreach (var c in new TextRange(selStart, selEnd).Covered())
-                if (c.To > c.From) selectedParagraphs[c.Paragraph] = (c.From, c.To);
+            selectedParagraphs = SelectedParagraphs(selStart, selEnd);
         }
+        else if (chrome) { _selectedParagraphs = null; _selectedParagraphsOf = default; }
+        // A single block walked for its caret (ResolveOffscreenCaret) draws nothing that shows.
+        (_drawTop, _drawBottom) = onlyBlockIndex >= 0 ? (double.PositiveInfinity, double.NegativeInfinity) : (visTop, visBottom);
 
         double yOffset = 0;
         double listIndent = 10;
@@ -614,8 +639,10 @@ public partial class RichEditor
 
                 var tableBox = new Rect(startX, tableTop, tl.TableWidth, tl.TotalHeight);
 
+                var caretCell = _caretPosition?.Paragraph is { } caretPara ? CellOf(tb, caretPara) : null;
                 foreach (var (r, c, rect) in tl.AnchorRects)
                 {
+                    if (OutsideDrawn(rect.Y, rect.Bottom) && !(caretCell is { } at && at.r == r && at.c == c)) continue;
                     var cell = tb.Cells[r][c];
                     double innerW = Math.Max(10, rect.Width - 10);
 
@@ -911,6 +938,14 @@ public partial class RichEditor
                 double pl = CellParaLeft(para);
                 double px = ox + pl;
                 double pw = Math.Max(10, innerW - pl);
+                double paraH = ParagraphHeight(para, pw);
+                if (OutsideDrawn(blkY, blkY + paraH) && !HoldsCaret(para))
+                {
+                    if (para.ListType == ListKind.None) numbering.Reset();
+                    else for (int n = HardLineBreaks(para) + 1; n > 0; n--) numbering.Next(para); // as the top-level walk
+                    by += paraH;
+                    continue;
+                }
                 bool blkPreedit = chrome && _caretPosition != null && _caretPosition.Paragraph == para && !string.IsNullOrEmpty(_preeditText);
                 var layout = blkPreedit
                     ? BuildTextLayout(para, pw, _caretPosition!.Offset, _preeditText)
@@ -966,7 +1001,7 @@ public partial class RichEditor
                 // same selection overlay + resize handle as a top-level block image, registered in
                 // document coordinates so the shared resize/hit-test paths work unchanged.
                 var (iw, ih) = CellImageSize(cimg, innerW);
-                if (PictureToDraw(cimg, iw, ih) is { } bmp)
+                if (!OutsideDrawn(blkY, blkY + ih) && PictureToDraw(cimg, iw, ih) is { } bmp)
                 {
                     var ir = new Rect(ox, blkY, iw, ih);
                     DrawPicture(context, bmp, ir);
@@ -1006,8 +1041,10 @@ public partial class RichEditor
                 numbering.Reset();
                 // P4-2b: a nested table. Draws the grid + recurses into each nested cell, registering
                 // row/column resize handles like a top-level table (no selected-table affordance yet).
-                DrawNestedTable(context, nt, ox, blkY, chrome, selectedParagraphs, selStart, selEnd, ref caretPoint, ref caretHeight);
-                by += LayoutTable(nt, ox, blkY).TotalHeight;
+                double tableH = LayoutTable(nt, ox, blkY).TotalHeight;
+                if (!OutsideDrawn(blkY, blkY + tableH) || HoldsCaret(nt))
+                    DrawNestedTable(context, nt, ox, blkY, chrome, selectedParagraphs, selStart, selEnd, ref caretPoint, ref caretHeight);
+                by += tableH;
             }
         }
     }
@@ -1050,8 +1087,10 @@ public partial class RichEditor
         // without this a nested (or inline) table never showed the cell-block chrome, so selecting one
         // (by drag, or by staged Ctrl+A) looked like nothing had happened in near-empty cells.
         var cellBlock = chrome ? SelectedCellRange(tb) : null;
+        var caretCell = _caretPosition?.Paragraph is { } caretPara ? CellOf(tb, caretPara) : null;
         foreach (var (r, c, rect) in tl.AnchorRects)
         {
+            if (OutsideDrawn(rect.Y, rect.Bottom) && !(caretCell is { } at && at.r == r && at.c == c)) continue;
             var cell = tb.Cells[r][c];
             if (cell.Background != null) context.FillRectangle(cell.Background, rect);
             context.DrawRectangle(null, GrayBorderPen, rect);

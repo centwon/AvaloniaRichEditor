@@ -174,7 +174,7 @@ public partial class RichEditor
         {
             _caretTimer.Stop();
             _isCaretVisible = ShowCaretWhenReadOnly; // a viewer's caret, when asked for, stays on (no blink)
-            _undoManager.Clear();
+            StartNewHistory();
             _caretBlock = null;
             CancelAllInteractiveModes();
         }

@@ -388,6 +388,8 @@ public partial class RichEditor
             // Print resolution for pictures on the page (the bitmap page, the vector PDF, the print dialog) —
             // the screen's scale would print them at screen sharpness.
             double screenScale = _imagePixelScale;
+            bool ownImages = _printImages == null; // a single page; SavePdf keeps one cache for all of its pages
+            _printImages ??= new ImageDisplayCache();
             _imagePixelScale = Math.Max(screenScale, PrintImageDpi / 96.0);
             _onPaper = true; // automatic text is black on the paper (see AutoForeground)
             try
@@ -399,7 +401,7 @@ public partial class RichEditor
                 using (ctx.PushTransform(Avalonia.Matrix.CreateTranslation(PagePadLeft, PagePadTop - sliceTop)))
                     FlushPageBottomLines(ctx);
             }
-            finally { _imagePixelScale = screenScale; _onPaper = false; }
+            finally { _imagePixelScale = screenScale; _onPaper = false; if (ownImages) _printImages = null; }
         }
         DrawPageMarginChrome(ctx, new Rect(0, 0, paperW, paperH), pageIndex, breaks.Count);
     }
@@ -413,6 +415,13 @@ public partial class RichEditor
     {
         if (!double.IsFinite(dpi) || dpi <= 0)
             throw new ArgumentOutOfRangeException(nameof(dpi), dpi, "dpi must be a positive finite number.");
+        _printImages = new ImageDisplayCache();
+        try { SavePdfPages(stream, dpi); }
+        finally { _printImages = null; }
+    }
+
+    private void SavePdfPages(System.IO.Stream stream, double dpi)
+    {
         byte[]? vector = null;
         try { vector = RenderVectorPdf(); }
         catch (Exception ex) { RichEditorDiagnostics.Report(ex); }
