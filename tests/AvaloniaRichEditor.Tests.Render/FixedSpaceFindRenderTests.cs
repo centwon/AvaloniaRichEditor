@@ -28,18 +28,19 @@ public class FixedSpaceFindRenderTests
             ed.Measure(new Size(400, double.PositiveInfinity));
             ed.Arrange(new Rect(0, 0, 400, 200));
             using var rtb = new RenderTargetBitmap(new PixelSize(400, 200));
-            rtb.Render(new Avalonia.Controls.Border { Background = Brushes.White, Width = 400, Height = 200 });
             rtb.Render(ed);
             var px = new byte[400 * 200 * 4];
             var handle = GCHandle.Alloc(px, GCHandleType.Pinned);
             try { rtb.CopyPixels(new PixelRect(0, 0, 400, 200), handle.AddrOfPinnedObject(), px.Length, 400 * 4); }
             finally { handle.Free(); }
-            int n = 0; // amber over white: red (or blue, by the platform's channel order) well above the other end
-            for (int o = 0; o + 3 < px.Length; o += 4) if (px[o + 3] > 200 && System.Math.Abs(px[o] - px[o + 2]) > 40) n++;
+            // Amber on nothing: red (or blue, by the platform's channel order) well above the other end. The text is black, and
+            // its edges are no help: they are solid on Windows and Linux and not on macOS.
+            int n = 0;
+            for (int o = 0; o + 3 < px.Length; o += 4) if (System.Math.Abs(px[o] - px[o + 2]) > 40) n++;
             return n;
         }
         Assert.Equal(0, Tinted("nowhere")); // Control
-        Assert.True(Tinted("0 0") > 20);
+        Assert.True(Tinted("0 0") > 500); // three characters of 20 pt
         Assert.Equal(Tinted("0 0"), Tinted("0\u00A00"));
         // The matches Next goes to, not one that overlaps another: "aa" is in "aaaaa" twice, and the last letter is in neither.
         var a = new FlowDocument();
