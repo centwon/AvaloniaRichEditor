@@ -124,9 +124,11 @@ public partial class RichEditor
     // else the whole editor (the drag is already clamped to it). Only the editor clamp existed, so a table drawn
     // in a 200px cell came out as wide as the drag — 500px, over its neighbours (measured 2026-09-19). The column
     // drag had the same defect (EnclosingCellInnerWidth).
-    internal double TableDrawRoom(Point startView)
+    internal double TableDrawRoom(Point startView) => TableRoom(GetPositionFromPoint(MapViewToDoc(startView)).Paragraph);
+
+    private double TableRoom(Paragraph? at)
     {
-        if (GetPositionFromPoint(MapViewToDoc(startView)).Paragraph is { } p && FindCell(p) is { } loc)
+        if (at is { } p && FindCell(p) is { } loc)
         {
             var (ar, ac) = loc.tb.AnchorOf(loc.r, loc.c);
             var (cs, _) = loc.tb.SpanOf(ar, ac);
@@ -135,6 +137,14 @@ public partial class RichEditor
             return Math.Max(20, w - 10);
         }
         return Bounds.Width > 60 || IsPaged ? Math.Max(20, ContentLayoutWidth - 20) : double.PositiveInfinity;
+    }
+
+    // The widths of a web table are those of the page it came from, and a browser narrows it to its window: pasted as it was, it
+    // ran past the edge of the text, where nothing scrolls to it. A file that is opened keeps what it says, and so does RTF.
+    private FlowDocument FitWebTables(FlowDocument pasted)
+    {
+        TableBlock.Fit(pasted.Blocks, TableRoom(_caretPosition.Paragraph));
+        return pasted;
     }
 
     // The rectangle a drag has drawn, no wider than the table can be — what the preview shows is what inserts.
@@ -633,7 +643,10 @@ public partial class RichEditor
         if (_gesture.ResizingInline is { } resizingInline)
         {
             var (w, h, moved) = ResizedImageSize(surface, 8);
-            if (moved) PushDragUndoOnce(); // the drag really moved -> now it's an edit
+            // Not a size until the drag moves one: the press alone, or a slip along the edge, wrote the size as DRAWN over
+            // the declared one with no undo step (a picture of no declared size, or one scaled down by its cell).
+            if (!moved && _gesture.UndoPending) return;
+            PushDragUndoOnce(); // the drag really moved -> now it's an edit
             resizingInline.Width = w;
             resizingInline.Height = h;
             InvalidateResizedImageGeometry(resizingInline.Parent as Paragraph);
@@ -643,7 +656,8 @@ public partial class RichEditor
         if (_gesture.ResizingImage is { } resizingImage)
         {
             var (w, h, moved) = ResizedImageSize(surface, 20);
-            if (moved) PushDragUndoOnce();
+            if (!moved && _gesture.UndoPending) return; // see the inline picture above
+            PushDragUndoOnce();
             resizingImage.Width = w;
             resizingImage.Height = h;
             // A block image in a cell sizes that cell, and so the row: the image's parent IS the cell.
@@ -655,7 +669,8 @@ public partial class RichEditor
         {
             const double minW = 20;
             double diff = point.X - _initialMouseX;
-            if (diff != 0) PushDragUndoOnce();
+            if (diff == 0 && _gesture.UndoPending) return; // along the edge: nothing resized yet
+            PushDragUndoOnce();
 
             if (_resizingLastColumn)
             {
@@ -700,7 +715,8 @@ public partial class RichEditor
         if (_gesture.ResizingRowTable is { } resizingRowTable)
         {
             double diff = surface.Y - _initialMouseY;
-            if (diff != 0) PushDragUndoOnce();
+            if (diff == 0 && _gesture.UndoPending) return; // it gave the row its drawn height as a stated one
+            PushDragUndoOnce();
             while (resizingRowTable.RowHeights.Count <= _resizingRowIndex)
                 resizingRowTable.RowHeights.Add(0);
             // Renderer clamps up to content height, so 20 is just a hard floor for the stored value.
@@ -890,6 +906,7 @@ public partial class RichEditor
         base.OnTextInput(e);
         if (IsReadOnly) return;
         if (string.IsNullOrEmpty(e.Text)) return;
+        if (e.Text is [var one] && char.IsControl(one) && one != '\t') return; // Ctrl+Backspace is U+007F: a key's, not a letter
         EnsureCaret();
         if (Document == null) return; // nothing to type into, and nothing modified
         _selectedBlock = null;
@@ -1215,10 +1232,7 @@ public partial class RichEditor
         // so the caret moves with the view instead of the ScrollViewer scrolling the caret off-screen.
         if (e.Key == Key.PageUp || e.Key == Key.PageDown)
         {
-            double step = PageStep();
-            double ty = e.Key == Key.PageUp ? Math.Max(0, _lastCaretPoint.Y - step) : _lastCaretPoint.Y + step;
-            _caretPosition = GetPositionFromPoint(new Point(_lastCaretPoint.X, ty));
-            ApplyCaretSelection(shift); e.Handled = true; return;
+            MovePage(down: e.Key == Key.PageDown, shift); e.Handled = true; return;
         }
 
         if (e.Key == Key.Tab)
@@ -1331,76 +1345,9 @@ public partial class RichEditor
             e.Handled = true;
             return;
         }
-        else if (e.Key == Key.Up)
+        else if (e.Key is Key.Up or Key.Down)
         {
-            // First navigate the current paragraph/cell's own visual lines; only cross out when already
-            // on its top line.
-            if (TryMoveCaretByLineWithinParagraph(down: false))
-            {
-                ApplyCaretSelection(shift); e.Handled = true; return;
-            }
-            // P3: in a multi-paragraph cell, ↑ from a non-first paragraph steps into the paragraph above
-            // within the same cell (block-aware hit-test lands there) before any "leave the cell" logic.
-            if (_caretPosition.Paragraph?.Parent is TableCell ucell && !ReferenceEquals(ucell.Para, _caretPosition.Paragraph))
-            {
-                double tyc = Math.Max(0, _lastCaretPoint.Y - Math.Max(8, _lastCaretHeight) - 2);
-                CrossVertically(tyc, down: false, shift);
-                ApplyCaretSelection(shift); e.Handled = true; return;
-            }
-            // HWP: ↑ out of the first row lands in the paragraph BEFORE the table, not on a block caret
-            // beside it. (The block caret is still reachable with ←/→ and by clicking the outer border.)
-            // A nested table's first row falls through to a geometric step into the row/cell above.
-            if (!shift && _caretPosition.Paragraph != null && FindCell(_caretPosition.Paragraph) is { } fc && fc.r == 0
-                && fc.tb.Parent is FlowDocument)
-            {
-                _caretBlock = null;
-                MoveCaretToBlockNeighbor(fc.tb, before: true);
-                ApplyCaretSelection(shift); InvalidateVisual(); e.Handled = true; return;
-            }
-            // In a (possibly tall) cell, step just above the cell's top edge so the move always clears
-            // it into the row above; outside a cell, a small fixed step is enough.
-            double ty = CaretCellRect() is { } upCell ? upCell.Top - 2 : Math.Max(0, _lastCaretPoint.Y - 20);
-            if (CrossVertically(ty, down: false, shift)) ApplyCaretSelection(shift);
-            else ResetCaretBlink();
-            InvalidateVisual();
-            e.Handled = true;
-            return;
-        }
-        else if (e.Key == Key.Down)
-        {
-            // First navigate the current paragraph/cell's own visual lines; only cross out when already
-            // on its bottom line.
-            if (TryMoveCaretByLineWithinParagraph(down: true))
-            {
-                ApplyCaretSelection(shift); e.Handled = true; return;
-            }
-            // P3: in a multi-paragraph cell, ↓ from a non-last paragraph steps into the paragraph below
-            // within the same cell before any "leave the cell" logic.
-            if (_caretPosition.Paragraph?.Parent is TableCell dcell && !ReferenceEquals(LastParaOf(dcell), _caretPosition.Paragraph))
-            {
-                double tyc = _lastCaretPoint.Y + Math.Max(8, _lastCaretHeight) + 2;
-                CrossVertically(tyc, down: true, shift);
-                ApplyCaretSelection(shift); e.Handled = true; return;
-            }
-            // HWP: ↓ out of the last row lands in the paragraph AFTER the table, not on a block caret
-            // beside it. A nested table's last row falls through to a geometric step into the row below.
-            if (!shift && _caretPosition.Paragraph != null && FindCell(_caretPosition.Paragraph) is { } fc
-                && fc.tb.Parent is FlowDocument
-                && fc.r + fc.tb.SpanOf(fc.r, fc.c).rs - 1 >= fc.tb.Rows - 1)
-            {
-                _caretBlock = null;
-                MoveCaretToBlockNeighbor(fc.tb, before: false);
-                ApplyCaretSelection(shift); InvalidateVisual(); e.Handled = true; return;
-            }
-            // In a (possibly tall) cell, step just below the cell's bottom edge so the move always
-            // clears it into the row below; outside a cell, just inside the next block's top (a fixed
-            // step fell short once line spacing made the bottom line taller).
-            double ty = CaretCellRect() is { } dnCell ? dnCell.Bottom + 2
-                : _caretPosition.Paragraph is { } dnPara && NextBlockTop(dnPara) is { } nextTop ? nextTop + 2
-                : _lastCaretPoint.Y + 30;
-            if (CrossVertically(ty, down: true, shift)) ApplyCaretSelection(shift);
-            else ResetCaretBlink();
-            InvalidateVisual();
+            MoveByLine(down: e.Key == Key.Down, shift);
             e.Handled = true;
             return;
         }
@@ -1423,10 +1370,7 @@ public partial class RichEditor
         else if ((e.Key == Key.Back || e.Key == Key.Delete) && _selectedBlock != null && Document != null)
         {
             // A block image/table is selected -> delete it (from the document or its enclosing cell).
-            var blk = _selectedBlock;
-            bool caretInside = IsWithin(_caretPosition.Paragraph, blk)
-                || IsWithin(_selectionStart.Paragraph, blk) || IsWithin(_selectionEnd.Paragraph, blk);
-            RemoveBlockToGap(blk, placeCaretAtGap: caretInside);
+            RemoveBlockToGap(_selectedBlock);
             ResetCaretBlink(); e.Handled = true;
             return;
         }
@@ -1448,6 +1392,9 @@ public partial class RichEditor
                     // Caret at start of paragraph, previous block is an image/table/divider -> delete it.
                     Document.Blocks.RemoveAt(idx - 1);
                 }
+                // A blank line above goes whole. Read into it, a heading, a list item or a centred line became a plain one.
+                else if (prevBlock is Paragraph blank && GetParagraphLength(blank) == 0 && GetParagraphLength(_caretPosition.Paragraph) > 0)
+                    Document.Blocks.RemoveAt(idx - 1);
                 else if (prevBlock is Paragraph prev)
                 {
                     int prevLen = GetParagraphLength(prev);
@@ -1469,7 +1416,12 @@ public partial class RichEditor
                 // an image/table/divider, delete that block instead (mirrors the top-level branch — and is
                 // the way to remove a nested table). The first paragraph of a cell is a no-op (← leaves it).
                 int bi = btc.Blocks.IndexOf(_caretPosition.Paragraph);
-                if (bi > 0 && btc.Blocks[bi - 1] is Paragraph cprev)
+                if (bi > 0 && btc.Blocks[bi - 1] is Paragraph cblank && GetParagraphLength(cblank) == 0 && GetParagraphLength(_caretPosition.Paragraph) > 0)
+                {
+                    btc.Blocks.RemoveAt(bi - 1); // as in the body
+                    InvalidateMeasure();
+                }
+                else if (bi > 0 && btc.Blocks[bi - 1] is Paragraph cprev)
                 {
                     int prevLen = GetParagraphLength(cprev);
                     foreach (var inline in _caretPosition.Paragraph.Inlines) { inline.Parent = cprev; cprev.Inlines.Add(inline); }
@@ -1505,6 +1457,11 @@ public partial class RichEditor
                     // Caret at end of paragraph, next block is an image/table/divider -> delete it.
                     Document.Blocks.RemoveAt(idx + 1);
                 }
+                else if (nextBlock is Paragraph below && GetParagraphLength(_caretPosition.Paragraph) == 0 && GetParagraphLength(below) > 0)
+                {
+                    Document.Blocks.RemoveAt(idx); // the blank line goes, as with Backspace
+                    _caretPosition = new TextPointer(below, 0);
+                }
                 else if (nextBlock is Paragraph next)
                 {
                     foreach (var inline in next.Inlines)
@@ -1522,7 +1479,14 @@ public partial class RichEditor
                 // the same cell) into it. If the block below is an image/table/divider, delete that block
                 // instead (mirrors the top-level branch). The last paragraph of a cell is a no-op.
                 int di = dtc.Blocks.IndexOf(_caretPosition.Paragraph);
-                if (di >= 0 && di + 1 < dtc.Blocks.Count && dtc.Blocks[di + 1] is Paragraph cnext)
+                if (di >= 0 && di + 1 < dtc.Blocks.Count && dtc.Blocks[di + 1] is Paragraph cbelow
+                    && GetParagraphLength(_caretPosition.Paragraph) == 0 && GetParagraphLength(cbelow) > 0)
+                {
+                    dtc.Blocks.RemoveAt(di); // as in the body
+                    _caretPosition = new TextPointer(cbelow, 0);
+                    InvalidateMeasure();
+                }
+                else if (di >= 0 && di + 1 < dtc.Blocks.Count && dtc.Blocks[di + 1] is Paragraph cnext)
                 {
                     foreach (var inline in cnext.Inlines) { inline.Parent = _caretPosition.Paragraph; _caretPosition.Paragraph.Inlines.Add(inline); }
                     dtc.Blocks.Remove(cnext);
@@ -1915,6 +1879,83 @@ public partial class RichEditor
         return true;
     }
 
+    // ↑ and ↓: one line, in the caret's paragraph or out of it.
+    private void MoveByLine(bool down, bool shift)
+    {
+        if (down) LineDown(shift); else LineUp(shift);
+    }
+
+    private void LineUp(bool shift)
+    {
+        // First navigate the current paragraph/cell's own visual lines; only cross out when already
+        // on its top line.
+        if (TryMoveCaretByLineWithinParagraph(down: false))
+        {
+            ApplyCaretSelection(shift); return;
+        }
+        // P3: in a multi-paragraph cell, ↑ from a non-first paragraph steps into the paragraph above
+        // within the same cell (block-aware hit-test lands there) before any "leave the cell" logic.
+        if (_caretPosition.Paragraph?.Parent is TableCell ucell && !ReferenceEquals(ucell.Para, _caretPosition.Paragraph))
+        {
+            double tyc = Math.Max(0, _lastCaretPoint.Y - 2); // a caret's height up went past a line of smaller text
+            CrossVertically(tyc, down: false, shift);
+            ApplyCaretSelection(shift); return;
+        }
+        // HWP: ↑ out of the first row lands in the paragraph BEFORE the table, not on a block caret
+        // beside it. (The block caret is still reachable with ←/→ and by clicking the outer border.)
+        // A nested table's first row falls through to a geometric step into the row/cell above.
+        if (!shift && _caretPosition.Paragraph != null && FindCell(_caretPosition.Paragraph) is { } fc && fc.r == 0
+            && fc.tb.Parent is FlowDocument)
+        {
+            _caretBlock = null;
+            MoveCaretToBlockNeighbor(fc.tb, before: true);
+            ApplyCaretSelection(shift); InvalidateVisual(); return;
+        }
+        // In a (possibly tall) cell, step just above the cell's top edge so the move always clears
+        // it into the row above; outside a cell, a small fixed step is enough.
+        double ty = CaretCellRect() is { } upCell ? upCell.Top - 2 : Math.Max(0, _lastCaretPoint.Y - 20);
+        if (CrossVertically(ty, down: false, shift)) ApplyCaretSelection(shift);
+        else ResetCaretBlink();
+        InvalidateVisual();
+    }
+
+    private void LineDown(bool shift)
+    {
+        // First navigate the current paragraph/cell's own visual lines; only cross out when already
+        // on its bottom line.
+        if (TryMoveCaretByLineWithinParagraph(down: true))
+        {
+            ApplyCaretSelection(shift); return;
+        }
+        // P3: in a multi-paragraph cell, ↓ from a non-last paragraph steps into the paragraph below
+        // within the same cell before any "leave the cell" logic.
+        if (_caretPosition.Paragraph?.Parent is TableCell dcell && !ReferenceEquals(LastParaOf(dcell), _caretPosition.Paragraph))
+        {
+            double tyc = _lastCaretPoint.Y + Math.Max(8, _lastCaretHeight) + 2;
+            CrossVertically(tyc, down: true, shift);
+            ApplyCaretSelection(shift); return;
+        }
+        // HWP: ↓ out of the last row lands in the paragraph AFTER the table, not on a block caret
+        // beside it. A nested table's last row falls through to a geometric step into the row below.
+        if (!shift && _caretPosition.Paragraph != null && FindCell(_caretPosition.Paragraph) is { } fc
+            && fc.tb.Parent is FlowDocument
+            && fc.r + fc.tb.SpanOf(fc.r, fc.c).rs - 1 >= fc.tb.Rows - 1)
+        {
+            _caretBlock = null;
+            MoveCaretToBlockNeighbor(fc.tb, before: false);
+            ApplyCaretSelection(shift); InvalidateVisual(); return;
+        }
+        // In a (possibly tall) cell, step just below the cell's bottom edge so the move always
+        // clears it into the row below; outside a cell, just inside the next block's top (a fixed
+        // step fell short once line spacing made the bottom line taller).
+        double ty = CaretCellRect() is { } dnCell ? dnCell.Bottom + 2
+            : _caretPosition.Paragraph is { } dnPara && NextBlockTop(dnPara) is { } nextTop ? nextTop + 2
+            : _lastCaretPoint.Y + 30;
+        if (CrossVertically(ty, down: true, shift)) ApplyCaretSelection(shift);
+        else ResetCaretBlink();
+        InvalidateVisual();
+    }
+
     // ↑/↓ out of the caret's paragraph, keeping its x: to the first place above or below it, looking from `y` on. One
     // look was not enough: under a wide space, in a line taller than the step, or (extending a selection) just past a
     // table or picture, the paragraph nearest to `y` is still the caret's own, and the key did nothing (round 37).
@@ -1924,7 +1965,17 @@ public partial class RichEditor
     {
         var from = _caretPosition;
         double x = _lastCaretPoint.X, last = down ? Math.Max(y, Bounds.Height) : 0;
-        for (double at = y; ; at += down ? 8 : -8)
+        // The line next to it, whatever its height: a fixed step up went past a line of small text.
+        if (LineBeside(from.Paragraph, down, past: b => b is DividerBlock || (b is ImageBlock && (shift || IsReadOnly || b.Parent is TableCell))) is { } beside)
+        {
+            _caretPosition = beside;
+            return true;
+        }
+        // A file may state any height: 8 px at a time, a margin of 1e8 took a minute and one of 1e300 never ended. Only past
+        // what a line may take: from the first look on, in a long document, they went past lines.
+        double far = Math.Max(8, Math.Abs(last - y) / 2000);
+        int looks = 0;
+        for (double at = y; ; at += (down ? 1 : -1) * (++looks < 250 ? 8 : far))
         {
             if (!shift && BlockAtY(at) is { } b && !CaretInBlock(b))
             {
@@ -1941,6 +1992,59 @@ public partial class RichEditor
         }
         _caretPosition = GetPositionFromPoint(new Point(x, y));
         return true;
+    }
+
+    // The caret's column on the near line of the paragraph next to `p` in its own block list — past the blocks `past` says
+    // hold no caret. Null when something else is next, or nothing, and for a paragraph with an inline table, whose cells
+    // the point decides between.
+    private TextPointer? LineBeside(Paragraph? p, bool down, Func<Block, bool> past)
+    {
+        if (p == null || BlockListOf(p) is not { } blocks) return null;
+        int i = blocks.IndexOf(p);
+        if (i < 0) return null;
+        for (i += down ? 1 : -1; i >= 0 && i < blocks.Count && past(blocks[i]); i += down ? 1 : -1) { }
+        return i >= 0 && i < blocks.Count && blocks[i] is Paragraph q && !q.Inlines.Any(x => x is InlineTable) ? AtCaretColumn(q, firstLine: down) : null;
+    }
+
+    // The place on `q`'s first or last visual line nearest the caret's column.
+    private TextPointer? AtCaretColumn(Paragraph q, bool firstLine)
+    {
+        double left = ParaLeft(q), width = ParagraphWrapWidth(q, ContentLayoutWidth);
+        if (q.Parent is TableCell)
+        {
+            if (ReferenceEquals(q.Parent, _caretPosition.Paragraph?.Parent) is false || CaretCellRect() is not { } cell) return null;
+            left = cell.X + 5 + CellParaLeft(q);
+            width = Math.Max(10, cell.Width - 10 - CellParaLeft(q));
+        }
+        var layout = BuildTextLayout(q, width);
+        var lines = layout.TextLines;
+        double y = 0;
+        if (!firstLine) for (int i = 0; i < lines.Count - 1; i++) y += lines[i].Height;
+        if (lines.Count > 0) y += lines[firstLine ? 0 : ^1].Height / 2;
+        var (index, atEnd) = HitTestLogicalIndex(q, width, layout, new Point(_lastCaretPoint.X - left, y));
+        return new TextPointer(q, index) { AtLineEnd = atEnd };
+    }
+
+    // PageUp and PageDown. Beside a picture taller than the window the nearest line to a point a page on was the caret's own,
+    // and the key did nothing however often it was pressed: a line on then, as the arrow goes. (Not a page at a time: a file
+    // may state any height, and 1e300 has no last page.)
+    private void MovePage(bool down, bool shift)
+    {
+        double y = _lastCaretPoint.Y + (down ? PageStep() : -PageStep());
+        var hit = GetPositionFromPoint(new Point(_lastCaretPoint.X, Math.Max(0, y)));
+        double end = BlockMapUsable(ContentLayoutWidth) ? _blockStarts![^1] : 0;
+        if (hit.Paragraph != null && _caretPosition.Paragraph != null && y > 0 && y < end
+            && (down ? hit.CompareTo(_caretPosition) <= 0 : hit.CompareTo(_caretPosition) >= 0))
+        {
+            MoveByLine(down, shift);
+            // Past the picture, though: the arrow stops beside one, and the next page would have come back to it.
+            if (_caretBlock is not { } stop) return;
+            _caretBlock = null;
+            MoveCaretToBlockNeighbor(stop, before: !down);
+            hit = AtCaretColumn(_caretPosition.Paragraph, firstLine: down) ?? _caretPosition;
+        }
+        _caretPosition = hit;
+        ApplyCaretSelection(shift);
     }
 
     // The caret cell's rectangle in document space, or null when the caret isn't in a table cell. Used

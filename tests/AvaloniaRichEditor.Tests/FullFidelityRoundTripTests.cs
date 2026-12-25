@@ -217,7 +217,7 @@ public class FullFidelityRoundTripTests
     [Fact]
     public void Rtf_ReopensTheCellLevelAfterANestedTable()
     {
-        string rtf = RtfDocumentFormatter.Write(Sink());
+        string rtf = HangulLineSpacingTests.Uncut(RtfDocumentFormatter.Write(Sink()));
         int lastNestRow = rtf.LastIndexOf(@"\nestrow", System.StringComparison.Ordinal);
         int afterText = rtf.IndexOf("afterNested", lastNestRow, System.StringComparison.Ordinal);
         Assert.True(afterText > lastNestRow, "expected the post-nested-table paragraph in the output");

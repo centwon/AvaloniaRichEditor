@@ -115,8 +115,19 @@ public partial class RichEditor
 
     /// <summary>Repeats the last search (F3; backwards for Shift+F3). False when there was none or it found nothing.</summary>
     public bool FindAgain(bool backwards)
-        => !string.IsNullOrEmpty(LastFindQuery)
-           && (backwards ? FindPrev(LastFindQuery!, LastFindMatchCase) : FindNext(LastFindQuery!, LastFindMatchCase));
+    {
+        if (string.IsNullOrEmpty(LastFindQuery)) return false;
+        bool tinted = FindHighlightQuery != null;
+        bool found = backwards ? FindPrev(LastFindQuery!, LastFindMatchCase) : FindNext(LastFindQuery!, LastFindMatchCase);
+        if (!tinted) ClearFindHighlight(); // the tint belongs to an open find bar: F3 without one left it for good
+        return found;
+    }
+
+    // The selection's end (or start) in the text, whichever way it was made: from a match selected right to left, Next
+    // found the same one again.
+    private TextPointer SelectionEdge(bool end)
+        => _selectionStart.Paragraph != null && _selectionEnd.Paragraph != null && (_selectionStart.CompareTo(_selectionEnd) > 0) == end
+            ? _selectionStart : _selectionEnd;
 
     /// <summary>Selects the next occurrence of <paramref name="query"/> after the caret, wrapping around.
     /// Returns <see langword="true"/> if a match was found.</summary>
@@ -126,8 +137,9 @@ public partial class RichEditor
         LastFindQuery = query; LastFindMatchCase = matchCase;
         SetFindHighlight(query, matchCase);
         var paras = GetAllParagraphsInOrder();
-        int pi = _selectionEnd.Paragraph != null ? paras.IndexOf(_selectionEnd.Paragraph) : -1;
-        return FindCore(query, matchCase, backwards: false, wrap: true, fromPi: pi, fromOff: _selectionEnd.Offset);
+        var from = SelectionEdge(end: true);
+        int pi = from.Paragraph != null ? paras.IndexOf(from.Paragraph) : -1;
+        return FindCore(query, matchCase, backwards: false, wrap: true, fromPi: pi, fromOff: from.Offset);
     }
 
     /// <summary>Selects the previous occurrence of <paramref name="query"/> before the caret, wrapping around.
@@ -138,8 +150,9 @@ public partial class RichEditor
         LastFindQuery = query; LastFindMatchCase = matchCase;
         SetFindHighlight(query, matchCase);
         var paras = GetAllParagraphsInOrder();
-        int pi = _selectionStart.Paragraph != null ? paras.IndexOf(_selectionStart.Paragraph) : -1;
-        return FindCore(query, matchCase, backwards: true, wrap: true, fromPi: pi, fromOff: _selectionStart.Offset);
+        var from = SelectionEdge(end: false);
+        int pi = from.Paragraph != null ? paras.IndexOf(from.Paragraph) : -1;
+        return FindCore(query, matchCase, backwards: true, wrap: true, fromPi: pi, fromOff: from.Offset);
     }
 
     /// <summary>Replaces the current selection if it matches <paramref name="query"/>, then advances
@@ -253,7 +266,7 @@ public partial class RichEditor
                 int idx = IndexOfWhole(text, query, from, cmp);
                 if (idx < 0 || idx >= limit) break;
                 best = idx;
-                from = idx + 1;
+                from = idx + query.Length; // the matches Next finds and the counter counts
             }
             return best;
         }

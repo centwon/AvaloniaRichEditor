@@ -239,14 +239,14 @@ public partial class RichEditor
                     double sepY = viewTop - NoChromePageGap / 2;
                     context.DrawLine(PageBreakPen, new Point(NoChromeColX, sepY), new Point(NoChromeColX + PaperContentWidth, sepY));
                 }
-                using (context.PushClip(new Rect(NoChromeColX, viewTop, PaperContentWidth, clipH)))
+                using (context.PushClip(new Rect(NoChromeColX, viewTop, PaperWidth - PagePadLeft, clipH)))
                 using (context.PushTransform(Matrix.CreateTranslation(NoChromeColX, viewTop - sliceTop)))
                 {
                     var (cp, ch, bcr) = DrawDocumentBlocks(context, PaperContentWidth, sliceTop, sliceBottom);
                     if (cp != null) { caretPoint = cp; caretHeight = ch; }
                     if (bcr != null) blockCaretRect = bcr;
                 }
-                using (context.PushClip(new Rect(NoChromeColX, viewTop, PaperContentWidth, clipH + NoChromePageGap / 2)))
+                using (context.PushClip(new Rect(NoChromeColX, viewTop, PaperWidth - PagePadLeft, clipH + NoChromePageGap / 2)))
                 using (context.PushTransform(Matrix.CreateTranslation(NoChromeColX, viewTop - sliceTop)))
                     FlushPageBottomLines(context);
                 // No paper to bound it here: the page's own column, widened into half the gap on each side.
@@ -284,7 +284,8 @@ public partial class RichEditor
                 // box: a page whose slice stops short (next line didn't fit) has leftover room at
                 // the bottom, and the next page's first lines would otherwise render into it,
                 // sliced mid-glyph at the box edge. (An oversized atom keeps the full box: Min.)
-                var clip = new Rect(contentBox.X, contentBox.Y, contentBox.Width,
+                // To the edge of the paper: a table a little wider than the text, as Word's are, lost its right border at the margin.
+                var clip = new Rect(contentBox.X, contentBox.Y, paper.Right - contentBox.X,
                     Math.Min(contentBox.Height, sliceBottom - sliceTop));
                 using (context.PushClip(clip))
                 using (context.PushTransform(Matrix.CreateTranslation(dx, contentBox.Y - sliceTop)))
@@ -667,15 +668,7 @@ public partial class RichEditor
                         ref caretPoint, ref caretHeight);
                 }
 
-                // Resize handles live on the physical grid lines (independent of merges). Internal column
-                // edges redistribute width with the next column; the outer-right edge grows the last column.
-                if (chrome)
-                {
-                    for (int r = 0; r < tb.Rows; r++)
-                        _rowBoundaries.Add((new Rect(startX, tl.RowY[r + 1] - 3, tl.TableWidth, 6), tb, r, tl.RowY[r + 1] - tl.RowY[r]));
-                    for (int c = 0; c < tb.Columns; c++)
-                        _columnBoundaries.Add((new Rect(tl.ColX[c + 1] - 3, tableTop, 6, tl.TotalHeight), tb, c));
-                }
+                if (chrome) RecordResizeBands(tb, tl);
 
                 yOffset = tableTop + tl.TotalHeight;
                 // Selected-table affordance: the accent frame + translucent fill shows when the table
@@ -1107,17 +1100,50 @@ public partial class RichEditor
             context.FillRectangle(AccentFill50, frame);
             context.DrawRectangle(null, AccentPen2, frame);
         }
-        // Resize handles on the physical grid lines (document coordinates), shared with the top-level
-        // resize path — the handlers key off the TableBlock, so nested tables resize identically. The
-        // outer-right edge adjusts the nested table's total width; the resize handler clamps it to the
-        // enclosing cell's content width so it can't overflow. Row handles grow the cell (parent reflows).
-        if (chrome)
+        // The handlers key off the TableBlock, so nested tables resize as top-level ones do. The outer-right edge adjusts
+        // the nested table's total width; the resize handler clamps it to the enclosing cell's content width so it can't
+        // overflow. Row handles grow the cell (parent reflows).
+        if (chrome) RecordResizeBands(tb, tl);
+    }
+
+    // The bands (document coordinates) that take a column's right edge or a row's bottom edge. Internal column edges
+    // redistribute width with the next column; the outer-right edge grows the last column. An edge inside a merged cell is
+    // not there to drag: the bands ran on through its text, where a click then took an edge nobody saw.
+    private void RecordResizeBands(TableBlock tb, in TableLayout tl)
+    {
+        // Bits: 1 no column edge right of the cell, 2 no row edge under it. Null without merges.
+        byte[,]? inside = null;
+        if (tl.AnchorRects.Count < tb.Rows * tb.Columns)
         {
-            for (int r = 0; r < tb.Rows; r++)
-                _rowBoundaries.Add((new Rect(startX, tl.RowY[r + 1] - 3, tl.TableWidth, 6), tb, r, tl.RowY[r + 1] - tl.RowY[r]));
-            for (int c = 0; c < tb.Columns; c++)
-                _columnBoundaries.Add((new Rect(tl.ColX[c + 1] - 3, top, 6, tl.TotalHeight), tb, c));
+            inside = new byte[tb.Rows, tb.Columns];
+            foreach (var (r, c, _) in tl.AnchorRects)
+            {
+                var (cs, rs) = tb.SpanOf(r, c);
+                int lastR = Math.Min(r + rs, tb.Rows) - 1, lastC = Math.Min(c + cs, tb.Columns) - 1;
+                if (lastR == r && lastC == c) continue;
+                for (int i = r; i <= lastR; i++)
+                    for (int k = c; k <= lastC; k++)
+                        inside[i, k] = (byte)((k < lastC ? 1 : 0) | (i < lastR ? 2 : 0));
+            }
         }
+        // One band for each run of cells that have the edge.
+        for (int r = 0; r < tb.Rows; r++)
+        {
+            double height = tl.RowY[r + 1] - tl.RowY[r];
+            for (int c = 0; c < tb.Columns; c++)
+            {
+                int from = c;
+                while (c < tb.Columns && (inside == null || (inside[r, c] & 2) == 0)) c++;
+                if (c > from) _rowBoundaries.Add((new Rect(tl.ColX[from], tl.RowY[r + 1] - 3, tl.ColX[c] - tl.ColX[from], 6), tb, r, height));
+            }
+        }
+        for (int c = 0; c < tb.Columns; c++)
+            for (int r = 0; r < tb.Rows; r++)
+            {
+                int from = r;
+                while (r < tb.Rows && (inside == null || (inside[r, c] & 1) == 0)) r++;
+                if (r > from) _columnBoundaries.Add((new Rect(tl.ColX[c + 1] - 3, tl.RowY[from], 6, tl.RowY[r] - tl.RowY[from]), tb, c));
+            }
     }
 
     // Caret bar + deferred BringIntoView. Caret geometry arrives in document space; in page view it

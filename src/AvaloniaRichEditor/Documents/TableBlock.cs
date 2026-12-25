@@ -48,7 +48,7 @@ public class TableBlock : Block
     // A table with its dimensions set and no cells, widths or spans: for building into. `new TableBlock(r, c)` makes a
     // cell (with a paragraph and a run) for every slot, which Clone then cleared away — on every undo checkpoint, for
     // every table. From the WinUI port (code review 2026-11-01).
-    private static TableBlock Skeleton(int rows, int cols)
+    internal static TableBlock Skeleton(int rows, int cols)
     {
         var tb = new TableBlock(0, 0);
         tb.Rows = rows;
@@ -133,6 +133,30 @@ public class TableBlock : Block
             for (int c = 0; c < Columns; c++)
                 if (!IsCovered(r, c))
                     yield return (r, c, Cells[r][c]);
+    }
+
+    // Narrows the table to `room`, its columns in proportion, and the tables in its cells to theirs.
+    internal void FitTo(double room)
+    {
+        while (ColumnWidths.Count < Columns) ColumnWidths.Add(100);
+        double now = ColumnWidths.Take(Columns).Sum();
+        room = Math.Max(20, room);
+        if (!(now > room)) return;
+        for (int c = 0; c < Columns; c++) ColumnWidths[c] *= room / now;
+        FitNested();
+    }
+
+    internal void FitNested()
+    {
+        foreach (var (r, c, cell) in LogicalCells())
+            Fit(cell.Blocks, ColumnWidths.Skip(c).Take(SpanOf(r, c).cs).Sum() - 10); // 5 px of padding on each side
+    }
+
+    internal static void Fit(IEnumerable<Block> blocks, double room)
+    {
+        foreach (var b in blocks)
+            if (b is TableBlock t) t.FitTo(room - t.Indent);
+            else if (b is Paragraph p) foreach (var i in p.Inlines) if (i is InlineTable it) it.Table.FitTo(room - p.Indent - p.MarginRight);
     }
 
     // Stamps covered markers for an anchor's merged area; (anchorR,anchorC) stays the anchor.

@@ -24,6 +24,6 @@ public class RtfCellDividerTests
 
         string rtf = RtfDocumentFormatter.Write(doc);
         Assert.DoesNotContain(@"\brdrb", rtf);
-        Assert.Contains("below", rtf);
+        Assert.Contains("below", HangulLineSpacingTests.Uncut(rtf));
     }
 }

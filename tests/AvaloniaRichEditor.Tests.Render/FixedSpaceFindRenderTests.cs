@@ -41,5 +41,11 @@ public class FixedSpaceFindRenderTests
         Assert.Equal(0, Tinted("nowhere")); // Control
         Assert.True(Tinted("0 0") > 20);
         Assert.Equal(Tinted("0 0"), Tinted("0\u00A00"));
+        // The matches Next goes to, not one that overlaps another: "aa" is in "aaaaa" twice, and the last letter is in neither.
+        var a = new FlowDocument();
+        a.Blocks.Clear();
+        a.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "aaaaa", FontSize = 20 } } });
+        ed.Document = a;
+        Assert.InRange(Tinted("aa"), Tinted("aaaaa") * 0.75, Tinted("aaaaa") * 0.85);
     }
 }

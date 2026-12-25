@@ -187,6 +187,8 @@ public class FormatRoundTripFuzzTests
         if (rng.Next(3) == 0) p.Indent = rng.Next(1, 600) / 10.0;
         if (rng.Next(4) == 0) p.IsQuote = true;
         if (rng.Next(5) == 0) p.TextAlignment = TextAlignment.Center;
+        if (rng.Next(3) == 0) p.LineSpacing = rng.Next(16, 61) / 20.0; // 80 to 300 %
+        else if (rng.Next(6) == 0) p.LineHeight = rng.Next(12, 40);
         while (depth < 3 && rng.Next(4) == 0)
         {
             var t = LaidOutTable(rng, depth + 1);
@@ -208,7 +210,7 @@ public class FormatRoundTripFuzzTests
         return t;
     }
 
-    // What RTF does carry, against the ORIGINAL: a paragraph's text, heading level, quote, indent and margins, and a table's
+    // What RTF does carry, against the ORIGINAL: a paragraph's text, heading level, quote, indent, margins and line spacing, and a table's
     // indent, widths and row heights (1.5.0). Every cycle dropping them alike, the test above was content without them.
     [AvaloniaFact]
     public void RandomDocuments_KeepWhatRtfCarries()
@@ -221,7 +223,7 @@ public class FormatRoundTripFuzzTests
             var all = new List<Paragraph>();
             TextRange.CollectParagraphs(doc.Blocks, all);
             return all.Where(p => p.Inlines.All(i => i is Run)).Select(p => (p, text: string.Concat(p.Inlines.Select(i => ((Run)i).Text)))).Where(x => x.text.Length > 0)
-                .Select(x => $"{x.text} h{x.p.HeadingLevel} q{x.p.IsQuote} {x.p.TextAlignment} {x.p.ListType} in{Num(x.p.Indent)} mt{Num(x.p.MarginTop)} mb{Num(x.p.MarginBottom)} mr{Num(x.p.MarginRight)}").ToList();
+                .Select(x => $"{x.text} h{x.p.HeadingLevel} q{x.p.IsQuote} {x.p.TextAlignment} {x.p.ListType} in{Num(x.p.Indent)} mt{Num(x.p.MarginTop)} mb{Num(x.p.MarginBottom)} mr{Num(x.p.MarginRight)} ls{Math.Round(x.p.LineSpacing, 3)} lh{Num(x.p.LineHeight)}").ToList();
         }
         static void Tables(IEnumerable<Block> blocks, List<string> into)
         {

@@ -66,11 +66,12 @@ public class CellDragSelectionInteractionTests
         Assert.Same(tb, BlockTable(host.Editor));
     }
 
-    // A right-click in another cell while text is selected keeps the caret with the selection — the menu acts on
-    // the selection. The caret moved to the clicked cell while the selection stayed behind, so it was drawn in
-    // another cell and Shift+arrow extended from there (measured 2026-09-14). Without a selection it does move.
+    // The caret and the selection stay together at a right-click. The caret once moved to the clicked cell while the
+    // selection stayed behind, so it was drawn in another cell and Shift+arrow extended from there (measured 2026-09-14).
+    // On the selection both stay; elsewhere the caret goes there and the selection ends (2026-12-25, the WinUI control's
+    // rule: Paste from that menu overwrote what was selected in the other cell).
     [AvaloniaFact]
-    public void ARightClickInAnotherCell_KeepsTheCaretWithTheSelection()
+    public void ARightClick_KeepsTheCaretWithTheSelection()
     {
         var (host, tb) = Grid(2, 2);
         var p00 = tb.Cells[0][0].Para;
@@ -78,7 +79,9 @@ public class CellDragSelectionInteractionTests
         host.Editor._selectionEnd = new TextPointer(p00, 2);
         host.Editor._caretPosition = new TextPointer(p00, 2);
 
-        host.Click(InCell(host, tb, 1, 1), Avalonia.Input.MouseButton.Right);
+        host.Render();
+        var on = host.Editor._lastCaretPoint;
+        host.Click(new Point(on.X - 3, on.Y + 5), Avalonia.Input.MouseButton.Right);
 
         var caret = host.Editor._caretPosition;
         Assert.Same(p00, caret.Paragraph);
@@ -86,16 +89,16 @@ public class CellDragSelectionInteractionTests
         Assert.Same(p00, host.Editor._selectionStart.Paragraph);
         Assert.Equal(2, host.Editor._selectionEnd.Offset);
 
-        // Control: with no selection, a right-click places the caret where it lands.
-        host.Editor._selectionStart = new TextPointer(p00, 2);
+        host.Editor._openContextMenu!.Close();
         host.Click(InCell(host, tb, 1, 1), Avalonia.Input.MouseButton.Right);
         Assert.Same(tb.Cells[1][1].Para, host.Editor._caretPosition.Paragraph);
+        Assert.Equal("", host.SelectedText);
     }
 
-    // …and the "Table" submenu then acts on the caret's table. Its row/column items take their cell from the caret,
-    // so a submenu built for the table under the pointer would address another table by the caret table's indices.
+    // …and the "Table" submenu acts on the caret's table, now the one under the pointer. Its row/column items take their
+    // cell from the caret, so with the caret left in another table they addressed one table by the other's indices.
     [AvaloniaFact]
-    public void ARightClickInAnotherTable_WithASelection_TheTableSubmenuActsOnTheCaretsTable()
+    public void ARightClickInAnotherTable_WithASelection_TheTableSubmenuActsOnTheOneClicked()
     {
         var a = new TableBlock(2, 2);
         var b = new TableBlock(2, 2);
@@ -123,8 +126,8 @@ public class CellDragSelectionInteractionTests
             .Single(m => (m.Header as string) == RichEditorLocalization.GetString("InsertRowBelow"));
         below.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.MenuItem.ClickEvent));
 
-        Assert.Equal(3, a.Rows); // the caret's table got the row
-        Assert.Equal(2, b.Rows); // the one under the pointer is untouched
+        Assert.Equal(2, a.Rows); // where the selection was
+        Assert.Equal(3, b.Rows); // under the pointer, and the caret with it
     }
 
     // A right-click on an EMPTY cell's one-cell block keeps the block: its zero-length range read as "nothing

@@ -33,7 +33,7 @@ public class LinkAndFontNameEscapeTests
         string rtf = RtfDocumentFormatter.Write(OneRun(new Run { Text = "go", NavigateUri = "javascript:alert(1)" }));
         Assert.DoesNotContain("HYPERLINK", rtf);
         Assert.DoesNotContain("javascript", rtf);
-        Assert.Contains("go", rtf);
+        Assert.Contains("go}", HangulLineSpacingTests.Uncut(rtf));
     }
 
     // The reader ends a family's value at its first ';' and read what followed as declarations of its own; and a colour

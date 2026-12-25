@@ -208,7 +208,8 @@ public class PortReviewRtfTests
                          + @"\trowd\cellx3000\intbl b\cell\row\pard end\par}";
         Assert.True(RtfDocumentFormatter.TryParse(cut, out var d, out _));
         var tables = d!.Blocks.OfType<TableBlock>().ToList();
-        Assert.Equal(2, tables.Count);
+        // On its own, where it stood: its text was thrown away.
+        Assert.Equal(new[] { "a", "LOST", "b" }, tables.Select(t => string.Concat(t.Cells[0][0].Para.Inlines.OfType<Run>().Select(r => r.Text))));
         Assert.All(tables, t => Assert.DoesNotContain(t.Cells[0][0].Blocks, b => b is TableBlock));
     }
 

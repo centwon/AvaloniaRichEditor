@@ -349,6 +349,11 @@ public partial class RichEditor
         return SelectedCellRange(s.tb) != null ? s.tb : null;
     }
 
+    // Whether CutCellBlock would take the cells of the block selected.
+    private bool CutTakesTheCells
+        => CellBlockTable() is { } tb && SelectedCellRange(tb) is { } rg
+           && ((rg.r0 == 0 && rg.r1 == tb.Rows - 1) || (rg.c0 == 0 && rg.c1 == tb.Columns - 1));
+
     // F5 (HWP): the caret's cell as a one-cell block. False outside a table.
     private bool SelectCellAtCaret()
     {

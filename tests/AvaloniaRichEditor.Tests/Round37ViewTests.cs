@@ -96,7 +96,7 @@ public class Round37ViewTests
         var ms = new MemoryStream();
         await tb.ExportToAsync(name, () => { ed.InsertText("LATER"); return Task.FromResult<Stream>(ms); });
         string written = System.Text.Encoding.UTF8.GetString(ms.ToArray());
-        Assert.Contains("ab", written);
+        Assert.Contains("ab", HangulLineSpacingTests.Uncut(written));
         Assert.DoesNotContain("LATER", written);
         Assert.True(ed.IsModified);
     }

@@ -308,7 +308,7 @@ public partial class RichEditorView : UserControl
         }
         else if (change.Property == ShowStatusBarProperty)
         {
-            if (_statusBar != null) _statusBar.IsVisible = ShowStatusBar;
+            if (_statusBar != null) { _statusBar.IsVisible = ShowStatusBar; UpdateStatus(); } // nothing kept it up to date while hidden
         }
         else if (change.Property == ShowFileActionsProperty)
         {
@@ -412,6 +412,7 @@ public partial class RichEditorView : UserControl
 
     private void UpdateStatus()
     {
+        if (!ShowStatusBar) return; // counts and page breaks nobody sees: every key counted the document's words
         UpdateCounts();
         // Only when the editor shows pages, as the WinUI port does. In continuous view this paginated at the PAPER's
         // width on every TextChanged, and the paragraph height cache (one width per paragraph) then swapped between
@@ -428,7 +429,7 @@ public partial class RichEditorView : UserControl
 
     private void UpdateCounts()
     {
-        if (_statusInfo is null) return;
+        if (_statusInfo is null || !ShowStatusBar) return;
         var (chars, words, line, col) = Editor.GetStatus();
         _statusInfo.Text = string.Format(Loc("StatusFormat"), chars, words, line, col);
     }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -72,9 +73,7 @@ public partial class RichEditor  // doc comment lives on the primary declaration
             try
             {
                 var parsedRtf = Formatters.RtfDocumentFormatter.Parse(rtf!);
-                bool empty = parsedRtf.Blocks.Count == 0
-                    || (parsedRtf.Blocks.Count == 1 && parsedRtf.Blocks[0] is Paragraph ep && ep.Inlines.Count == 0);
-                if (!empty)
+                if (!IsEmptyContent(parsedRtf))
                 {
                     // HWP and Word often embed pictures as WMF/EMF, which this reader cannot decode, so the pictures
                     // were lost although the HTML flavour beside it carried them. When the RTF clearly had pictures
@@ -90,7 +89,7 @@ public partial class RichEditor  // doc comment lives on the primary declaration
                             {
                                 var hd = await Formatters.HtmlDocumentFormatter.ParseHtmlAsync(ExtractHtmlFragment(html0!), AllowImages && AllowLocalFileImages, AllowImages && AllowRemoteImagesOnPaste);
                                 if (Stale()) return;
-                                if (HasAnyImage(hd)) parsedRtf = hd;
+                                if (HasAnyImage(hd)) parsedRtf = FitWebTables(hd);
                             }
                         }
                         catch (Exception ex) { RichEditorDiagnostics.Report(ex); } // keep the RTF result
@@ -120,12 +119,14 @@ public partial class RichEditor  // doc comment lives on the primary declaration
                 // the paste (model build stays on the UI thread inside ParseHtmlAsync).
                 var parsed = await Formatters.HtmlDocumentFormatter.ParseHtmlAsync(fragment, AllowImages && AllowLocalFileImages, AllowImages && AllowRemoteImagesOnPaste);
                 if (Stale()) return;
-                if (parsed.Blocks.Count > 0)
+                // One that gives nothing (a picture that could not be read: Chrome's "Copy image" is one <img> beside the
+                // bitmap) deleted the selection, put in nothing, and the bitmap was never tried.
+                if (!IsEmptyContent(parsed))
                 {
                     parsed = AdaptToCapabilities(parsed, out bool emptiedHtml);
                     if (emptiedHtml) return;
                     PushUndo();
-                    InsertParsedDocument(parsed);
+                    InsertParsedDocument(FitWebTables(parsed));
                     ResetCaretBlink(); // caret sits at the end of the pasted content — scroll it into view
                     return;
                 }
@@ -397,11 +398,27 @@ public partial class RichEditor  // doc comment lives on the primary declaration
     private void OnDrop(object? sender, DragEventArgs e)
     {
         if (IsReadOnly || !AllowImages) return;
-        var files = e.DataTransfer.TryGetFiles();
-        if (files == null) return;
-        foreach (var f in files)
+        if (e.DataTransfer.TryGetFiles() is not { } files) return;
+        DropPictures(MapViewToDoc(e.GetPosition(this)), files.Select(f => f.Path?.LocalPath));
+    }
+
+    // Picture files dropped at `point` (document space) go in there. They went in at the caret, wherever that had been before
+    // the drag, or after a picture or table held selected.
+    internal void DropPictures(Point point, IEnumerable<string?> paths)
+    {
+        if (Document == null || IsReadOnly || !AllowImages) return;
+        if (GetPositionFromPoint(point) is { Paragraph: not null } at)
         {
-            var path = f.Path?.LocalPath;
+            _selectedBlock = null;
+            _caretBlock = null;
+            _selectedInline = null;
+            _selectedInlineTable = null;
+            _editRun = EditRunKind.None;
+            _caretPosition = at;
+            CollapseSelectionToCaret();
+        }
+        foreach (var path in paths)
+        {
             if (string.IsNullOrEmpty(path)) continue;
             try
             {

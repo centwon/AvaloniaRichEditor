@@ -360,7 +360,16 @@ public class TextRange
         // A blank line among them has no character to style, and what is typed there takes the format of its empty run.
         foreach (var c in Covered())
             if (GetParagraphLength(c.Paragraph) > 0) ApplyStyleToParagraph(c.Paragraph, c.From, c.To, styleAction);
-            else if (!OnlyReached(c.Paragraph)) foreach (var r in c.Paragraph.Inlines.OfType<Run>()) styleAction(r);
+            else if (!OnlyReached(c.Paragraph)) foreach (var r in c.Paragraph.Inlines.OfType<Run>()) StyleRun(r, styleAction);
+    }
+
+    // The style on a whole run. On an empty one — the format of a blank line, which what is typed there takes — never a link:
+    // there is no text for one to be on, and the link dialog showed an address on an empty line that it could not take off.
+    internal static void StyleRun(Run r, Action<Run> styleAction)
+    {
+        string? link = r.NavigateUri;
+        styleAction(r);
+        if (string.IsNullOrEmpty(r.Text) && r.NavigateUri != null) r.NavigateUri = link;
     }
 
     // The blank line a selection of the lines above it ends at the start of (Home, Shift+Down): no more selected than a line
@@ -403,7 +412,7 @@ public class TextRange
     {
         var copy = (Run)r.Clone();
         copy.Parent = r.Parent; // an action may ask the run's paragraph (Clear Formatting: its heading level)
-        styleAction(copy);
+        StyleRun(copy, styleAction);
         return !RunFormatEquals(r, copy);
     }
 

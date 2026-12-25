@@ -357,10 +357,10 @@ public class PortReviewEditTests
             Sel(ed, p, 0, p, 8);
             tb.Sync();
             Pick(h, tb._sizeCombo!, tb._sizeCombo!.SelectedIndex);
-            Assert.All(p.Inlines.OfType<Run>(), r => Assert.Equal(10, r.FontSize));
+            Assert.All(p.Inlines.OfType<Run>(), r => Assert.Equal(20, r.FontSize)); // the box shows the selection's first character
 
             string font = ed.FontFamilyChoices[0];
-            Sel(ed, p, 3, p, 8);
+            Sel(ed, p, 0, p, 3);
             ed.SetFontFamily(font);
             Sel(ed, p, 0, p, 8);
             tb.Sync();

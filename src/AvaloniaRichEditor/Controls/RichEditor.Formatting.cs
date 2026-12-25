@@ -453,15 +453,31 @@ public partial class RichEditor
             np.CopyFormatFrom(p);
             return np;
         }
+        // A blank line's item keeps the character format of the line break that made it: with a plain run its line was
+        // shorter than the ones around it and typed at 10 pt.
+        void Close(Paragraph done, Run? like)
+        {
+            if (done.Inlines.Count == 0)
+            {
+                var empty = like != null ? (Run)like.Clone() : new Run();
+                empty.Text = "";
+                empty.NavigateUri = null;
+                empty.Parent = done;
+                done.Inlines.Add(empty);
+            }
+            result.Add(done);
+        }
         var cur = NewPara();
+        Run? lastBroken = null;
         foreach (var inl in p.Inlines)
         {
             if (inl is Run run && run.Text != null && run.Text.Contains('\n'))
             {
+                lastBroken = run;
                 var parts = run.Text.Split('\n');
                 for (int k = 0; k < parts.Length; k++)
                 {
-                    if (k > 0) { result.Add(cur); cur = NewPara(); }
+                    if (k > 0) { Close(cur, run); cur = NewPara(); }
                     if (parts[k].Length > 0)
                     {
                         var nr = (Run)run.Clone();
@@ -485,9 +501,7 @@ public partial class RichEditor
                 cur.Inlines.Add(inl);
             }
         }
-        result.Add(cur);
-        foreach (var pp in result)
-            if (pp.Inlines.Count == 0) pp.Inlines.Add(new Run { Text = "" });
+        Close(cur, lastBroken);
         return result;
     }
 
@@ -563,7 +577,7 @@ public partial class RichEditor
             if (Document != null) PushUndo();
             foreach (var p in cellParas)
             {
-                foreach (var inl in p.Inlines) if (inl is Run r) styleAction(r);
+                foreach (var inl in p.Inlines) if (inl is Run r) TextRange.StyleRun(r, styleAction);
                 TextRange.CoalesceRuns(p); // styling a whole paragraph can make its runs identical
             }
             InvalidateVisual();

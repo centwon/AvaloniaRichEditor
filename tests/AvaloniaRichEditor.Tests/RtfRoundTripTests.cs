@@ -51,7 +51,8 @@ public class RtfRoundTripTests
         string rtf = RtfDocumentFormatter.Write(doc);
         Assert.Contains(@"\sl300\slmult1", rtf);        // 1.5 × 200
         Assert.Contains(@"\sl-450\slmult0", rtf);       // 30px × 15 twips, "exactly"
-        Assert.Contains(@"\sl320\slmult1 {\*\arsl}", rtf);
+        Assert.Contains(@"\sl320\slmult1 ", rtf);
+        Assert.Contains(@"{\*\arsl}\par", rtf);         // after the text: HangulLineSpacingTests.TheMarkForUnset_ComesLast
 
         var back = RoundTrip(RtfDocumentFormatter.Parse(rtf));
         var ps = back.Blocks.OfType<Paragraph>().ToList();

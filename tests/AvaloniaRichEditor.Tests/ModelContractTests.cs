@@ -88,7 +88,7 @@ public class ModelContractTests
         var tb = doc.Blocks.OfType<TableBlock>().Single();
         AssertConsistent(tb);
         var visible = tb.LogicalCells().Select(x => ((Run)x.cell.Para.Inlines[0]).Text!).ToList();
-        string html = HtmlDocumentFormatter.ToHtml(doc), rtf = RtfDocumentFormatter.Write(doc);
+        string html = HtmlDocumentFormatter.ToHtml(doc), rtf = HangulLineSpacingTests.Uncut(RtfDocumentFormatter.Write(doc));
         foreach (var t in visible) { Assert.Contains(t, html); Assert.Contains(t, rtf); }
         if (name is "all-covered" or "pair-mismatch" or "negative" or "null-row" or "anchor-under-merge")
             Assert.Equal(rows * cols, visible.Count);
