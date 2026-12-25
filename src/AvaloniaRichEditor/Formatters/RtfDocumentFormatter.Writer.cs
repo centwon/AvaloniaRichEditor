@@ -161,7 +161,7 @@ internal sealed class RtfWriter
     // `\pard\intbl` and never followed it with any of these — so a centred or indented paragraph inside a
     // table exported as neither, while the identical paragraph at the top level exported correctly. Not a
     // limitation of RTF: the top-level path has always written them, and the cell path simply never did.
-    private void WriteParagraphPropsBody(Paragraph p)
+    private void WriteParagraphPropsBody(Paragraph p, bool inCell = false)
     {
         // ALWAYS emit the alignment, including \ql for left. In the spec \pard resets alignment to left,
         // but HWP treats \pard as "back to the current defaults" and keeps a previously seen \qr — so a
@@ -178,13 +178,22 @@ internal sealed class RtfWriter
         // lands on the reader's next DEFAULT tab stop — in HWP that is far to the right, so the text was
         // thrown across the line while the marker sat alone at the margin. \fi-360 hangs the marker, \li
         // puts the text at the gutter, \tx pins the tab there. This is what Word writes for its own lists.
-        int indentTwips = (int)(p.Indent * 15);
+        int indentTwips = Twips(p.Indent);
         if (p.IsListItem)
         {
             int gutter = RtfDocumentFormatter.ListGutterTwips(p.ListLevel);
             _body.Append($@"\fi-360\li{indentTwips + gutter}\tx{gutter}");
         }
-        else if (indentTwips > 0) _body.Append($@"\li{indentTwips}");
+        else _body.Append($@"\li{indentTwips}");
+        // Right margin and the spacing before and after (1.5.0). Stated when they are 0 as well, as Word does and for the
+        // reason the alignment is: the paragraph before had them, and a reader may keep them over the \pard.
+        _body.Append($@"\ri{Twips(p.MarginRight)}\sb{Twips(p.MarginTop)}\sa{Twips(p.MarginBottom)}");
+        // Word lists it as a heading. The look is on the runs, as in the editor.
+        if (HeadingStyle.IsHeading(p.HeadingLevel)) _body.Append($@"\outlinelevel{p.HeadingLevel - 1}");
+        // A quote's bar (3 px wide, 10 px left of the text) is a left border: Word draws one there too, outside the
+        // indent. In a cell it has the cell's own margin to stand in (\trgaph), as in the editor: farther out Word shows
+        // none. That it is a quote, and not a border, only {\*\arquote} says; see the end of this method.
+        if (p.IsQuote) _body.Append($@"\brdrl\brdrs\brdrw45\brsp{(inCell ? 40 : 105)}\brdrcf{ColorIndex(QuoteBar)}");
         // Line spacing: proportional = \slmult1, absolute = negative twips ("exactly") with \slmult0.
         // LineSpacing is HWP's ratio of the font size while \slmult is Word's multiple of the natural line
         // (≈1.2 × the size), so N = ratio × 240 / 1.2 = ratio × 200. An unset paragraph is drawn at the HWP
@@ -203,7 +212,14 @@ internal sealed class RtfWriter
         // content (the WinUI peer's first version showed it as a leading space in the paragraph).
         _body.Append(' ');
         if (defaulted) _body.Append(@"{\*\arsl}");
+        if (p.IsQuote) _body.Append(@"{\*\arquote}");
     }
+
+    private static readonly IBrush QuoteBar = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(192, 192, 192)); // the editor's
+
+    // A length in twips, rounded: cut off, some sizes lost a twip at every save. RTF has none below 0, and a host's model
+    // need not hold a number. The bound leaves room for what is added to it.
+    private static int Twips(double px) => double.IsNaN(px) ? 0 : (int)Math.Round(Math.Clamp(px * 15, 0, int.MaxValue / 4));
 
     // A list item's marker. It used to go out as BARE TEXT followed by \tab — the comment here called that
     // a deliberate trade-off ("our parser treats it as text"), but the cost was not only cosmetic: the
@@ -251,7 +267,7 @@ internal sealed class RtfWriter
                 // round-tripping an inline table through our own save/load.
                 _body.Append(@"{\*\arinline}");
                 WriteTable(it.Table);
-                _body.Append(@"\pard ");
+                WriteParagraphProps(p); // what follows the table is still this paragraph, to other readers too
                 continue;
             }
             WriteInline(inline);
@@ -308,6 +324,12 @@ internal sealed class RtfWriter
             var rowDef = new StringBuilder();
             rowDef.Append(@"\trowd");
             if (depth > 1) rowDef.Append($@"\itap{depth}");
+            // \trgaph: the margin inside a cell, which Word otherwise makes none (a quote's bar stands in it). \trrh: at
+            // least so high, as the model means it. \trleft: the table's indent; the \cellx below count from the margin.
+            int left = Twips(tb.Indent), height = row < tb.RowHeights.Count ? Twips(tb.RowHeights[row]) : 0;
+            rowDef.Append(@"\trgaph108");
+            if (height > 0) rowDef.Append(@"\trrh").Append(height);
+            rowDef.Append(@"\trleft").Append(left);
             // Cumulative right cell boundaries in twips (px*15), from the column widths.
             var edge = new int[tb.Columns];
             int running = 0;
@@ -351,7 +373,7 @@ internal sealed class RtfWriter
                 rowDef.Append(@"\clbrdrt\brdrs\brdrw10\clbrdrl\brdrs\brdrw10")
                       .Append(@"\clbrdrb\brdrs\brdrw10\clbrdrr\brdrs\brdrw10");
 
-                rowDef.Append($@"\cellx{edge[Math.Min(col + Math.Max(cs, 1) - 1, tb.Columns - 1)]}");
+                rowDef.Append($@"\cellx{left + edge[Math.Min(col + Math.Max(cs, 1) - 1, tb.Columns - 1)]}");
             }
 
             // A nested row's definition follows its cells, wrapped in an ignorable group; a top-level
@@ -394,7 +416,7 @@ internal sealed class RtfWriter
         {
             _body.Append(@"\pard\intbl");
             if (depth > 1) _body.Append($@"\itap{depth}");
-            if (resume != null) WriteParagraphPropsBody(resume); // ends with its own delimiter space
+            if (resume != null) WriteParagraphPropsBody(resume, inCell: true); // ends with its own delimiter space
             else _body.Append(' ');
             // A fresh paragraph is now open at this cell's level, so the next block writes straight
             // into it rather than prefixing another \par (which would leave a blank line).
@@ -403,21 +425,34 @@ internal sealed class RtfWriter
         // Terminate whatever this cell has written so far before descending into a nested table.
         // Without it the preceding paragraph's text is not closed and Word glues it onto the first
         // nested cell ("...형제 문단)중첩1").
-        void CloseBeforeNested()
+        // Right after another table too (nothing in the paragraph, and it is not the cell's first): rows after rows are one
+        // table to every reader, and two on one line of the cell came back as one (1.5.0).
+        bool hadTable = false;
+        void WriteNested(TableBlock table)
+        {
+            if (!first || hadTable) _body.Append(@"\par ");
+            WriteTable(table, depth + 1);
+            hadTable = true;
+        }
+        // A block after the cell's first: the paragraph before it ends and its properties with it, so a list item's hanging
+        // indent or shading does not leak into the next paragraph. The one a table left open (ReopenCell) has the
+        // properties of the line the table was on, and nothing in it to end.
+        void NextBlock()
         {
             if (!first) _body.Append(@"\par ");
-            first = false;
-        }
-        // A picture or divider after a paragraph: its line does not take that paragraph's alignment or list along.
-        void NextLine()
-        {
-            if (!first)
+            if (!first || hadTable)
             {
-                _body.Append(@"\par \pard\intbl");
+                _body.Append(@"\pard\intbl");
                 if (depth > 1) _body.Append($@"\itap{depth}");
-                _body.Append(' ');
             }
             first = false;
+        }
+        // A picture or divider: its line does not take that paragraph's alignment or list along.
+        void NextLine()
+        {
+            bool opens = !first || hadTable;
+            NextBlock();
+            if (opens) _body.Append(' ');
         }
 
         var numbering = new ListNumbering(); // a cell counts on its own, as the render does
@@ -426,35 +461,30 @@ internal sealed class RtfWriter
             if (blk is not Paragraph) numbering.Reset();
             if (blk is Paragraph cpara)
             {
-                if (!first)
-                {
-                    // Reset paragraph properties on subsequent paragraphs in the cell so a previous
-                    // list item's hanging indent or shading does not leak into the next paragraph.
-                    _body.Append(@"\par \pard\intbl");
-                    if (depth > 1) _body.Append($@"\itap{depth}");
-                }
-                first = false;
+                NextBlock();
                 // This paragraph's OWN alignment and indent. The cell prelude opens with `\pard\intbl` and
                 // wrote none of them, so every cell paragraph exported as left-aligned and un-indented no
                 // matter what it was — while the identical paragraph at the top level exported correctly.
-                WriteParagraphPropsBody(cpara);
+                WriteParagraphPropsBody(cpara, inCell: true);
                 int ordered = numbering.Next(cpara);
                 if (cpara.ListType != ListKind.None) WriteListMarker(cpara, ordered);
                 foreach (var inline in cpara.Inlines)
                 {
                     if (inline is InlineTable it)
                     {
-                        CloseBeforeNested();
-                        WriteTable(it.Table, depth + 1);
+                        WriteNested(it.Table);
                         ReopenCell(cpara); // the rest of this paragraph belongs to THIS cell, not the inner table
+                        continue;
                     }
-                    else WriteInline(inline);
+                    int length = _body.Length;
+                    WriteInline(inline);
+                    // Written after a table on the line as well: the next paragraph of the cell was joined to it (1.5.0).
+                    if (_body.Length > length) first = false;
                 }
             }
             else if (blk is TableBlock nested)
             {
-                CloseBeforeNested();
-                WriteTable(nested, depth + 1);
+                WriteNested(nested);
                 ReopenCell();
             }
             else if (blk is ImageBlock cib && (cib.RawBytes != null || cib.CachedBitmap != null))

@@ -634,11 +634,12 @@ public partial class RichEditorToolbar : UserControl
         void Apply(Color? c)
         {
             if (Target == null) return;
+            // Reflect the chosen colour on the button (cleared highlight -> light grey, automatic text -> black). Before the
+            // command: one that does nothing, with a picture held selected, has the button put back (Sync).
+            ReflectPickerColor(highlight, c.HasValue ? new SolidColorBrush(c.Value) : highlight ? NoColorBrush : Brushes.Black);
             IBrush? brush = c.HasValue ? new SolidColorBrush(c.Value) : null;
             if (highlight) Target.SetHighlight(brush);
             else Target.SetForeground(brush); // null = back to the automatic default (theme-aware)
-            // Reflect the chosen colour on the button (cleared highlight -> light grey, automatic text -> black).
-            ReflectPickerColor(highlight, c.HasValue ? new SolidColorBrush(c.Value) : highlight ? NoColorBrush : Brushes.Black);
             (btn.Flyout as FlyoutBase)?.Hide();
         }
 
@@ -828,7 +829,8 @@ public partial class RichEditorToolbar : UserControl
         };
         _spacingBox.KeyDown += (_, e) =>
         {
-            if (e.Key == Avalonia.Input.Key.Enter) { ApplySpacingPercent(CurrentSpacingPercent(), onlyIfChanged: true); Target?.Focus(); e.Handled = true; }
+            // Sync: a value that went nowhere (a picture is held selected) is not left in the box.
+            if (e.Key == Avalonia.Input.Key.Enter) { ApplySpacingPercent(CurrentSpacingPercent(), onlyIfChanged: true); Target?.Focus(); Sync(); e.Handled = true; }
             // Put back by hand: Sync leaves a focused box alone, and losing the focus then applied the abandoned value.
             else if (e.Key == Avalonia.Input.Key.Escape) { _spacingBox.Text = _spacingShown; Target?.Focus(); e.Handled = true; }
         };

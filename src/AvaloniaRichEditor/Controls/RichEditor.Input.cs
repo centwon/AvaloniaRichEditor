@@ -553,6 +553,7 @@ public partial class RichEditor
     {
         if (LastDocumentParagraph() is { } last)
         {
+            _caretBlock = null; _selectedBlock = null; _selectedInline = null; _selectedInlineTable = null; _cellBlockMark = null;
             int off = GetParagraphLength(last);
             _caretPosition = new TextPointer(last, off);
             _selectionStart = new TextPointer(last, off);
@@ -945,7 +946,7 @@ public partial class RichEditor
             case RichEditorShortcutId.LineSpacingDouble: SetLineSpacing(2.0); break;
             // The dialog opens on the link the caret is in (its address prefilled), else on "https://"; OK applies to
             // the selection or the caret's word, as the menu's Insert Link does.
-            case RichEditorShortcutId.InsertLink: _ = EditHyperlinkAsync(CaretLinkUri(), null); break;
+            case RichEditorShortcutId.InsertLink: _ = EditHyperlinkAsync(); break;
         }
     }
 
@@ -1012,7 +1013,7 @@ public partial class RichEditor
             if (e.Key == Key.Tab) return;
             // Allow caret movement and copy/select-all; block everything that edits.
             bool nav = e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown;
-            bool copyOrAll = ctrl && (e.Key == Key.C || e.Key == Key.A || e.Key == Key.F); // + Find: it only reads
+            bool copyOrAll = ctrl && (e.Key == Key.C || e.Key == Key.A || e.Key == Key.F || (e.Key == Key.Insert && !shift)); // + Find: it only reads
             if (e.Key == Key.F3) { if (AllowFindReplace && FindAgain(shift)) e.Handled = true; return; }
             bool cellBlock = e.Key == Key.F5; // selects a cell, which Ctrl+C then copies as a 1×1 table
             // Any other key is the host's: marked handled, a dialog's Cancel never saw Esc, nor the window its F1 or
@@ -1020,13 +1021,33 @@ public partial class RichEditor
             if (!nav && !copyOrAll && !cellBlock) return;
         }
 
-        // A Ctrl chord with an object selected — a picture or an inline or nested table — lets go of it, as on the WinUI
+        // Shift+Delete, Ctrl+Insert and Shift+Insert: the older keys for Ctrl+X, C and V, whatever is selected. Shift+Delete
+        // with nothing to cut deletes ahead, as it always has.
+        if (e.Key is Key.Insert or Key.Delete && RichEditorShortcuts.TryMatch(ctrl, shift, alt, e.Key, out var older)
+            && (older != RichEditorShortcutId.Cut || HasTextOrCellSelection || HoldsObject))
+        {
+            if (older == RichEditorShortcutId.Paste) { _selectedBlock = null; _selectedInline = null; _selectedInlineTable = null; } // as below
+            _ = older switch
+            {
+                RichEditorShortcutId.Cut => CutAsync(),
+                RichEditorShortcutId.Copy => CopyAsync(),
+                _ => PasteFromClipboardAsync(),
+            };
+            e.Handled = true;
+            return;
+        }
+
+        // A formatting key, or the link key, is for the picture or table held selected, which stays so (NotForTheHeldObject).
+        bool formats = RichEditorShortcuts.TryMatch(ctrl, shift, alt, e.Key, out var fid)
+            && fid is (>= RichEditorShortcutId.Bold and <= RichEditorShortcutId.LineSpacingDouble) or RichEditorShortcutId.InsertLink;
+
+        // Any other Ctrl chord with an object selected — a picture or an inline or nested table — lets go of it, as on the WinUI
         // control (2026-11-09): Ctrl+C/X take the object (below); Ctrl+Delete/Backspace delete it, as Delete does;
         // Ctrl+←/→ go on by a word from right after an inline object; any other chord runs with nothing selected. The
         // object stayed selected through them: Ctrl+A then Delete removed only the object, and Ctrl+Delete deleted a word
         // at the caret, which may have been far away.
         if (ctrl && (_selectedBlock != null || _selectedInline != null || _selectedInlineTable != null)
-            && e.Key != Key.C && !(e.Key == Key.X && !shift))
+            && e.Key != Key.C && !(e.Key == Key.X && !shift) && !formats)
         {
             if (e.Key is Key.Back or Key.Delete) ctrl = false; // the object goes below, as with the plain key
             else
@@ -1177,6 +1198,11 @@ public partial class RichEditor
             return;
         }
 
+        // The keys below go from where the block caret stands, as the plain ones above do. Still set after the caret had moved
+        // on, it took the text just selected for the object: no formatting command did anything to it.
+        if (ctrl && e.Key is Key.Home or Key.End or Key.Left or Key.Right or Key.Up or Key.Down or Key.PageUp or Key.PageDown
+            or Key.Back or Key.Delete or Key.Tab) DismissBlockCaret();
+
         // Word-level navigation/deletion and document start/end (Ctrl + arrows/Home/End/Back/Delete).
         if (ctrl && e.Key == Key.Home) { GoToDocEdge(start: true, shift); e.Handled = true; return; }
         if (ctrl && e.Key == Key.End) { GoToDocEdge(start: false, shift); e.Handled = true; return; }
@@ -1197,7 +1223,9 @@ public partial class RichEditor
 
         if (e.Key == Key.Tab)
         {
-            HandleTab(shift);
+            // Ctrl+Tab is the tab character in a cell, where Tab goes to the next one (as Word).
+            if (ctrl && !shift && _caretPosition.Paragraph is { } cp && FindCell(cp) != null) { PushUndoTyping(); TypeText("\t"); }
+            else HandleTab(shift);
             e.Handled = true;
             return;
         }

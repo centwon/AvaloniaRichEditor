@@ -136,7 +136,8 @@ public partial class RichEditor
     /// <summary>Opens the link dialog, as Ctrl+K does: on the address of the link the caret is in, else on
     /// "https://"; OK applies it to the selection, or to that link or the caret's word. Needs the editor to be in a
     /// <see cref="Avalonia.Controls.Window"/>. Does nothing in a read-only editor.</summary>
-    public Task EditHyperlinkAsync() => IsReadOnly ? Task.CompletedTask : EditHyperlinkAsync(CaretLinkUri(), null);
+    public Task EditHyperlinkAsync() => IsReadOnly || HoldsObject ? Task.CompletedTask // a picture held selected is no text to link
+        : EditHyperlinkAsync(CaretLinkUri(), null);
 
     /// <summary>The address of the link the caret is in — the character before the caret, else the first one — or
     /// <see langword="null"/> when the caret is not in a link.</summary>

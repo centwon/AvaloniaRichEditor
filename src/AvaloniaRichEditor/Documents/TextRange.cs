@@ -359,9 +359,23 @@ public class TextRange
         // Every covered paragraph, the cells of an inline table the range takes whole included: their text is selected.
         // A blank line among them has no character to style, and what is typed there takes the format of its empty run.
         foreach (var c in Covered())
-            if (GetParagraphLength(c.Paragraph) == 0) foreach (var r in c.Paragraph.Inlines.OfType<Run>()) styleAction(r);
-            else ApplyStyleToParagraph(c.Paragraph, c.From, c.To, styleAction);
+            if (GetParagraphLength(c.Paragraph) > 0) ApplyStyleToParagraph(c.Paragraph, c.From, c.To, styleAction);
+            else if (!OnlyReached(c.Paragraph)) foreach (var r in c.Paragraph.Inlines.OfType<Run>()) styleAction(r);
     }
+
+    // The blank line a selection of the lines above it ends at the start of (Home, Shift+Down): no more selected than a line
+    // of text there would be. Not the last of the document or of a cell, which Select All ends at, nor after another blank
+    // line, when there is nothing else the command could be for.
+    private bool OnlyReached(Paragraph blank)
+        => ReferenceEquals(blank, _end.Paragraph) && _start.Paragraph is { } first && GetParagraphLength(first) > 0
+           && !(blank.Parent is FlowDocument doc && ReferenceEquals(doc.Blocks[^1], blank))
+           && !(blank.Parent is TableCell cell && ReferenceEquals(cell.Blocks[^1], blank));
+
+    // The paragraph the range only ends at the start of: for a command on paragraphs, not one of them. A blank one by the
+    // rule above.
+    internal bool OnlyEndsBefore(Paragraph p)
+        => _end.Offset == 0 && ReferenceEquals(p, _end.Paragraph) && !ReferenceEquals(p, _start.Paragraph)
+           && (GetParagraphLength(p) > 0 || OnlyReached(p));
 
     // True when styleAction would change the format of a run this range covers. Asked before the undo checkpoint,
     // so a command that changes nothing ("no highlight" on text with none) records nothing. The action runs on a
@@ -372,7 +386,7 @@ public class TextRange
         var parts = IsSimple ? new List<CoveredPart> { new(sp, _start.Offset, _end.Offset, false) } : Covered();
         foreach (var c in parts)
         {
-            if (c.From >= c.To && GetParagraphLength(c.Paragraph) > 0) continue; // as ApplyPropertyValue
+            if (c.From >= c.To && (GetParagraphLength(c.Paragraph) > 0 || OnlyReached(c.Paragraph))) continue; // as ApplyPropertyValue
             int at = 0;
             foreach (var inline in c.Paragraph.Inlines)
             {

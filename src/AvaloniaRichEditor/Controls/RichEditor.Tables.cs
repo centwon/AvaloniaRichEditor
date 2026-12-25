@@ -541,7 +541,10 @@ public partial class RichEditor
             // Several selected paragraphs: every one of them steps in (out) — a list item a level, any other an indent
             // step — and nothing is deleted. A list item alone steps its level. The key used to type four spaces over
             // the selection, so selecting a list and pressing Tab deleted it (as on the WinUI control, 2026-11-09).
-            if (SelectedParagraphsInOrder().Count > 1 || _caretPosition.Paragraph is { IsListItem: true })
+            // By the paragraphs the selection touches: one selected with its end (Shift+Down) is one paragraph, and still
+            // not text for the key to type over.
+            if (SelectedParagraphsInOrder().Count > 1 || !ReferenceEquals(_selectionStart.Paragraph, _selectionEnd.Paragraph)
+                || _caretPosition.Paragraph is { IsListItem: true })
             {
                 ApplyToSelectedParagraphs(p => StepIndent(p, shift), p => !StepIndentChanges(p, shift));
                 InvalidateMeasure(); // the indent moves the wrap width, and so the height

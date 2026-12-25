@@ -10,8 +10,16 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
 
 ---
 
-## ✅ 현재 상태 (2026-12-24)
+## ✅ 현재 상태 (2026-12-25)
 
+- **1.5.0에 더한 동작 — WinUI 쪽에서 사용자가 정한 것과 같게**(2026-12-25, 브랜치 `claude/1.5.0-same-decisions`, 공개 API 변경 없음). 테스트 `Release15DecisionTests`(두 레포에 같은 이름), 퍼즈 `RandomDocuments_KeepWhatRtfCarries`,
+  `FixedSpaceFindRenderTests`. ① Shift+Delete·Ctrl+Insert·Shift+Insert(`RichEditorShortcuts`의 별칭, 메뉴 표기는 그대로), 표 안의 Ctrl+Tab. ② 그림·표를 선택했거나 표 앞뒤의 캐럿(`_caretBlock`)이면(`HoldsObject`) 글자 서식은
+  아무 일도 않고, 문단 명령은 글 줄에 든 것의 문단에만(`HeldObjectHost`). 아무 일도 안 할 때도 `StatusChanged`를 올린다 — 툴바의 칸·단추가 고른 값에 남지 않게. ③ 첫 글자 앞에서 끝난 문단은 문단 명령의 대상이 아니다
+  (`TextRange.OnlyEndsBefore`; 문서·셀의 빈 마지막 줄은 대상). ④ 찾기는 U+00A0을 보통 공백과 같게 본다(`Searched`). ⑤ RTF에 문단 여백·인용·제목 수준·행 높이·표 들여쓰기를 쓰고 읽는다. 인용은 왼쪽 테두리 + `{\*\arquote}`,
+  셀에서는 막대가 셀 안쪽 여백에 들어가야 Word가 그린다(`\brsp40`, `\trgaph108`). 문단 서식은 그룹을 따르고(`OpenGroup`·`CloseGroupFormat`), Word 목록의 `\sa160`은 `\contextualspace`로 지운다(`CloseUp`).
+  `\trleft`를 읽어 첫 열의 폭과 표 들여쓰기를 바로잡는다(`MakeTable`). 옮기다 고친 예전 결함: 셀에서 글 줄에 든 표 뒤의 글이 다음 문단과 붙던 것, 나란한 두 표가 하나가 되던 것, 우클릭이 선택한 인라인 그림·표를, Ctrl+방향키·Home·End가 표 앞의 캐럿을 놓지 않던 것.
+  임의 문서 1,500개를 두 레포로 쓰고 서로 읽혀 보니 내용과 서식이 같다(남은 차이는 빈 문단의 빈 런뿐). Word 자동화 확인은 WinUI 쪽 출력으로 했고, 이쪽 출력과 한글(HWP)은 확인하지 않았다.
+  WinUI 쪽만의 것으로 남긴 것: 표 너비 고정(`\trautofit0\trwWidth`), `\trowd` 없는 행의 처리, 열 너비의 소수점. 그쪽 12-25 감사의 나머지 결함이 여기에도 있는지는 아직 대조하지 않았다.
 - **1.5.0 준비 — 동작 변경 6건**(2026-12-24, 사용자 결정: 감사 §7의 A~F 권장안, G는 지금 규칙 유지): A 새 편집기는 빈 문서로 시작(`SetCurrentValue` — 바인딩·스타일이 여전히 이긴다). B 메뉴의 행/열 삭제는
   선택 범위 전체(`TableDeleteRows`/`TableDeleteColumns`, 모두 고르면 표를 지움), 공개 명령은 한 줄 그대로. C 열을 더해 본문·셀 폭을 넘으면 비례로 줄임(`FitColumns`, 이미 넘던 표는 그 폭 유지). D RTF 각주·미주는 제 파서로 읽어
   (`ReadNote`) 문서 끝에 모으고 `[n]`으로 표시. E 툴바에서 바꾼 용지·방향·여백만 "수정됨"(`EditDocumentPageSetup`). F PDF의 불투명한 그림은 JPEG 품질 95. 포트는 A~E(F는 해당 없음 — Windows PDF 프린터).

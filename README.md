@@ -203,7 +203,7 @@ not the rest of the view.
 |---|---|---|---|
 | JSON / `.flow` | ✓ | ✓ | Lossless. `.flow` is the JSON plus its pictures in one zip. [Specification](https://github.com/centwon/AvaloniaRichEditor/blob/main/docs/DOCUMENT_FORMAT.md) |
 | HTML | ✓ | ✓ | Round-trips losslessly, inline tables included; also the rich clipboard format |
-| RTF | ✓ | ✓ | For Word and HWP. Gaps: an inline table arrives there as a block table, and picture alt text, row heights, margins, quotes and heading levels are not written (a heading keeps its look). Footnotes are read as text at the end |
+| RTF | ✓ | ✓ | For Word and HWP. Gaps: an inline table arrives there as a block table, picture alt text is not written, and a quote is a left border to them (it is read back as a quote unless they saved the file). Footnotes are read as text at the end |
 | PDF | | ✓ | Vector text with subset fonts |
 | Plain text | ✓ | ✓ | Clipboard |
 

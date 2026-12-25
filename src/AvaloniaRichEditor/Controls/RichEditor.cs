@@ -961,10 +961,10 @@ public partial class RichEditor : Control
     /// <summary>Returns the formatting snapshot at the current caret position for toolbar state display.</summary>
     public CaretFormat GetCaretFormat()
     {
-        var p = _caretPosition.Paragraph;
+        var p = ReportedParagraph();
         var run = CaretFormatRun();
-        bool heading = p is { HeadingLevel: >= 1 and <= 6 };
-        double headingSize = heading ? HeadingFontSize(p!.HeadingLevel) : 0;
+        bool heading = _caretPosition.Paragraph is { HeadingLevel: >= 1 and <= 6 };
+        double headingSize = heading ? HeadingFontSize(_caretPosition.Paragraph!.HeadingLevel) : 0;
         return new CaretFormat(
             // As DRAWN (DrawnBold). With no run at all, text typed into a heading takes the heading's preset
             // (InsertText), so that is the report. (Underline: HasDeco already applies the link rule.)
@@ -3053,9 +3053,9 @@ public partial class RichEditor : Control
     private void DrawFindHighlights(DrawingContext context, Paragraph p, Avalonia.Media.TextFormatting.TextLayout layout,
         double originX, double originY)
     {
-        if (FindHighlightQuery is not { } q) return;
+        if (FindHighlightQuery is not { } query) return;
         var cmp = FindHighlightMatchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-        string text = BuildPlain(p);
+        string text = Searched(BuildPlain(p)), q = Searched(query);
 
         // The CURRENT match is already marked by the selection, so it must not be tinted as well:
         // amber over the translucent selection blue blends into a muddy low-contrast fill, and the

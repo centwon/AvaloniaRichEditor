@@ -199,9 +199,12 @@ public partial class RichEditor
     private void ShowContextMenu(Point point)
     {
         if (Document == null) return;
-        // A left press clears the block caret first thing (OnPointerPressed); the right-click leaves before that
-        // line, so it is cleared here. Only the border branch below holds a table again.
+        // A left press clears the block caret first thing (OnPointerPressed), and an inline picture or table held selected;
+        // the right-click leaves before that, so they are cleared here. The branches below hold what was clicked.
+        // (Held on to, it took the formatting meant for the text, or the block, clicked.)
         _caretBlock = null;
+        _selectedInline = null;
+        _selectedInlineTable = null;
 
         bool hasSelection = HasTextOrCellSelection;
 
@@ -440,7 +443,7 @@ public partial class RichEditor
             Mi(Loc("IndentDecrease"), () => Indent(-20), true, RichEditorIcon.IndentDecrease, RichEditorShortcuts.Gesture(RichEditorShortcutId.IndentDecrease)),
         };
         // Margin (top-level paragraphs only — cell paragraphs lay out inside the cell).
-        if (_caretPosition.Paragraph is { } mp && Document != null && Document.Blocks.IndexOf(mp) >= 0)
+        if (ReportedParagraph() is { } mp && Document != null && Document.Blocks.IndexOf(mp) >= 0)
         {
             children.Add(new Separator());
             children.Add(MarginMenu(mp));

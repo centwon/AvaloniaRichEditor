@@ -80,7 +80,7 @@ public partial class RichEditor
     // off, the screen unchanged), and push an empty undo step on a link. (Backported from the WinUI port.)
     private void ToggleCharacterFormat(Func<Run, bool> has, Action<Run, bool> set, Func<Run, Paragraph, bool>? forced = null)
     {
-        if (IsReadOnly) return;
+        if (IsReadOnly || NotForTheHeldObject(text: true)) return;
         var targets = ToggleTargets();
         if (forced != null && targets.Count > 0 && targets.All(x => forced(x.Run, x.Para))) return;
         bool allOn = targets.Count > 0 && targets.All(x => has(x.Run) || (forced?.Invoke(x.Run, x.Para) ?? false));
@@ -189,7 +189,7 @@ public partial class RichEditor
     // is recorded — outdenting at 0 or re-picking the current alignment left an undo step that undid nothing.
     private void ApplyToSelectedParagraphs(Action<Paragraph> action, Func<Paragraph, bool>? unchanged = null)
     {
-        if (_caretPosition.Paragraph == null || IsReadOnly) return;
+        if (_caretPosition.Paragraph == null || IsReadOnly || NotForTheHeldObject()) return;
         var targets = SelectedParagraphsInOrder();
         if (targets.Count == 0) targets = new List<Paragraph> { _caretPosition.Paragraph };
         if (unchanged != null && targets.All(unchanged)) return;
@@ -243,7 +243,7 @@ public partial class RichEditor
     /// kind, so it's discoverable as a "None" list-style pick.</summary>
     public void RemoveList()
     {
-        if (_caretPosition.Paragraph == null || Document == null || IsReadOnly) return;
+        if (_caretPosition.Paragraph == null || Document == null || IsReadOnly || NotForTheHeldObject()) return;
         // Any depth: clearing a list needs no block splicing, so cell paragraphs are cleared too.
         var targets = SelectedParagraphsInOrder();
         if (targets.Count == 0) targets = new List<Paragraph> { _caretPosition.Paragraph };
@@ -277,7 +277,7 @@ public partial class RichEditor
 
     private void SetListType(ListKind kind, ListMarkerStyle? marker = null)
     {
-        if (_caretPosition.Paragraph == null || Document == null || IsReadOnly) return;
+        if (_caretPosition.Paragraph == null || Document == null || IsReadOnly || NotForTheHeldObject()) return;
         // A style pick on paragraphs that already are that list, with that marker and no hard line to split,
         // changes nothing: no undo step that undoes nothing.
         if (marker is { } m0)
@@ -383,17 +383,21 @@ public partial class RichEditor
     internal static int ShownSpacingPercent(double lineSpacing)
         => (int)Math.Round((double.IsNaN(lineSpacing) || lineSpacing <= 0 ? DefaultLineSpacing : lineSpacing) * 100);
 
+    // With no paragraph to show it (a picture held selected), no: the box then hears that its value went nowhere.
     internal bool SelectionShowsLineSpacing(int percent)
-        => SelectedParagraphsInOrder().TrueForAll(p => ShownSpacingPercent(p.LineSpacing) == percent);
+        => SelectedParagraphsInOrder() is { Count: > 0 } all && all.TrueForAll(p => ShownSpacingPercent(p.LineSpacing) == percent);
 
     // Every paragraph the current selection touches, in document order and at ANY depth — table cells
     // and nested/inline tables included (or just the caret's paragraph when collapsed). Paragraph-level
     // commands must reach cell paragraphs too; only the ones that splice Document.Blocks need the
     // top-level subset below.
+    // The paragraph a selection only ends in front of (Shift+Down from a line's start) has nothing of it highlighted and
+    // is not one of them, as in Word (user decision 2026-12-25, in the WinUI control too).
     private List<Paragraph> SelectedParagraphsInOrder()
     {
         var result = new List<Paragraph>();
         if (Document == null) return result;
+        if (HoldsObject) { if (HeldObjectHost is { } host) result.Add(host); return result; }
         // An active cell block IS the selection — the rectangle the user sees filled, not the linear
         // document-order run between its two corners (which misses the part of the first/last cell
         // outside the drag offsets and sweeps in cells outside the rectangle).
@@ -401,9 +405,38 @@ public partial class RichEditor
         // The paragraphs the range covers, as character formatting takes them (PositionOrder). Walked from the start's
         // to the end's in document order, a selection that began after an inline table took its cells in.
         if (_selectionStart.CompareTo(_selectionEnd) != 0)
-            foreach (var c in new TextRange(_selectionStart, _selectionEnd).Covered()) result.Add(c.Paragraph);
+        {
+            var range = new TextRange(_selectionStart, _selectionEnd);
+            foreach (var c in range.Covered()) if (!range.OnlyEndsBefore(c.Paragraph)) result.Add(c.Paragraph);
+        }
         if (result.Count == 0 && _caretPosition.Paragraph != null) result.Add(_caretPosition.Paragraph);
         return result;
+    }
+
+    // A picture or table held selected — or by the block caret, as a click on a table's border holds it — is what a command
+    // is for. The caret stays where it was when one is clicked, so bold or centre changed text somewhere else, perhaps off
+    // the screen (user decision 2026-12-25). One on a line of text stands for the paragraph it is in; one that is a block of
+    // its own has no format a paragraph has.
+    private bool HoldsObject => HasBlockSelection || _caretBlock != null;
+    private Paragraph? HeldObjectHost => _selectedInline?.p ?? _selectedInlineTable?.host;
+
+    // A command on text, or on a paragraph, with an object held that has none. The toolbar's boxes and buttons show the pick
+    // before the editor hears of it: the status event puts them back.
+    private bool NotForTheHeldObject(bool text = false)
+    {
+        if (!HoldsObject || (!text && HeldObjectHost != null)) return false;
+        NotifyStatus();
+        return true;
+    }
+
+    // The paragraph whose format is reported: the one a paragraph command would change where that is not the caret's.
+    private Paragraph? ReportedParagraph()
+    {
+        if (HeldObjectHost is { } host) return host;
+        if (_caretPosition.Paragraph is { } p && _caretPosition.Offset == 0 && !HoldsObject
+            && !ReferenceEquals(_selectionStart.Paragraph, _selectionEnd.Paragraph) && SelectedCellsBlock() == null
+            && new TextRange(_selectionStart, _selectionEnd).OnlyEndsBefore(p)) return SelectedParagraphsInOrder().LastOrDefault() ?? p;
+        return _caretPosition.Paragraph;
     }
 
     // Splits a paragraph into one paragraph per hard line (\n), preserving inline formatting and the
@@ -518,7 +551,7 @@ public partial class RichEditor
     {
         // Keyboard shortcuts are blocked in OnKeyDown, but the public commands (ToggleBold etc.)
         // must not mutate a ReadOnly document either.
-        if (IsReadOnly) return;
+        if (IsReadOnly || NotForTheHeldObject(text: true)) return;
         // A cell block styles every run of every selected cell, whole cells at a time — the linear
         // range would style only from the drag's offset in the first cell to its offset in the last.
         // A command that would change no run records nothing (TextRange.WouldChange): "no highlight" on text with
@@ -596,7 +629,7 @@ public partial class RichEditor
     // that was right-clicked, or that the caret is in.
     internal void SetHyperlink(string? url, Run? targetRun)
     {
-        if (Document == null || IsReadOnly) return;
+        if (Document == null || IsReadOnly || (targetRun == null && NotForTheHeldObject(text: true))) return;
         if (_selectionStart.CompareTo(_selectionEnd) == 0 && SelectedCellsBlock() == null
             && ChangeLink(targetRun ?? CaretLinkRun(), url)) return;
         // The selection — or, with none and no link at the caret, the caret's word (at a word boundary: the text typed next), like every
