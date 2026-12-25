@@ -393,11 +393,7 @@ public partial class RichEditor : Control
         {
             Interval = TimeSpan.FromMilliseconds(500)
         };
-        _caretTimer.Tick += (s, e) =>
-        {
-            _isCaretVisible = !_isCaretVisible;
-            InvalidateVisual();
-        };
+        _caretTimer.Tick += OnCaretTick;
 
         // An editor nobody gives a document starts with an empty one, as WPF's RichTextBox: with none there is no caret and
         // nothing to insert into. As a current value, so a style or a binding still sets the property; and not a change to save.
@@ -426,8 +422,6 @@ public partial class RichEditor : Control
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == CaretBrushProperty)
-            _caretPen = null; // rebuild the cached caret pen with the new brush
         if (change.Property == ShowCaretWhenReadOnlyProperty)
         {
             // Re-arm the caret's on-phase: switching to read-only cleared it, and in read-only no blink restarts it.

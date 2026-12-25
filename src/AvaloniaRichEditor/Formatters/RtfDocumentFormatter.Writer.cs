@@ -286,7 +286,8 @@ internal sealed class RtfWriter
     // has no standard place for, survives too.
     private void WriteListMarker(Paragraph p, int ordered)
     {
-        _body.Append(@"{\*\arlvl").Append(Math.Clamp(p.ListLevel, 0, 8)).Append('}');
+        // \plain: the marker stands outside any group, and Hangul drew the shading of an earlier paragraph behind it.
+        _body.Append(@"\plain{\*\arlvl").Append(Math.Clamp(p.ListLevel, 0, 8)).Append('}');
         _body.Append(p.ListType == ListKind.Bullet ? @"{\*\armkb" : @"{\*\armkn")
              .Append(RtfDocumentFormatter.MarkerCode(p.ListMarker)).Append('}');
         WriteEscaped(Controls.RichEditor.ListMarkerText(p.ListType, p.ListMarker, ordered));
@@ -381,8 +382,17 @@ internal sealed class RtfWriter
         int c = ColorIndex(r.Foreground);
         if (c > 0) _body.Append($@"\cf{c}");
         int hb = ColorIndex(r.Background, blackIsDefault: false);
-        if (hb > 0) _body.Append($@"\highlight{hb}"); // run highlight, round-trips with the parser
+        if (hb > 0) _body.Append(IsWordHighlight(_colors[hb - 1]) ? $@"\highlight{hb}" : $@"\chshdng0\chcbpat{hb}");
         _body.Append(' ');
+    }
+
+    // Word has sixteen highlight colours and draws \highlight in the nearest: orange was yellow there, a light grey white. Any
+    // other colour is shading, which Word and Hangul draw as it is and Hangul writes itself (measured 2026-12-25). The sixteen
+    // stay a highlight: Word's pen takes it off again, and it is all that RichEdit (WordPad) and this editor up to 1.4.1 read.
+    private static bool IsWordHighlight(Color c)
+    {
+        static bool Of(Color c, byte on) => (c.R == 0 || c.R == on) && (c.G == 0 || c.G == on) && (c.B == 0 || c.B == on);
+        return Of(c, 255) || Of(c, 128) || (c.R == 192 && c.G == 192 && c.B == 192);
     }
 
     // `depth` is the RTF table nesting level (\itap): 1 for a top-level table, 2+ for a table inside a
@@ -654,6 +664,13 @@ internal sealed class RtfWriter
     {
         if (brush is not ISolidColorBrush s) return 0;
         var col = s.Color;
+        // RTF colours have no alpha: a translucent one goes as it looks on white. (Dropped, a faint grey was a black fill.)
+        if (col.A == 0 && !blackIsDefault) return 0; // a clear fill is none
+        if (col.A is > 0 and < 255)
+        {
+            byte OnWhite(byte v) => (byte)Math.Round(255 + (v - 255) * (col.A / 255.0));
+            col = Color.FromArgb(255, OnWhite(col.R), OnWhite(col.G), OnWhite(col.B));
+        }
         // Black is the default text colour — no \cf needed (keeps the output clean and matches the model
         // default where a null foreground also renders black). Highlights pass blackIsDefault: false — index 0
         // means "no highlight" there, so a black highlight must get a real colour-table entry.

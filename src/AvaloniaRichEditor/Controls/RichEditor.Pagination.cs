@@ -394,6 +394,7 @@ public partial class RichEditor
             double screenScale = _imagePixelScale;
             bool ownImages = _printImages == null; // a single page; SavePdf keeps one cache for all of its pages
             _printImages ??= new ImageDisplayCache();
+            _printImages.NextPage(_printedAgain); // the pages before this one are finished
             _imagePixelScale = Math.Max(screenScale, PrintImageDpi / 96.0);
             _onPaper = true; // automatic text is black on the paper (see AutoForeground)
             try
@@ -405,7 +406,7 @@ public partial class RichEditor
                 using (ctx.PushTransform(Avalonia.Matrix.CreateTranslation(PagePadLeft, PagePadTop - sliceTop)))
                     FlushPageBottomLines(ctx);
             }
-            finally { _imagePixelScale = screenScale; _onPaper = false; if (ownImages) _printImages = null; }
+            finally { _imagePixelScale = screenScale; _onPaper = false; if (ownImages) EndPrint(); }
         }
         DrawPageMarginChrome(ctx, new Rect(0, 0, paperW, paperH), pageIndex, breaks.Count);
     }
@@ -419,9 +420,9 @@ public partial class RichEditor
     {
         if (!double.IsFinite(dpi) || dpi <= 0)
             throw new ArgumentOutOfRangeException(nameof(dpi), dpi, "dpi must be a positive finite number.");
-        _printImages = new ImageDisplayCache();
+        BeginPrint();
         try { SavePdfPages(stream, dpi); }
-        finally { _printImages = null; }
+        finally { EndPrint(); }
     }
 
     private void SavePdfPages(System.IO.Stream stream, double dpi)

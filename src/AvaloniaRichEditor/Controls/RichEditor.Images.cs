@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -36,7 +37,28 @@ public partial class RichEditor
     // The bitmaps of a print pass, decoded at print resolution and gone with it. Kept in the cache above, one PDF left every
     // picture of the document at print size (21 -> 214 MB), and the undo history, which counts them, with fewer steps
     // (round 37). Null outside a pass.
-    private ImageDisplayCache? _printImages;
+    internal ImageDisplayCache? _printImages;
+
+    // The pictures a PDF draws in more than one place. They stay to its end: decoded again for a later page, the PDF would
+    // hold a second copy of one.
+    private readonly HashSet<byte[]> _printedAgain = new();
+
+    // Around the pages of a print that share their pictures (SavePdf); a page printed by itself has its own.
+    internal void BeginPrint()
+    {
+        _printImages = new ImageDisplayCache();
+        _printedAgain.Clear();
+        var seen = new HashSet<byte[]>();
+        if (Document != null)
+            foreach (var bytes in DocumentPictures.Bytes(Document.Blocks)) if (!seen.Add(bytes)) _printedAgain.Add(bytes);
+    }
+
+    internal void EndPrint()
+    {
+        _printImages?.Clear();
+        _printImages = null;
+        _printedAgain.Clear();
+    }
 
     // Device pixels per DIP for the pictures drawn in the current pass. Render sets it from the screen;
     // printing raises it to print resolution for the duration.
