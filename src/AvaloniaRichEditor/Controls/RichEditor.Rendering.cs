@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Media.TextFormatting;
+using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaRichEditor.Documents;
@@ -16,7 +17,7 @@ namespace AvaloniaRichEditor.Controls;
 // Part of RichEditor (split out of the main file for readability).
 public partial class RichEditor
 {
-    // Render runs per frame (caret blink = 2 Hz minimum): the fixed accent colors and pens are
+    // Render runs per frame (scrolling, typing, hovering): the fixed accent colors and pens are
     // allocated once instead of per draw call. Immutable variants carry no thread affinity.
     private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush AccentBrush = new(Color.FromArgb(255, 0, 120, 215));
     private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush AccentFill50 = new(Color.FromArgb(50, 0, 120, 215));
@@ -26,10 +27,6 @@ public partial class RichEditor
     private static readonly Avalonia.Media.Immutable.ImmutablePen AccentPen2 = new(AccentBrush, 2);
     private static readonly Avalonia.Media.Immutable.ImmutablePen AccentPen15 = new(AccentBrush, 1.5);
     private static readonly Avalonia.Media.Immutable.ImmutablePen AccentBorderPen = new(new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(120, 0, 120, 215)), 1);
-    private static readonly Avalonia.Media.Immutable.ImmutablePen BlockCaretPen = new(Brushes.Black, 2);
-    // Text-caret pen, cached so the 2 Hz blink / scroll / hover repaints don't allocate a Pen each frame
-    // (unlike the static pens above it depends on the CaretBrush property). Reset when CaretBrush changes.
-    private Pen? _caretPen;
     // Faint dashed marker at page boundaries when a paper size is set but page chrome is off.
     private static readonly Avalonia.Media.Immutable.ImmutablePen PageBreakPen =
         new(new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(110, 0x9E, 0x9E, 0x9E)), 1,
@@ -140,12 +137,19 @@ public partial class RichEditor
         base.OnAttachedToVisualTree(e);
         _cullScroller = this.FindAncestorOfType<ScrollViewer>();
         if (_cullScroller != null) _cullScroller.ScrollChanged += OnHostScrollChanged;
+        // A window has a compositor of its own, so the caret's visual is made anew for each.
+        _caretVisual = ElementComposition.GetElementVisual(this)?.Compositor.CreateSolidColorVisual();
+        if (_caretVisual == null) return;
+        _caretVisual.ClipToBounds = false; // to its bounds it is clipped by whole pixels: a zoomed caret lost its soft left edge
+        ElementComposition.SetElementChildVisual(this, _caretVisual);
     }
 
     /// <inheritdoc/>
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        ElementComposition.SetElementChildVisual(this, null);
+        _caretVisual = null;
         // A running DispatcherTimer is rooted, and roots this editor through its Tick handler: an editor taken off the
         // screen (a closed tab) stayed alive, repainting. Focus restarts the blink when it comes back.
         _caretTimer.Stop();
@@ -160,20 +164,55 @@ public partial class RichEditor
 
     private void OnHostScrollChanged(object? sender, ScrollChangedEventArgs e) => InvalidateVisual();
 
+    // The caret is a visual of its own over the text, so that a blink shows or hides it and nothing else: InvalidateVisual
+    // records and paints everything in view again, which it did twice a second for as long as the editor had the focus
+    // (2026-12-25). So the blink no longer brings out a change that forgot to ask for a repaint: whatever changes what is
+    // drawn has to call InvalidateVisual itself. It is not part of a bitmap a host renders the editor into.
+    private CompositionSolidColorVisual? _caretVisual;
+
+    // Where the last Render found the caret (view space): a vertical bar around X. Null with no caret in the document.
+    private (double X, double Top, double Bottom, double Width, IBrush Brush)? _caretBar;
+
+    // How often the content was drawn, for the tests.
+    internal int _renders;
+
+    private bool CaretShown => _isCaretVisible && IsFocused && (!IsReadOnly || ShowCaretWhenReadOnly);
+
+    // Puts the caret's visual where the last Render found the caret, shown or hidden. False when it cannot be drawn that
+    // way (a CaretBrush that is not one colour); it is then part of the content.
+    private bool ShowCaretVisual()
+    {
+        if (_caretVisual is not { } visual) return false;
+        if (_caretBar is not { } bar) { visual.Visible = false; return true; }
+        if (bar.Brush is not ISolidColorBrush solid) { visual.Visible = false; return false; }
+        visual.Offset = new Vector3D(bar.X - bar.Width / 2, bar.Top, 0);
+        visual.Size = new Vector(bar.Width, Math.Max(0, bar.Bottom - bar.Top));
+        visual.Color = new Color((byte)Math.Round(solid.Color.A * Math.Clamp(solid.Opacity, 0, 1)), solid.Color.R, solid.Color.G, solid.Color.B);
+        visual.Visible = CaretShown;
+        return true;
+    }
+
+    private void OnCaretTick(object? sender, EventArgs e)
+    {
+        _isCaretVisible = !_isCaretVisible;
+        if (!ShowCaretVisual()) InvalidateVisual();
+    }
+
     /// <inheritdoc/>
     public override void Render(DrawingContext context)
     {
         // Was this paint scheduled by a content edit? Read the flag before RaisePendingChangeEvents
-        // consumes it. A repaint with no pending edit (caret blink, scroll) can't have changed any
+        // consumes it. A repaint with no pending edit (a caret move, a scroll) can't have changed any
         // paragraph, so the layout cache may be trusted without re-hashing every paragraph's text.
         bool contentChanged = _textChangedPending;
+        _renders++;
         // Flush change events after the edit/caret move that scheduled this paint (off the render stack).
         RaisePendingChangeEvents();
         if (contentChanged) ScheduleLayoutCachePrune(); // an edit may have dropped paragraphs (see there)
         // Transparent fill makes the whole control hit-testable (clicks on empty space below the
         // text must still reach OnPointerPressed). Must cover the full bounds, not a fixed height.
         context.FillRectangle(CanvasBackground ?? Brushes.Transparent, new Rect(Bounds.Size));
-        if (Document == null) return;
+        if (Document == null) { _caretBar = null; ShowCaretVisual(); return; }
 
         _trustLayoutCache = !contentChanged;
         long renderStart = _layoutStamp; // layouts used from here on are this frame's (TrimLayoutCache)
@@ -309,7 +348,7 @@ public partial class RichEditor
                 ResolveOffscreenCaret(context, PaperContentWidth, ref caretPoint, ref caretHeight, ref blockCaretRect);
         }
 
-        DrawCaretAndBringIntoView(context, caretPoint, caretHeight, blockCaretRect);
+        PlaceCaretAndBringIntoView(context, caretPoint, caretHeight, blockCaretRect);
 
         // "Draw table" rubber-band: a dashed rectangle following the cursor (view space, drawn over all
         // content). Only present while a drag is in progress in draw mode.
@@ -1148,32 +1187,29 @@ public partial class RichEditor
 
     // Caret bar + deferred BringIntoView. Caret geometry arrives in document space; in page view it
     // is mapped to view space here (the walk and _lastCaretPoint stay document-space throughout).
-    private void DrawCaretAndBringIntoView(DrawingContext context, Point? caretPoint, double caretHeight, Rect? blockCaretRect)
+    private void PlaceCaretAndBringIntoView(DrawingContext context, Point? caretPoint, double caretHeight, Rect? blockCaretRect)
     {
+        _caretBar = null;
         if (blockCaretRect.HasValue)
         {
             // Blinking bar: "before" = top of the left edge, "after" = bottom of the RIGHT edge —
             // mirroring a text caret before/after a character. (Drawing both on the left read as
             // "in front of the table" even when the caret was logically after it.)
-            if (_isCaretVisible && IsFocused && (!IsReadOnly || ShowCaretWhenReadOnly))
-            {
-                var r = MapDocToView(blockCaretRect.Value);
-                double cx = _caretBlockAfter ? r.Right + 3 : r.X - 3;
-                double cy1 = _caretBlockAfter ? Math.Max(r.Y, r.Bottom - 20) : r.Y;
-                double cy2 = _caretBlockAfter ? r.Bottom : Math.Min(r.Bottom, r.Y + 20);
-                context.DrawLine(BlockCaretPen, new Point(cx, cy1), new Point(cx, cy2));
-            }
+            var r = MapDocToView(blockCaretRect.Value);
+            double cx = _caretBlockAfter ? r.Right + 3 : r.X - 3;
+            double cy1 = _caretBlockAfter ? Math.Max(r.Y, r.Bottom - 20) : r.Y;
+            double cy2 = _caretBlockAfter ? r.Bottom : Math.Min(r.Bottom, r.Y + 20);
+            _caretBar = (cx, cy1, cy2, 2, Brushes.Black);
         }
         else if (caretPoint.HasValue)
         {
             _lastCaretPoint = caretPoint.Value;
             _lastCaretHeight = caretHeight;
-            if (_isCaretVisible && IsFocused && (!IsReadOnly || ShowCaretWhenReadOnly))
-            {
-                var cv = MapDocToView(caretPoint.Value);
-                context.DrawLine(_caretPen ??= new Pen(CaretBrush, 1.5), cv, new Point(cv.X, cv.Y + caretHeight));
-            }
+            var cv = MapDocToView(caretPoint.Value);
+            _caretBar = (cv.X, cv.Y, cv.Y + caretHeight, 1.5, CaretBrush);
         }
+        if (!ShowCaretVisual() && CaretShown && _caretBar is { } bar)
+            context.DrawLine(new Pen(bar.Brush, bar.Width), new Point(bar.X, bar.Top), new Point(bar.X, bar.Bottom));
 
         // After the caret position is known, scroll it into view if it moved off-screen. Posted (not
         // called inline) so it runs after this layout/render pass rather than re-entering it.

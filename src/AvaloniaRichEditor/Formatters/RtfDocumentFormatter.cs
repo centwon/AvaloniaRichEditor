@@ -158,6 +158,7 @@ internal sealed class RtfParser
         public int Color;         // index into _colors; -1 = default (black)
         public int Highlight;     // index into _colors (\highlightN); -1 = none
         public int Shade;         // the same for \chcbpatN, Word's shading of text; the highlight goes over it
+        public int Pattern, PatternColor; // \chshdngN: N/100 percent of \chcfpatN over the shade
         public string? LinkUrl;   // hyperlink applied to runs inside a \fldrslt group; null = none
         public int Font;          // index into _fontNames (\fN); -1 = default font
         public Dest Dest;
@@ -569,9 +570,11 @@ internal sealed class RtfParser
             case "cf": FlushRun(); _st.Color = p ?? -1; break;
             case "highlight": FlushRun(); _st.Highlight = p ?? -1; break;
             case "chcbpat": FlushRun(); _st.Shade = p ?? -1; break;
+            case "chshdng": FlushRun(); _st.Pattern = p ?? 0; break;
+            case "chcfpat": FlushRun(); _st.PatternColor = p ?? 0; break;
             case "v": FlushRun(); _st.Hidden = p != 0; break;
             case "deleted": FlushRun(); _st.Deleted = p != 0; break;
-            case "plain": FlushRun(); _st.Hidden = _st.Deleted = false; _st.Bold = _st.Italic = _st.Underline = _st.Strike = false; _st.FontSize = 0; _st.Color = -1; _st.Highlight = _st.Shade = -1; _st.Font = -1; break;
+            case "plain": FlushRun(); _st.Hidden = _st.Deleted = false; _st.Bold = _st.Italic = _st.Underline = _st.Strike = false; _st.FontSize = 0; _st.Color = -1; _st.Highlight = _st.Shade = -1; _st.Pattern = _st.PatternColor = 0; _st.Font = -1; break;
 
             // \fN: inside \fonttbl it BEGINS a font definition; in body text it selects that font for the following run.
             case "f":
@@ -1341,12 +1344,24 @@ internal sealed class RtfParser
             var col = _colors[_st.Color];
             if (col.A != 0) r.Foreground = new ImmutableSolidColorBrush(col);
         }
-        foreach (int back in new[] { _st.Shade, _st.Highlight })
-            if (back >= 0 && back < _colors.Count && _colors[back].A != 0)
-                r.Background = new ImmutableSolidColorBrush(_colors[back]);
+        if (TextBackground() is { } back) r.Background = new ImmutableSolidColorBrush(back);
         r.NavigateUri = _st.LinkUrl; // non-null only inside a \fldrslt with a parsed HYPERLINK
         if (_fontNames.TryGetValue(_st.Font >= 0 ? _st.Font : _defaultFont, out var fam) && fam != "Default") r.FontFamily = fam; // "Default": this writer's \f0
         return r;
+    }
+
+    // The colour behind the text: its highlight, which Word draws over the shading, or the shading as it looks: a pattern of
+    // lines or dots over a fill. Word's Character Shading button is 15 % of black over none, and came in as no colour.
+    private Color? TextBackground()
+    {
+        Color? Known(int i) => i >= 0 && i < _colors.Count && _colors[i].A != 0 ? _colors[i] : null;
+        if (Known(_st.Highlight) is { } pen) return pen;
+        var fill = Known(_st.Shade);
+        double part = Math.Clamp(_st.Pattern, 0, 10000) / 10000.0;
+        if (part == 0) return fill;
+        Color on = Known(_st.PatternColor) ?? Color.FromArgb(255, 0, 0, 0), under = fill ?? Color.FromArgb(255, 255, 255, 255); // "auto"
+        byte Mix(byte a, byte b) => (byte)Math.Round(a + (b - a) * part);
+        return Color.FromArgb(255, Mix(under.R, on.R), Mix(under.G, on.G), Mix(under.B, on.B));
     }
 
     // The paragraph read so far, finished; the next one starts with its formatting. Paragraph properties hold until \pard

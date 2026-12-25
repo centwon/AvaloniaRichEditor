@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Avalonia.Media.Imaging;
 using AvaloniaRichEditor.Documents;
@@ -28,6 +29,7 @@ internal sealed class ImageDisplayCache
         public long LastFrameId;
         public int FrameMaxW, FrameMaxH;
         public int SmallFrames;
+        public int Page; // the printed page that drew it last (NextPage)
     }
 
     private readonly ConditionalWeakTable<byte[], Entry> _entries = new();
@@ -36,6 +38,34 @@ internal sealed class ImageDisplayCache
     /// <summary>Advances the render frame counter so downgrade decisions inspect the maximum requested size
     /// across an entire frame (avoiding thrashing when the same <c>byte[]</c> is drawn at two sizes).</summary>
     public void BeginFrame() => _frameId++;
+
+    private int _page;
+
+    /// <summary>Before each page of a print: disposes the bitmaps that the page just drawn did not use, except those of
+    /// <paramref name="keep"/>. Every picture of the document stayed until the last page: 40 photos took 780 MB (measured
+    /// 2026-12-25). Those of the page before stay, since a paragraph or a table row may run on over the break.</summary>
+    /// <remarks>Only for a cache whose bitmaps are drawn at once, as a printed page's are: a scene handed to the compositor
+    /// may still draw its own (see the class).</remarks>
+    public void NextPage(IReadOnlySet<byte[]> keep)
+    {
+        Release((bytes, e) => e.Page < _page && !keep.Contains(bytes));
+        _page++;
+    }
+
+    /// <summary>Disposes them all: the print is over.</summary>
+    public void Clear() => Release((_, _) => true);
+
+    private void Release(Func<byte[], Entry, bool> which)
+    {
+        List<KeyValuePair<byte[], Entry>>? gone = null;
+        foreach (var kv in _entries) if (kv.Value.Bitmap != null && which(kv.Key, kv.Value)) (gone ??= []).Add(kv);
+        if (gone == null) return;
+        foreach (var (bytes, entry) in gone)
+        {
+            _entries.Remove(bytes);
+            entry.Bitmap!.Dispose();
+        }
+    }
 
     // Decodes aim this much above the requested size, so a slow zoom doesn't re-decode on every notch.
     internal const double Headroom = 1.25;
@@ -59,6 +89,7 @@ internal sealed class ImageDisplayCache
         if (_entries.TryGetValue(rawBytes, out var entry))
         {
             if (entry.Bitmap == null) return modelBitmap;
+            entry.Page = _page;
             if (entry.LastFrameId != _frameId)
             {
                 bool prevFrameWasSmall = entry.CanDownscale
@@ -101,6 +132,7 @@ internal sealed class ImageDisplayCache
             LastFrameId = _frameId,
             FrameMaxW = tw,
             FrameMaxH = th,
+            Page = _page,
         });
         return decoded.bitmap ?? modelBitmap;
     }

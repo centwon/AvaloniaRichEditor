@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **RTF import: text that names no font is in the document's default font** (`\deff`), as Word shows it; it was left in the editor's own. A fixed space (`\~`) comes in as one (U+00A0) instead of a plain space. Find, Replace, the match counter and the tint take the two for the same character.
 - **RTF carries a paragraph's top, bottom and right margins, quotes, heading levels, row heights and a table's indent**, written and read. RTF pasted or opened from Word now keeps its spacing before and after, so it may stand further apart than before; the items of a list stand close together, as in Word (`\contextualspace`). A quote is a left border to other applications.
 - **Line spacing agrees with Hangul (HWP)**: 160 % in RTF from Hangul came in as 192 %, and 160 % from here was 133 % there. RTF has one number for it, which Word takes as a multiple of the font's line and Hangul as a percentage of the font size. Hangul's RTF is now recognised and read in its own percentage, and what is written states both, so that Word and Hangul each read theirs. A blank paragraph, and one of a single character or nothing but a link, has no place for the second and is as narrow in Hangul as before.
+- **The colour behind text is itself in Word**: Word has sixteen highlight colours and drew any other from RTF in the nearest, orange as yellow
+  and a light grey as white. Those sixteen are still written as a highlight (`\highlight`), any other as shading (`\chcbpat`), which Word and Hangul draw
+  as it is. It is taken off in Word as shading, not with the pen, and what reads no shading (WordPad, this editor up to 1.4.1) shows no colour there.
+  Word's Character Shading button (15 % grey) and other patterns of shading are read as the colour they look like; they came in as none.
 - **Keys**: `Shift+Delete` cuts, `Ctrl+Insert` copies, `Shift+Insert` pastes, and `Ctrl+Tab` types a tab character in a table cell. `Shift+Delete` deleted the selection without leaving it on the clipboard; with nothing selected it still deletes ahead.
 - **A formatting command with a picture or table held selected no longer changes the text where the caret was left.** Character formats do nothing; a paragraph command goes to the paragraph of a picture or table that stands in a line of text. The formatting and link keys leave it selected.
 - **A paragraph the selection only ends in front of is not a target of paragraph commands**, as in Word: `Shift+↓` from the start of a line, then centre, centred the next paragraph too. A blank last line of the document or of a cell, where Select All ends, still is one.
@@ -40,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deleting or cutting a picture or a table leaves the caret where it was.** The caret stayed where it had been before the click that selected the picture, pages away at times, and the view and the typing went back there.
 - **A picture in a line of text is no wider than its line** when it is inserted, pasted, or set to its original size: 240 px, or the table cell's width; in page view it is no taller than the page, whose foot cut it off. **Replace Picture** keeps the width and takes the new picture's own shape; it was stretched into the old one's.
 - **Picture files dropped on the text go in where they are dropped**, not at the caret.
+- **A host that edits the document model itself sees it on screen only after `NotifyDocumentChanged()`**, as the README asks. Each caret
+  blink used to paint the whole editor, which showed such an edit within half a second without the call. A bitmap a host renders the
+  editor into has no caret in it.
 
 ### Fixed
 
@@ -52,6 +59,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - With everything selected, each caret blink walked the whole document: 39 → 7 ms and 23 → 0.1 MB at 16,000 paragraphs.
   - Text of many `<br>` lines took time by the square of their number to open: 1.3 → 0.2 s at 5,000 lines.
   - HTML pictures were kept decoded whole: twelve 12-megapixel photos, 1.5 → 0.7 s and 726 → 209 MB.
+  - Each caret blink painted the whole editor again. The caret is a visual of its own now, and a blink paints nothing else: 3.1 → 2.2 ms
+    of processor time a blink in a window of text at 100 %, 4.5 → 2.5 ms at 125 %, most of what is left being the window's own.
+    A caret brush that is not one colour is still painted with the text. Tests: `CaretBlinkRenderTests`.
+  - A PDF kept the pictures of every page until it was saved. Those of a page left behind are let go, but for the ones that come again:
+    40 photos on 27 pages took 782 → 134 MB more memory while saving, for a file of the same size. Tests: `PrintedPicturesTests`.
 - **Editing** (tests `Round37EditingTests`, `Round37ViewTests`, `Round37SmallFixTests`):
   - `↑` did nothing, however often pressed, in a line taller than about 40 px, under a wide space before a paragraph and with large text at a wide spacing; in a table cell `↓` too. `Shift+↑`/`↓` stopped at a table's last row and at a picture.
   - Replace and Replace All gave the new text the format of the text before it: a bold word came back plain and a link was lost. It takes the format of what it replaces.
@@ -61,6 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `Shift+Enter`, and a paste of several lines of plain text, dropped a format just picked. The menu's vertical alignment and paragraph margins went on one cell or paragraph of those selected.
   - After a row or column command on a table held as a whole, `Delete` took the table. The mouse's back, forward and wheel buttons dropped the selection. The find counter counted overlapping matches. "Treat as character" stretched a picture with only one side set.
   - The caret after a picture that fills its line was drawn at the picture's right edge instead of the next line's start.
+  - A press on a table's boundary, on a resize handle or on a link left the caret beside a table, or the frame of a selected picture, on
+    the screen until the next blink.
   - During undo and redo `DocumentChanged` is raised with the caret already in the document; a handler's own edit there was lost. A document a handler assigns there is a new one, with its own history.
   - A `\r\n` in a host's own `Run.Text` is one line break. A `DefaultFontSize` of 0 or less threw in the next layout; it is the usual size.
 - **Pictures and pages**: a picture taller than the page's content was cut off on screen, in print and in the PDF (a 3:4 photo on landscape paper lost 37 %); inserted in the page view, it is fitted to the page. Saving a PDF left the pictures' print-sized bitmaps in memory (21 → 214 MB). Printed from the continuous view, a table that moved whole to the next page left its top line on the page before. Tests: `Round37PictureRenderTests`, `Round37DrawingRenderTests`.
@@ -78,6 +92,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     a control word directly are read; a `\u` with no fallback character no longer eats the next control word; a contents entry with no page number (`\tcn`) is not text.
   - RTF export: two tables with nothing between them came back as one; column widths were cut to whole pixels; a picture could lose 1/15 px at each save. A table states its width, so Word does not stretch it to the text column. A merge of 90 × 500 cells takes 14 ms to write instead of 3 s.
     A table with nothing before it, such as one copied by itself, was lines of text in Hangul, and the paragraph after a table had the line spacing of the one above it there.
+  - RTF export: a translucent colour lost its transparency, so a faint grey behind text, a paragraph or a cell was black. It goes as it looks on white.
   - RTF import: line spacing given in a group is not the paragraph's when the paragraph goes on past the group, as Word reads it.
   - HTML import: a small picture at the start of a paragraph joined the paragraph above, and one inside a `<span>` or a link broke the line in two; line ends of the source stayed as spaces at the edge of a line; font sizes in words, below one `em`, or in unknown units; the `background`
     shorthand, and `transparent`, which came in as black; an SVG made an empty frame; a hidden column moved the cells beside it; a `<br>` between list items began the numbers again.

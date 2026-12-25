@@ -12,6 +12,19 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
 
 ## ✅ 현재 상태 (2026-12-25)
 
+- **캐럿 깜빡임과 PDF의 그림**(2026-12-25, 브랜치 `claude/speed-candidates`, WinUI 쪽에서 먼저 고친 둘. 공개 API 변경 없음). 테스트 `CaretBlinkRenderTests`·`PrintedPicturesTests`, 고친 곳을 하나씩 되돌려 빨강을 확인했다.
+  - **캐럿은 제 비주얼이다**(`_caretVisual`, `CompositionSolidColorVisual`). `Render`가 자리(`_caretBar`)를 기록하고 `ShowCaretVisual`이 옮긴다. `Render` 안에서는 `InvalidateVisual`을 부를 수 없지만 컴포지션 비주얼은 고칠 수 있고 같은 프레임에 나간다.
+    `ClipToBounds = false`여야 한다 — 확대하면 화소에 걸친 가장자리가 잘린다. 단색이 아닌 브러시는 전처럼 글과 함께 그리고, 그때만 깜빡임이 전체를 다시 그린다.
+  - ⚠ 전에는 0.5초마다 전체를 다시 그려서 **다시 그리기를 잊은 코드가 가려졌다**. 이제 보이는 것을 바꾸면 반드시 `InvalidateVisual()`이나 `InvalidateMeasure()`를 불러야 한다. `WhateverChangesTheView_AsksForARepaint`가 무작위 명령·속성·포인터로 이것을 찾는다
+    (`RICHEDITOR_REPAINT_SEEDS`·`RICHEDITOR_REPAINT_FROM`). 하나를 찾아 고쳤다: 표 경계·손잡이·링크를 누르면 표 앞의 캐럿이나 그림의 테가 남던 것(`OnPointerPressed`).
+  - **인쇄용 그림은 쪽마다 놓는다**(`ImageDisplayCache.NextPage`): 바로 앞 쪽까지만 남긴다(행이 쪽을 넘으면 두 쪽이 같은 그림을 그린다). 문서에 여러 번 나오는 그림은 끝까지 둔다(`_printedAgain`) — Skia는 비트맵 객체마다 그림을 한 번 넣으므로,
+    놓았다가 다시 풀면 PDF에 두 번 들어간다. 시작과 끝은 `BeginPrint`·`EndPrint`.
+  - 잰 값(한 기계): 실제 창에서 깜빡임 한 번의 프로세서 시간 3.1 → 2.2 ms(확대 125%는 4.5 → 2.5 ms), 사진 40장 PDF의 늘어난 메모리 782 → 134 MB(파일 12,049 KB로 같다, 저장 10.0 → 10.9초). 비트맵으로 그리는 쪽 이미지는 183 → 76 MB.
+    헤드리스에서 깜빡임은 12~14 → 5~6 ms인데, 다른 곳의 2×20 점 하나가 색을 바꿔도 같은 5~6 ms다(시험 창이 화면을 만드는 몫).
+- **글자 배경색을 RTF에서 Word와 한글 모두에**(2026-12-25, 브랜치 `claude/speed-candidates`, 두 레포에서 함께. 테스트 `RtfTextBackgroundTests`). 쓰기: Word 형광펜의 16색(`IsWordHighlight`)은 `\highlightN`, 나머지는 `\chshdng0\chcbpatN`.
+  읽기: `TextBackground` — 형광펜이 음영 위, 음영은 `\chshdng`(1/100 %)만큼 `\chcfpat`를 `\chcbpat`에 섞은 색(Word의 "문자 음영" 단추는 `\chshdng1500\chcfpat0\chcbpat0`). 실측(Word 16·한글 2024·RichEdit): Word는 `\highlight`를 16색으로 바꾸고,
+  한글은 둘 다 제 색이며 스스로는 `\chcbpat`를 쓰고, RichEdit은 `\highlight`만 읽는다. ⚠ `\chcbpat0`은 한글에서 **검정**이다. ⚠ 한글은 그룹 밖의 글에 앞 문단의 음영을 이어 그리므로 글머리표 앞에 `\plain`을 쓴다(`WriteListMarker`).
+  함께 고친 것: 반투명 색이 투명도를 잃고 나가 옅은 회색이 검정이 되던 것(`ColorIndex`). 읽지 않는 것: 문단(`\shading`)·셀(`\clshdng`)의 무늬 비율.
 - **1.5.0에 더한 동작 — WinUI 쪽에서 사용자가 정한 것과 같게**(2026-12-25, 브랜치 `claude/1.5.0-same-decisions`, 공개 API 변경 없음). 테스트 `Release15DecisionTests`(두 레포에 같은 이름), 퍼즈 `RandomDocuments_KeepWhatRtfCarries`,
   `FixedSpaceFindRenderTests`. ① Shift+Delete·Ctrl+Insert·Shift+Insert(`RichEditorShortcuts`의 별칭, 메뉴 표기는 그대로), 표 안의 Ctrl+Tab. ② 그림·표를 선택했거나 표 앞뒤의 캐럿(`_caretBlock`)이면(`HoldsObject`) 글자 서식은
   아무 일도 않고, 문단 명령은 글 줄에 든 것의 문단에만(`HeldObjectHost`). 아무 일도 안 할 때도 `StatusChanged`를 올린다 — 툴바의 칸·단추가 고른 값에 남지 않게. ③ 첫 글자 앞에서 끝난 문단은 문단 명령의 대상이 아니다

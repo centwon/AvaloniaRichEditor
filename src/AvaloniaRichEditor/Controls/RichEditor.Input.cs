@@ -209,6 +209,9 @@ public partial class RichEditor
         }
 
         _caretBlock = null; // any press clears the block caret unless an image/table sets it below
+        // The caret or the frame a press takes away goes at once: a press on a table's boundary or on a link changes nothing
+        // else, and the old one stayed until the next blink.
+        InvalidateVisual();
 
         if (!IsReadOnly)
             foreach (var h in _imageHandles)
