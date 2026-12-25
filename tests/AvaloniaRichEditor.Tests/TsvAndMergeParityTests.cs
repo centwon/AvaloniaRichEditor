@@ -35,8 +35,8 @@ public class TsvAndMergeParityTests
         return sb.ToString();
     }
 
-    // Columns are cut to 1,000 first, then rows to what 250,000 cells leave — the shape the WinUI control and KanuDoc
-    // make (this control cut the columns by the row count: 600 x 500 became 600 x 416).
+    // Columns are cut to 1,000 first, then rows to what 250,000 cells leave — the shape the WinUI control
+    // makes (this control cut the columns by the row count: 600 x 500 became 600 x 416).
     [AvaloniaFact]
     public void ANewTable_IsCutColumnsFirst_ThenRows()
     {

@@ -189,7 +189,7 @@ public class RtfTableExportTests
         second.Inlines.Add(new Run { Text = "second" });
         tb.Cells[0][0].Blocks.Add(second);
 
-        string rtf = Write(DocOf(tb));
+        string rtf = HangulLineSpacingTests.Uncut(Write(DocOf(tb)));
 
         Assert.Contains("second", rtf);
         Assert.Contains(@"\par ", rtf); // separated inside the cell, not merged into one line
@@ -328,7 +328,7 @@ public class RtfTableExportTests
         host.Inlines.Add(it);
         host.Inlines.Add(new Run { Text = "after" });
 
-        string rtf = Write(DocOf(host));
+        string rtf = HangulLineSpacingTests.Uncut(Write(DocOf(host)));
 
         int before = rtf.IndexOf("before", System.StringComparison.Ordinal);
         int table = rtf.IndexOf(@"\trowd", System.StringComparison.Ordinal);
@@ -356,7 +356,7 @@ public class RtfTableExportTests
         ((Run)it.Table.Cells[0][0].Para.Inlines[0]).Text = "deep";
         hostPara.Inlines.Add(it);
 
-        string rtf = Write(DocOf(outer));
+        string rtf = HangulLineSpacingTests.Uncut(Write(DocOf(outer)));
 
         Assert.Contains(@"\nestcell", rtf);
         Assert.Contains("deep", rtf);

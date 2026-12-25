@@ -236,8 +236,8 @@ public class HeadingStyleTests
     {
         var ed = Editor(Para(1, Plain("Title")));
         if (unbold) { Select(ed, Paras(ed)[0], 0, 5); ed.ToggleBold(); }
-        string rtf = RtfDocumentFormatter.Write(ed.Document!);
-        var group = Regex.Match(rtf, @"\{([^{}]*)Title").Groups[1].Value;
+        string rtf = HangulLineSpacingTests.Uncut(RtfDocumentFormatter.Write(ed.Document!));
+        var group = Regex.Match(rtf, @"([^{} ]*) Title").Groups[1].Value;
         Assert.Equal(!unbold, Regex.IsMatch(group, @"\\b(?![a-z])"));
     }
 

@@ -10,8 +10,27 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
 
 ---
 
-## ✅ 현재 상태 (2026-12-24)
+## ✅ 현재 상태 (2026-12-25)
 
+- **1.5.0에 더한 동작 — WinUI 쪽에서 사용자가 정한 것과 같게**(2026-12-25, 브랜치 `claude/1.5.0-same-decisions`, 공개 API 변경 없음). 테스트 `Release15DecisionTests`(두 레포에 같은 이름), 퍼즈 `RandomDocuments_KeepWhatRtfCarries`,
+  `FixedSpaceFindRenderTests`. ① Shift+Delete·Ctrl+Insert·Shift+Insert(`RichEditorShortcuts`의 별칭, 메뉴 표기는 그대로), 표 안의 Ctrl+Tab. ② 그림·표를 선택했거나 표 앞뒤의 캐럿(`_caretBlock`)이면(`HoldsObject`) 글자 서식은
+  아무 일도 않고, 문단 명령은 글 줄에 든 것의 문단에만(`HeldObjectHost`). 아무 일도 안 할 때도 `StatusChanged`를 올린다 — 툴바의 칸·단추가 고른 값에 남지 않게. ③ 첫 글자 앞에서 끝난 문단은 문단 명령의 대상이 아니다
+  (`TextRange.OnlyEndsBefore`; 문서·셀의 빈 마지막 줄은 대상). ④ 찾기는 U+00A0을 보통 공백과 같게 본다(`Searched`). ⑤ RTF에 문단 여백·인용·제목 수준·행 높이·표 들여쓰기를 쓰고 읽는다. 인용은 왼쪽 테두리 + `{\*\arquote}`,
+  셀에서는 막대가 셀 안쪽 여백에 들어가야 Word가 그린다(`\brsp40`, `\trgaph108`). 문단 서식은 그룹을 따르고(`OpenGroup`·`CloseGroupFormat`), Word 목록의 `\sa160`은 `\contextualspace`로 지운다(`CloseUp`).
+  `\trleft`를 읽어 첫 열의 폭과 표 들여쓰기를 바로잡는다(`MakeTable`). 옮기다 고친 예전 결함: 셀에서 글 줄에 든 표 뒤의 글이 다음 문단과 붙던 것, 나란한 두 표가 하나가 되던 것, 우클릭이 선택한 인라인 그림·표를, Ctrl+방향키·Home·End가 표 앞의 캐럿을 놓지 않던 것.
+  임의 문서 1,500개를 두 레포로 쓰고 서로 읽혀 보니 내용과 서식이 같다(남은 차이는 빈 문단의 빈 런뿐). Word 자동화 확인은 WinUI 쪽 출력으로 했고, 이쪽 출력과 한글(HWP)은 확인하지 않았다.
+- **WinUI 쪽 12-25 감사의 나머지 결함을 대조했다**(2026-12-25, 같은 브랜치). 항목마다 여기서 재현해 보고 있는 것만 고쳤다. 테스트 `EditingAudit20261225Tests`·`FormatAudit20261225Tests`(두 레포에 같은 이름, 여기서 이미 맞던 것은 "Control"). 규칙이 된 것:
+  ① RTF 표는 행의 `\cellx`로 격자를 만들고(`BuildFromGeometry`), 셀은 **앞 셀이 끝난 곳에서** 시작한다 — 제 경계만 보고 놓으면 다른 셀 위에 놓여 글이 사라진다. 덮인 셀의 글은 `MergeCells`가 넘겨받는다. ② 끝나지 않은 셀·행의 글은 `CloseNested`가 바깥으로 올린다.
+  ③ 우클릭은 `SelectionHolds`로 선택 위인지 가린다. ④ 그림·표를 지우는 곳은 모두 `RemoveBlockToGap`. ⑤ 인라인 그림의 크기는 `CapToLine`, 바꾸기는 `ReplacePicture`. ⑥ ↑/↓는 먼저 옆 문단의 가까운 줄로 간다(`LineBeside`).
+  해당 없음으로 본 것: 화면 밖 건너뛰기에서 줄보다 큰 글자가 잘리는 것(여기는 위아래로 한 화면씩 여유를 둔다), 화면 읽기 도구·인쇄 창·IME·AltGr 항목(플랫폼이 다르다). 임의의 RTF 표 낱말 12만 가지를 두 레포로 읽혀 결과가 같고 잃은 글이 없음을 확인했다.
+  ⑦ PageDown/PageUp은 나아갈 줄이 없을 때만 화살표처럼 한 줄 가고(`MoveByLine`), 문서 끝에서는 움직이지 않는다. 단위 2,507 + 렌더 136 통과, 왕복 퍼즈 1,500시드, 경고 0.
+- **화면 확인과 실제 Word·한글 파일**(2026-12-25, 같은 브랜치): 데모를 화면 제어로 직접 써 보았다 — 큰 그림을 지나는 PageDown/PageUp, 그림을 지운 자리의 캐럿, 우클릭과 선택, 끌기 중 Esc, 넓은 웹 표 붙여넣기, 가로 문서의 인쇄 미리 보기.
+  두 레포에서 함께 고친 것: ① `<col>` 없는 HTML 표의 열 너비(`StatedWidth`) ② 붙여 넣은 넓은 웹 표(`FitWebTables`; 셀 안의 표는 `FitNested`) ③ 글보다 넓은 표의 오른쪽 테두리(쪽의 클립을 종이 끝까지). 데모의 인쇄 미리 보기는 가로 쪽이 창보다 넓으면 옆으로 스크롤한다.
+  Word 16과 한글 2024에서: 두 프로그램이 만든 RTF를 WinUI 쪽과 똑같이 읽고, 이쪽 RTF를 붙이거나 열면 글·목록·병합·열 너비·그림이 남는다. 중첩 표는 한글이 풀어 버린다(Word의 RTF도 그렇다).
+- **RTF 줄 간격은 Word와 한글이 다른 단위로 읽는다**(두 레포에서 함께 고침, 테스트 `HangulLineSpacingTests`). `\slN\slmult1`이 Word에는 글꼴 줄 높이의 배수(여기의 % = N/200), 한글에는 글자 크기의 %(N/240)다.
+  읽기: 한글의 RTF는 `\kis94`로 시작한다 → N/240. 쓰기: 문단에는 Word의 값, **마지막 런의 그룹 안에** 한글의 값(`RtfWriter.PlanSpacing`). Word는 그룹이 닫히면 버리고 한글은 남긴다. 조건(한글 2024·Word 16 실측):
+  그룹 밖의 글이 앞에 있고 그 사이에 `\line`이 없을 것(첫 런은 `{}` 없이 나가고, 런이 하나면 마지막 글자 앞에서 나눈다), 표 뒤에는 `\pard\plain`, 표 앞에는 `\pard`(둘 다 없어서 한글이 앞 문단의 간격을 쓰고, 맨 앞의 표를
+  글로 풀었다). 1.4.1 이하를 위해 `{\*\arpsl\slN\slmult1}`로 Word의 값을 한 번 더 적는다. 한계: 빈 문단과 한 글자·링크 하나뿐인 문단은 한글에서 133 %.
 - **1.5.0 준비 — 동작 변경 6건**(2026-12-24, 사용자 결정: 감사 §7의 A~F 권장안, G는 지금 규칙 유지): A 새 편집기는 빈 문서로 시작(`SetCurrentValue` — 바인딩·스타일이 여전히 이긴다). B 메뉴의 행/열 삭제는
   선택 범위 전체(`TableDeleteRows`/`TableDeleteColumns`, 모두 고르면 표를 지움), 공개 명령은 한 줄 그대로. C 열을 더해 본문·셀 폭을 넘으면 비례로 줄임(`FitColumns`, 이미 넘던 표는 그 폭 유지). D RTF 각주·미주는 제 파서로 읽어
   (`ReadNote`) 문서 끝에 모으고 `[n]`으로 표시. E 툴바에서 바꾼 용지·방향·여백만 "수정됨"(`EditDocumentPageSetup`). F PDF의 불투명한 그림은 JPEG 품질 95. 포트는 A~E(F는 해당 없음 — Windows PDF 프린터).
@@ -47,7 +66,7 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
   ② 아무것도 안 바꾸는 명령의 빈 Undo 단계: 없는 강조·색·링크·태그 지우기, 서식 없는 글의 `ClearFormatting`, 같은 크기·글꼴(선택·캐럿 단어·셀 블록 — `TextRange.WouldChange`), 같은 제목 다시 고르기, 들여쓰기 0인 표의 Shift+Tab·600인 표의 Tab. `NoOpFormatUndoTests`·`NoOpParagraphUndoTests`.
   ③ 줄바꿈 제어 문자(U+000B·000C·0085·2028·2029)가 모델에 그대로 들어가 HTML 왕복에서 공백이 되고 U+2028 줄 끝 클릭이 다음 줄로 가던 것 — 입력 경로 4곳(`TypeText`·평문 붙여넣기·`ReplaceAll`·`ReplaceSelectionText`)이 `NormalizeLineBreaks`로 `\n`으로. `LineBreakCharacterTests`.
   **깨끗했던 것**: Undo/Redo 불일치 0, 한 명령이 두 단계를 쌓는 경우 0, 읽기 전용에서 문서를 바꾸는 명령 0, 기능 플래그를 우회하는 명령 0, 문서·캐럿 없음/분리 상태 예외 0, 서로게이트 쌍을 쪼개는 키·클릭 0, 이모지·결합 문자 형식 왕복 손실 0.
-  **남긴 것**: (a) ~~HTML 왕복에서 탭 문자가 공백이 됨~~ → **고침**(같은 날, 사용자 결정): 탭을 `<span style="white-space:pre">&#9;</span>`로 쓰고 리더가 `white-space:pre` span의 글을 그대로 읽는다. 탭 옆 공백은 소프트 줄바꿈 옆처럼 `&nbsp;`(왕복 퍼즈에 탭을 넣자 시드 67·79가 바로 잡았다). 탭 없는 글의 출력은 그대로, 포트도 같은 바이트(포트 PR #104). KanuDoc에는 아직 안 옮겼다. `HtmlTabRoundTripTests`. (b) ←/→·Backspace가 그래핌 클러스터(ZWJ 이모지·결합 문자·국기) 안에서 멈춤(코드 포인트 단위; 클릭은 클러스터 단위). (c) ~~고아 서로게이트를 찾기 쿼리로 주면 쌍의 절반이 매칭~~ → **고침**(같은 날, `IndexOfWhole` — 쌍을 가르는 매칭은 건너뜀, 찾기·바꾸기·개수·하이라이트 공통; `AuditLeftovers2Tests`). (d) ~~빈 Undo 단계 잔여~~ → **고침**(같은 날): 이미 빈 셀들의 셀 블록 Delete/Backspace와, 표 바로 뒤 Shift+←가 만드는 "글자 하나도 안 덮는" 선택의 삭제. 선택 삭제가 지울 것이 있는지 먼저 본다(`SelectionDeleteIsNoOp`·`TextRange.DeletesNothing`, 셀은 JSON으로 비교) — 없으면 선택만 접고 문서·수정됨 표시는 그대로. `NoOpDeleteUndoTests`. (e) ~~로더로 들어온 U+2028 등~~ → **고침**(같은 날): JSON·`.flow`·HTML·RTF 로더가 만든 문서의 모든 런을 `NormalizeLineBreaks`로, TSV 붙여넣기는 필드 안 줄바꿈 문자를 그 셀의 줄바꿈으로. `LoaderLineBreakTests`. 자동화 피어의 `SetValue`도 같은 날 `NormalizeLineBreaks`를 쓰게 고침. (f) 페이지 설정(`PageMargin`·`PageHeader` 등)은 Undo 단계 없이 문서를 바꾼다(설계).
+  **남긴 것**: (a) ~~HTML 왕복에서 탭 문자가 공백이 됨~~ → **고침**(같은 날, 사용자 결정): 탭을 `<span style="white-space:pre">&#9;</span>`로 쓰고 리더가 `white-space:pre` span의 글을 그대로 읽는다. 탭 옆 공백은 소프트 줄바꿈 옆처럼 `&nbsp;`(왕복 퍼즈에 탭을 넣자 시드 67·79가 바로 잡았다). 탭 없는 글의 출력은 그대로, 포트도 같은 바이트(포트 PR #104). `HtmlTabRoundTripTests`. (b) ←/→·Backspace가 그래핌 클러스터(ZWJ 이모지·결합 문자·국기) 안에서 멈춤(코드 포인트 단위; 클릭은 클러스터 단위). (c) ~~고아 서로게이트를 찾기 쿼리로 주면 쌍의 절반이 매칭~~ → **고침**(같은 날, `IndexOfWhole` — 쌍을 가르는 매칭은 건너뜀, 찾기·바꾸기·개수·하이라이트 공통; `AuditLeftovers2Tests`). (d) ~~빈 Undo 단계 잔여~~ → **고침**(같은 날): 이미 빈 셀들의 셀 블록 Delete/Backspace와, 표 바로 뒤 Shift+←가 만드는 "글자 하나도 안 덮는" 선택의 삭제. 선택 삭제가 지울 것이 있는지 먼저 본다(`SelectionDeleteIsNoOp`·`TextRange.DeletesNothing`, 셀은 JSON으로 비교) — 없으면 선택만 접고 문서·수정됨 표시는 그대로. `NoOpDeleteUndoTests`. (e) ~~로더로 들어온 U+2028 등~~ → **고침**(같은 날): JSON·`.flow`·HTML·RTF 로더가 만든 문서의 모든 런을 `NormalizeLineBreaks`로, TSV 붙여넣기는 필드 안 줄바꿈 문자를 그 셀의 줄바꿈으로. `LoaderLineBreakTests`. 자동화 피어의 `SetValue`도 같은 날 `NormalizeLineBreaks`를 쓰게 고침. (f) 페이지 설정(`PageMargin`·`PageHeader` 등)은 Undo 단계 없이 문서를 바꾼다(설계).
   상시 테스트: `CommandMatrixTests`(13건, 약 30초)와 퍼즈 `RandomEditSequence_EveryStepUndoesAndRedoesExactly`(20시드). 단위 1,792 + 렌더 94 통과, 경고 0.
 - **포인터 제스처를 한 값으로**(2026-12-17, 미릴리스 — 공개 API·동작 변경 없음): 끌어 선택·그림/글자처럼 그림/열/행 리사이즈·개체 끌기·글자 끌기가 bool+대상 필드 열 쌍(`_isResizingColumn/_resizingTable` 등, `_dragUndoPending`·`_dragObject/_dragObjectActive`·`_dragTextArmed/_dragTextActive`)으로 흩어져 놓음·캡처 잃음·모두 취소마다 손으로 비웠다. internal `PointerGesture`(종류+대상, 대상 없이 못 켬, 새 제스처가 앞 것을 끝냄, `Reset()` 하나)로 묶었다. 누름을 넘어 사는 모드 — 표 그리기 대기·포맷 페인터(끌어 선택과 함께 살다 놓을 때 적용)·IME 조합·다음 글자 서식·열린 메뉴 — 와 개체 선택(열·행 리사이즈 중에도 남음)은 따로 둔다. 읽기 전용 전환은 예전처럼 리사이즈만 끝내고 끌어 선택은 이어 간다. `PointerGestureTests` 4건 — 배타성(새 제스처가 앞 것을 안 끝냄)·`Reset`(`UndoPending` 안 비움)·읽기 전용 전환·문서 교체 정리를 일부러 망가뜨리면 각각 이 테스트만 빨강(기존 테스트는 못 잡았다). GUI 확인 끝(2026-12-19, 위 항목).
 - **테스트의 비공개 반사 접근 → `internal` 직접 접근**(2026-12-17, 미릴리스 — 공개 API·동작 변경 없음): 테스트 94개 파일의 `BindingFlags.NonPublic` 반사(`GetField`/`GetMethod`/`GetNestedType` + 문자열 이름 헬퍼)를 직접 멤버 접근으로 바꿨다. 라이브러리는 그 멤버들만 `private`→`internal`(한 단어 교체 132줄 — `InternalsVisibleTo`는 이미 있음, `PdfFontSubsetter.PdfObject`/`HarfBuzz`·`RichEditor.TableLayout`/`LayoutEntry` 중첩 타입 포함). 이름을 바꾸면 이제 컴파일러가 잡는다. 남긴 반사는 메타데이터 검사뿐(`HarfBuzz` DllImport 호출 규약, 브러시 스레드 친화성의 정적 필드 열거).
@@ -116,13 +135,13 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
   폭 맞춤에 `PageMarginProperty` 누락(있음). 이어서 처리: SemiBold(600 이상)를 `.json`·캐럿 서식·Ctrl+B 모두 굵게로(WinUI `IsBold`와 같게),
   HTML `HasBlockOrMedia` 메모(WinUI에서 이식), WinUI 빈 목록 항목 기호(최상위에서도 24pt 위 — 오프스크린 Win2D 렌더 테스트로 잡음).
   그대로 둠: 열거형 숫자 값 차이(`RichEditorShortcutId` Find 33↔31·SelectCell 31↔34·InsertLink 32↔33, `RichEditorIcon` Find 47↔48·
-  PageMargin 48↔50 등 — 이미 게시라 1.x에선 못 바꿈, 두 컨트롤을 오가는 호스트는 숫자 말고 이름으로 쓸 것. KanuDoc에서 하나로). ⑤는 WinUI 기존 테스트(두 셀: 글자 한 줄 + 표 따라옴)가
+  PageMargin 48↔50 등 — 이미 게시라 1.x에선 못 바꿈, 두 컨트롤을 오가는 호스트는 숫자 말고 이름으로 쓸 것.). ⑤는 WinUI 기존 테스트(두 셀: 글자 한 줄 + 표 따라옴)가
   첫 수정을 막아 "블록이 딸려온 뒤의 셀은 그 뒤 문단"으로 고침. 반증: 수정 빼면 Avalonia 9건·WinUI 3건 빨강.
   unit **1588** · render **93**(로컬 Windows, Release), WinUI **1,204**. 버전 1.4.0·PublicAPI 이관·CHANGELOG [1.4.0] 마감.
   → #109로 병합, `v1.4.0` 태그·nuget.org·GitHub Release 게시 완료(2026-12-05). 새 README는 #108.
 - **1.4.0 두 컨트롤 맞추기**(2026-12-03, `feat/1.4-parity`, 사용자 결정 = 범위 B): 외부 교차 검증 보고서를 코드로 대조한 뒤 진행.
   ① TSV: 새 표는 열 1,000 → 남은 칸만큼 행(포트 모양, 600×500이 600×416이던 것), 셀 채우기 행 추가도 칸 상한 안, 표 밖에서 걸친
-  선택은 지우고 새 표(KanuDoc S14). ② 셀 병합 한 줄 잇기 = 모든 셀이 한 문단일 때만(포트 조건). `TsvAndMergeParityTests` 6(수정 전
+  선택은 지우고 새 표. ② 셀 병합 한 줄 잇기 = 모든 셀이 한 문단일 때만(포트 조건). `TsvAndMergeParityTests` 6(수정 전
   4 빨강), 옛 동작 고정 1건 고침(`AuditFixTests` 병합). ③ 포트가 1.0부터 공개한 멤버를 같은 이름으로: 편집·클립보드·링크 명령 11개,
   `CanvasBackground`·`ShowCaretWhenReadOnly`, View 전달 3개, 툴바 3속성 StyledProperty화, `Paragraph.CloneFormat`·`TableBlock.Extract`.
   Ctrl+C/X는 `CopyAsync`/`CutAsync`를 부름. `HostApiParityTests` 12 · `CanvasBackgroundRenderTests` 1, 반증(캐럿·배경·툴바 3건 되돌리면 빨강).
@@ -137,7 +156,7 @@ WPF `RichTextBox`/`FlowDocument`를 **순수 C# + Avalonia `TextLayout`**로 바
   높았음(100% 4 px·200% 8 px, 신고자 측정과 같음) → 첫 줄 기준선(`LineBaseline`)에 맞춤, 빈 항목·셀 포함.
   `ListNumberingTests` 4건·`ListMarkerBaselineRenderTests` 8건, 반증: 각 수정 빼면 4건·6건 빨강.
   포트 대조(같은 날): 포트는 이미 수준별·기준선 맞춤이었고, 다른 2건(같은 수준 글머리표가 번호를 이어 줌, RTF 셀 안 번호가 전부 `1.`)을
-  포트 PR #91로 맞춤. 수준 상한은 포트의 16으로 통일. KanuDoc 두 컨트롤은 아직 대조 안 함.
+  포트 PR #91로 맞춤. 수준 상한은 포트의 16으로 통일.
   빈 항목·셀 안 항목 테스트 추가(같은 날): 빈 항목은 첫 수정이 오히려 기호를 문단 위로 밀어 올렸다(빈 레이아웃엔 줄이 없어
   기준선 = 줄 맨 위) → 빈 런 서식의 글자 하나를 담은 복사본 레이아웃으로 잼(캐시 안 씀). 셀 테스트는 표 테두리 선을 지우고 비교.
   반증: 진짜 main 소스에서 셀 포함 6건 빨강, 빈 항목 수정만 빼면 2건 빨강(main에선 빈·찬 항목이 똑같이 높아 초록).

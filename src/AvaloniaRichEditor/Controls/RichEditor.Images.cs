@@ -17,9 +17,11 @@ public partial class RichEditor
     {
         double max = Bounds.Width > 60 ? ContentLayoutWidth - 20 : 0;
         if (max > 0 && w > max) { h = w > 0 ? h * (max / w) : h; w = max; }
-        if (IsPaged && PaperContentHeight is var page and > 0 && h > page) { w *= page / h; h = page; }
-        return (w, h);
+        return CapToPage(w, h);
     }
+
+    private (double w, double h) CapToPage(double w, double h)
+        => IsPaged && PaperContentHeight is var page and > 0 && h > page ? (w * page / h, page) : (w, h);
 
     // ---- drawing pictures at the size they are drawn -------------------------------------------------
     // The renderer used to draw the model's Image, whose getter decodes at SOURCE size and keeps the bitmap on
@@ -178,6 +180,30 @@ public partial class RichEditor
         else inline!.AltText = alt;
     }
 
+    // "그림 바꾸기" once the file is read. The new picture goes in at the width of the old one and in its own shape: in a box
+    // with the old height too, one of another shape was drawn stretched. A side not declared follows the picture as ever.
+    internal void ReplacePicture(ImageBlock? block, InlineImage? inline, byte[] bytes)
+    {
+        var (nw, nh) = ImageInfo.GetPixelSize(bytes);
+        double Height(double w, double h) => w > 0 && h > 0 && nw > 0 && nh > 0 ? Math.Max(1, w * nh / nw) : h;
+        PushUndo();
+        if (block != null)
+        {
+            block.SetImageData(bytes, ImageMime.Detect(bytes));
+            if (block.Width > 0 && block.Height > 0)
+                (block.Width, block.Height) = CapToPage(block.Width, Height(block.Width, block.Height));
+        }
+        else if (inline != null)
+        {
+            inline.SetImageData(bytes, ImageMime.Detect(bytes));
+            if (inline.Width > 0 && inline.Height > 0)
+                (inline.Width, inline.Height) = CapToPage(inline.Width, Height(inline.Width, inline.Height));
+        }
+        // A picture shown at its natural size (no Width/Height) takes the new one's: the layout height changes.
+        InvalidateMeasure();
+        InvalidateVisual();
+    }
+
     private async Task ReplaceImageAsync(ImageBlock img)
     {
         var top = TopLevel.GetTopLevel(this);
@@ -199,11 +225,7 @@ public partial class RichEditor
             using (ImageInfo.Decode(bytes)) { } // validate before committing — not kept (drawn from ImageDisplayCache)
             // The picker and the read can outlast a document swap or a switch to read-only.
             if (Document == null || !ReferenceEquals(Document, doc) || IsReadOnly) return;
-            PushUndo();
-            img.SetImageData(bytes, ImageMime.Detect(bytes));
-            // A picture shown at its natural size (no Width/Height) takes the new one's: the layout height changes.
-            InvalidateMeasure();
-            InvalidateVisual();
+            ReplacePicture(img, null, bytes);
         }
         catch (Exception ex) { RichEditorDiagnostics.Report(ex); }
     }
@@ -234,6 +256,16 @@ public partial class RichEditor
         catch (Exception ex) { RichEditorDiagnostics.Report(ex); }
     }
 
+    // An inline picture's size, no wider than the line of `p` it stands in — a cell's content width inside a table — and 240:
+    // capped to the editor's width, or not at all, it stuck out of a narrow cell. In page view no taller than the page.
+    private (double w, double h) CapToLine(double w, double h, Paragraph? p)
+    {
+        double avail = p != null && FindCell(p) is { } loc ? CellContentWidth(loc.tb, loc.r, loc.c) - CellParaLeft(p)
+            : Bounds.Width > 60 ? ContentLayoutWidth - 40 : 600; // not laid out yet: the same fallback the table sizing uses
+        double maxW = Math.Max(40, Math.Min(avail, 240));
+        return w > maxW ? CapToPage(maxW, h * maxW / w) : CapToPage(w, h);
+    }
+
     // HWP-style "글자처럼 취급" (treat as character): demote a block image into an InlineImage in the paragraph next to
     // it in its OWN list — the document's or a cell's (it used to be top-level only) — so it flows with the text as one
     // character. Capped to the line it joins, as the WinUI control does: a cell's content width inside a table, and 240.
@@ -253,10 +285,7 @@ public partial class RichEditor
         PushUndo();
         var (w, h) = ScaleBase(ib.Width, ib.Height, () => NaturalSize(ib)); // a side not set follows the other
         if (w <= 0 || h <= 0) (w, h) = (ib.Width > 0 ? ib.Width : 16, ib.Height > 0 ? ib.Height : 16);
-        double avail = FindCell(anchor) is { } loc ? CellContentWidth(loc.tb, loc.r, loc.c) - CellParaLeft(anchor)
-            : Bounds.Width > 60 ? ContentLayoutWidth - 40 : 600; // not laid out yet: the same fallback the table sizing uses
-        double maxW = Math.Max(40, Math.Min(avail, 240));
-        if (w > maxW && w > 0) { h *= maxW / w; w = maxW; }
+        (w, h) = CapToLine(w, h, anchor);
         var im = new InlineImage { Width = w, Height = h, AltText = ib.AltText };
         if (ib.RawBytes != null) im.SetImageData(ib.RawBytes, ib.MimeType, ib.CachedBitmap);
         else im.Image = ib.Image;
@@ -340,10 +369,11 @@ public partial class RichEditor
     internal void ResetInlineImageSize(InlineImage img)
     {
         if (Document == null || NaturalSize(img) is not { } natural) return;
-        if (img.Width == natural.Width && img.Height == natural.Height) return; // see ResetImageSize
+        var (w, h) = CapToLine(natural.Width, natural.Height, img.Parent as Paragraph);
+        if (img.Width == w && img.Height == h) return; // see ResetImageSize
         PushUndo();
-        img.Width = natural.Width;
-        img.Height = natural.Height;
+        img.Width = w;
+        img.Height = h;
         InvalidateMeasure(); // see ResetImageSize — a taller inline image grows its line box
         InvalidateVisual();
     }
@@ -383,11 +413,7 @@ public partial class RichEditor
             using (ImageInfo.Decode(bytes)) { } // validate before committing — not kept (drawn from ImageDisplayCache)
             // The picker and the read can outlast a document swap or a switch to read-only.
             if (Document == null || !ReferenceEquals(Document, doc) || IsReadOnly) return;
-            PushUndo();
-            img.SetImageData(bytes, ImageMime.Detect(bytes));
-            // A picture shown at its natural size (no Width/Height) takes the new one's: the layout height changes.
-            InvalidateMeasure();
-            InvalidateVisual();
+            ReplacePicture(null, img, bytes);
         }
         catch (Exception ex) { RichEditorDiagnostics.Report(ex); }
     }

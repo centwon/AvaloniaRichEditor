@@ -118,6 +118,7 @@ internal class PrintPreviewWindow : Window
         dock.Children.Add(new ScrollViewer
         {
             Content = stack,
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, // a landscape page is wider than the window
             Background = new SolidColorBrush(Color.Parse("#9E9E9E"))
         });
         Content = dock;

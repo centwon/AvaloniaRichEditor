@@ -617,6 +617,7 @@ public partial class RichEditor : Control
         CancelObjectDrag();
         CancelTextDrag();
         SwapInHistoryState(state.Value); // and its caret
+        if (!ReferenceEquals(Document, state.Value.Document)) return; // a DocumentChanged handler opened another one
         MarkTextChanged();
         _bringCaretIntoView = true; // the undone edit may be off screen: follow it there, as typing does
         InvalidateVisual();
@@ -945,6 +946,7 @@ public partial class RichEditor : Control
     {
         var p = _caretPosition.Paragraph;
         if (p == null) return null;
+        if (SelectionFirstRun() is { } first) return first;
         var (run, _, _, link) = TypingSource(p, _caretPosition.Offset);
         bool dropLink = run != null && !link && !string.IsNullOrEmpty(run.NavigateUri);
         bool pending = _pendingCaretStyles is { Count: > 0 };
@@ -958,13 +960,34 @@ public partial class RichEditor : Control
         return probe;
     }
 
-    /// <summary>Returns the formatting snapshot at the current caret position for toolbar state display.</summary>
+    // The run the selection's first character is in: what is selected, not the text beside it. Selected right to left,
+    // "BOLD" after "plain" showed the format of "plain" (the character before the caret), and the toggle — which goes by
+    // the selection — then turned bold off with the button showing it off already. Null with nothing selected, and when the
+    // selection starts with an object or at a paragraph's end; the caret's rule decides then.
+    private Run? SelectionFirstRun()
+    {
+        if (_selectionStart.Paragraph == null || _selectionEnd.Paragraph == null) return null;
+        int order = _selectionStart.CompareTo(_selectionEnd);
+        if (order == 0) return null;
+        var s = order > 0 ? _selectionEnd : _selectionStart;
+        int pos = 0;
+        foreach (var inl in s.Paragraph!.Inlines)
+        {
+            int len = InlineLen(inl);
+            if (len > 0 && s.Offset < pos + len) return inl as Run;
+            pos += len;
+        }
+        return null;
+    }
+
+    /// <summary>Returns the formatting snapshot at the current caret position — of the selection's first character when
+    /// there is a selection — for toolbar state display.</summary>
     public CaretFormat GetCaretFormat()
     {
-        var p = _caretPosition.Paragraph;
+        var p = ReportedParagraph();
         var run = CaretFormatRun();
-        bool heading = p is { HeadingLevel: >= 1 and <= 6 };
-        double headingSize = heading ? HeadingFontSize(p!.HeadingLevel) : 0;
+        bool heading = _caretPosition.Paragraph is { HeadingLevel: >= 1 and <= 6 };
+        double headingSize = heading ? HeadingFontSize(_caretPosition.Paragraph!.HeadingLevel) : 0;
         return new CaretFormat(
             // As DRAWN (DrawnBold). With no run at all, text typed into a heading takes the heading's preset
             // (InsertText), so that is the report. (Underline: HasDeco already applies the link rule.)
@@ -2734,6 +2757,7 @@ public partial class RichEditor : Control
             }
             catch (Exception ex) { RichEditorDiagnostics.Report(ex); }
         }
+        (im.Width, im.Height) = CapToLine(im.Width, im.Height, p);
 
         int at = SplitInlinesAt(p, _caretPosition.Offset);
         p.Inlines.Insert(at, im);
@@ -3053,9 +3077,9 @@ public partial class RichEditor : Control
     private void DrawFindHighlights(DrawingContext context, Paragraph p, Avalonia.Media.TextFormatting.TextLayout layout,
         double originX, double originY)
     {
-        if (FindHighlightQuery is not { } q) return;
+        if (FindHighlightQuery is not { } query) return;
         var cmp = FindHighlightMatchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-        string text = BuildPlain(p);
+        string text = Searched(BuildPlain(p)), q = Searched(query);
 
         // The CURRENT match is already marked by the selection, so it must not be tinted as well:
         // amber over the translucent selection blue blends into a muddy low-contrast fill, and the
@@ -3078,7 +3102,7 @@ public partial class RichEditor : Control
             if (idx != selStart)
                 foreach (var rect in layout.HitTestTextRange(idx, q.Length))
                     context.FillRectangle(FindMatchBrush, new Rect(originX + rect.X, originY + rect.Y, rect.Width, rect.Height));
-            from = idx + 1;
+            from = idx + q.Length; // the matches the counter counts (GetFindMatchPosition)
         }
     }
 
@@ -3086,14 +3110,15 @@ public partial class RichEditor : Control
     {
         if (Document == null) return;
         PushUndo();
-        bool caretInside = IsWithin(_caretPosition.Paragraph, b)
-            || IsWithin(_selectionStart.Paragraph, b) || IsWithin(_selectionEnd.Paragraph, b);
-        RemoveBlockToGap(b, placeCaretAtGap: caretInside);
+        RemoveBlockToGap(b);
         ResetCaretBlink();
         InvalidateVisual();
         NotifyStatus();
     }
 
+    // The caret goes to the gap, where the picture or table was (or has been put beside it by the caller). It stayed where
+    // it had been before the click that selected the block, which may be pages away: the view went back there, and so did
+    // what was typed next.
     private void RemoveBlockToGap(Block b, bool placeCaretAtGap = true)
     {
         if (Document == null) return;

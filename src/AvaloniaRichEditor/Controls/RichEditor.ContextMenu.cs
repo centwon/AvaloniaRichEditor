@@ -199,11 +199,14 @@ public partial class RichEditor
     private void ShowContextMenu(Point point)
     {
         if (Document == null) return;
-        // A left press clears the block caret first thing (OnPointerPressed); the right-click leaves before that
-        // line, so it is cleared here. Only the border branch below holds a table again.
+        // A left press clears the block caret first thing (OnPointerPressed), and an inline picture or table held selected;
+        // the right-click leaves before that, so they are cleared here. The branches below hold what was clicked.
+        // (Held on to, it took the formatting meant for the text, or the block, clicked.)
         _caretBlock = null;
+        _selectedInline = null;
+        _selectedInlineTable = null;
 
-        bool hasSelection = HasTextOrCellSelection;
+        bool hadSelection = HasTextOrCellSelection, hasSelection = hadSelection && SelectionHolds(point);
 
         if (IsReadOnly)
         {
@@ -222,6 +225,8 @@ public partial class RichEditor
                 imgMenu.Open(this);
                 return;
             }
+
+            if (hadSelection && !hasSelection) { _caretPosition = GetPositionFromPoint(point); CollapseSelectionToCaret(); ResetCaretBlink(); InvalidateVisual(); }
 
             // A TABLE right-clicked with nothing selected is selected whole — the cell fill a staged Ctrl+A
             // shows — so Copy takes the table, and the viewer can see that it will. Copy acts on the text
@@ -276,9 +281,8 @@ public partial class RichEditor
         {
             _selectedBlock = null;
             var tp = GetPositionFromPoint(point);
-            // With a selection the right-click acts on it, so the caret stays with it (as the non-table branch and
-            // the WinUI port do). It moved to the clicked cell while the selection stayed where it was: the caret was
-            // drawn in another cell and Shift+arrow extended from there (measured 2026-09-14).
+            // A right-click ON the selection acts on it, so the caret stays with it (as the non-table branch and the WinUI
+            // port do); off it (SelectionHolds) the caret goes to the clicked cell and the selection ends.
             if (!hasSelection)
             {
                 _caretPosition = tp;
@@ -329,6 +333,17 @@ public partial class RichEditor
         menu.Closed += (_, _) => { if (ReferenceEquals(_openContextMenu, menu)) _openContextMenu = null; };
         _openContextMenu = menu;
         menu.Open(this);
+    }
+
+    // Whether a right-click there is on the selection, whose menu it then opens. Elsewhere the caret goes there and the
+    // selection ends, as in Word: Paste overwrote the word selected in another paragraph, and a right-click in the text
+    // opened the menu of a table whose cells were still selected.
+    private bool SelectionHolds(Point point)
+    {
+        if (GetPositionFromPoint(point) is not { Paragraph: { } p } at) return true;
+        if (CellBlockTable() is { } tb) return IsCellOf(tb, p); // anywhere in its table: the table menu
+        var (s, e) = _selectionStart.CompareTo(_selectionEnd) > 0 ? (_selectionEnd, _selectionStart) : (_selectionStart, _selectionEnd);
+        return s.CompareTo(at) <= 0 && at.CompareTo(e) <= 0;
     }
 
     private void CloseOpenContextMenu()
@@ -397,13 +412,7 @@ public partial class RichEditor
     // whole rows, columns or the table (CutCellBlock); its Delete empties the cells.
     private void AddClipboardItems(List<Control> items, bool hasSelection, bool canCopy = false)
     {
-        items.Add(Mi(Loc("Cut"), () =>
-        {
-            if (Document != null) PushUndo();
-            CopySelectionToClipboard();
-            if (!RemoveSelectedTableObject() && !CutCellBlock()) DeleteSelectionCore(); // as Ctrl+X
-            ResetCaretBlink(); // remeasure and report the caret, as the keyboard's delete does
-        }, hasSelection || canCopy, RichEditorIcon.Cut, RichEditorShortcuts.Gesture(RichEditorShortcutId.Cut)));
+        items.Add(Mi(Loc("Cut"), () => { _ = CutAsync(); }, hasSelection || canCopy, RichEditorIcon.Cut, RichEditorShortcuts.Gesture(RichEditorShortcutId.Cut)));
         items.Add(Mi(Loc("Copy"), CopySelectionToClipboard, hasSelection || canCopy, RichEditorIcon.Copy, RichEditorShortcuts.Gesture(RichEditorShortcutId.Copy)));
         items.Add(Mi(Loc("Paste"), () => { _ = PasteFromClipboardAsync(); }, icon: RichEditorIcon.Paste, gesture: RichEditorShortcuts.Gesture(RichEditorShortcutId.Paste)));
         items.Add(Mi(Loc("Delete"), DeleteSelection, hasSelection || canCopy, RichEditorIcon.Delete));
@@ -440,7 +449,7 @@ public partial class RichEditor
             Mi(Loc("IndentDecrease"), () => Indent(-20), true, RichEditorIcon.IndentDecrease, RichEditorShortcuts.Gesture(RichEditorShortcutId.IndentDecrease)),
         };
         // Margin (top-level paragraphs only — cell paragraphs lay out inside the cell).
-        if (_caretPosition.Paragraph is { } mp && Document != null && Document.Blocks.IndexOf(mp) >= 0)
+        if (ReportedParagraph() is { } mp && Document != null && Document.Blocks.IndexOf(mp) >= 0)
         {
             children.Add(new Separator());
             children.Add(MarginMenu(mp));

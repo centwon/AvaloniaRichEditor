@@ -30,6 +30,10 @@ public partial class RichEditor
     /// <summary>Clears the highlight-all overlay (call when the find UI closes).</summary>
     public void ClearFindHighlight() => SetFindHighlight(null, false);
 
+    // Text as Find compares it: the space a line does not end at (U+00A0, Word's Ctrl+Shift+Space) is a space. It looks like
+    // one, and a word typed with a plain space was not found. The same length, so a place in it is a place in the text.
+    private static string Searched(string text) => text.Replace('\u00A0', ' ');
+
     // IndexOf that does not match inside a character. The comparison is by UTF-16 unit, so a query that begins or
     // ends with half of a surrogate pair "matched" in every character that has that half, and replacing the match
     // tore the character in two. A match that starts between the halves of a pair, or ends between them, is
@@ -54,7 +58,8 @@ public partial class RichEditor
     /// For a find bar's "n/m" counter.</summary>
     public (int current, int total) GetFindMatchPosition()
     {
-        if (FindHighlightQuery is not { } q || Document == null) return (0, 0);
+        if (FindHighlightQuery is not { } query || Document == null) return (0, 0);
+        string q = Searched(query);
         var cmp = FindHighlightMatchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         TextPointer s = _selectionStart, e = _selectionEnd;
         if (s.CompareTo(e) > 0) (s, e) = (e, s);
@@ -63,7 +68,7 @@ public partial class RichEditor
         int total = 0, current = 0;
         foreach (var p in GetAllParagraphsInOrder())
         {
-            string text = BuildPlain(p);
+            string text = Searched(BuildPlain(p));
             int from = 0;
             while (from <= text.Length)
             {
@@ -110,8 +115,19 @@ public partial class RichEditor
 
     /// <summary>Repeats the last search (F3; backwards for Shift+F3). False when there was none or it found nothing.</summary>
     public bool FindAgain(bool backwards)
-        => !string.IsNullOrEmpty(LastFindQuery)
-           && (backwards ? FindPrev(LastFindQuery!, LastFindMatchCase) : FindNext(LastFindQuery!, LastFindMatchCase));
+    {
+        if (string.IsNullOrEmpty(LastFindQuery)) return false;
+        bool tinted = FindHighlightQuery != null;
+        bool found = backwards ? FindPrev(LastFindQuery!, LastFindMatchCase) : FindNext(LastFindQuery!, LastFindMatchCase);
+        if (!tinted) ClearFindHighlight(); // the tint belongs to an open find bar: F3 without one left it for good
+        return found;
+    }
+
+    // The selection's end (or start) in the text, whichever way it was made: from a match selected right to left, Next
+    // found the same one again.
+    private TextPointer SelectionEdge(bool end)
+        => _selectionStart.Paragraph != null && _selectionEnd.Paragraph != null && (_selectionStart.CompareTo(_selectionEnd) > 0) == end
+            ? _selectionStart : _selectionEnd;
 
     /// <summary>Selects the next occurrence of <paramref name="query"/> after the caret, wrapping around.
     /// Returns <see langword="true"/> if a match was found.</summary>
@@ -121,8 +137,9 @@ public partial class RichEditor
         LastFindQuery = query; LastFindMatchCase = matchCase;
         SetFindHighlight(query, matchCase);
         var paras = GetAllParagraphsInOrder();
-        int pi = _selectionEnd.Paragraph != null ? paras.IndexOf(_selectionEnd.Paragraph) : -1;
-        return FindCore(query, matchCase, backwards: false, wrap: true, fromPi: pi, fromOff: _selectionEnd.Offset);
+        var from = SelectionEdge(end: true);
+        int pi = from.Paragraph != null ? paras.IndexOf(from.Paragraph) : -1;
+        return FindCore(query, matchCase, backwards: false, wrap: true, fromPi: pi, fromOff: from.Offset);
     }
 
     /// <summary>Selects the previous occurrence of <paramref name="query"/> before the caret, wrapping around.
@@ -133,8 +150,9 @@ public partial class RichEditor
         LastFindQuery = query; LastFindMatchCase = matchCase;
         SetFindHighlight(query, matchCase);
         var paras = GetAllParagraphsInOrder();
-        int pi = _selectionStart.Paragraph != null ? paras.IndexOf(_selectionStart.Paragraph) : -1;
-        return FindCore(query, matchCase, backwards: true, wrap: true, fromPi: pi, fromOff: _selectionStart.Offset);
+        var from = SelectionEdge(end: false);
+        int pi = from.Paragraph != null ? paras.IndexOf(from.Paragraph) : -1;
+        return FindCore(query, matchCase, backwards: true, wrap: true, fromPi: pi, fromOff: from.Offset);
     }
 
     /// <summary>Replaces the current selection if it matches <paramref name="query"/>, then advances
@@ -150,7 +168,7 @@ public partial class RichEditor
         // pictures out, so "foo[picture]bar" passed for "foobar" and the picture went with it.
         var (ms, me) = _selectionStart.CompareTo(_selectionEnd) <= 0 ? (_selectionStart, _selectionEnd) : (_selectionEnd, _selectionStart);
         bool selMatches = ms.Paragraph is { } mp && ReferenceEquals(mp, me.Paragraph)
-            && me.Offset - ms.Offset == query.Length && string.Compare(BuildPlain(mp), ms.Offset, query, 0, query.Length, cmp) == 0;
+            && me.Offset - ms.Offset == query.Length && string.Compare(Searched(BuildPlain(mp)), ms.Offset, Searched(query), 0, query.Length, cmp) == 0;
         string normalized = NormalizeLineBreaks(replacement ?? string.Empty);
         if (selMatches && AlreadyReads(BuildPlain(ms.Paragraph!), ms.Offset, query, normalized))
             (_selectionStart, _selectionEnd) = (ms, me); // no edit; on from its end, whichever way it was selected
@@ -178,10 +196,11 @@ public partial class RichEditor
         // Nothing to replace, or every occurrence already reads as the replacement: no undo step and no "modified" flag
         // (both came from the checkpoint below). They are counted all the same, as Word does.
         int found = 0;
+        query = Searched(query);
         if (!paras.Exists(p =>
             {
-                string plain = BuildPlain(p);
-                for (int i = IndexOfWhole(plain, query, 0, cmp); i >= 0; i = IndexOfWhole(plain, query, i + query.Length, cmp), found++)
+                string plain = BuildPlain(p), text = Searched(plain);
+                for (int i = IndexOfWhole(text, query, 0, cmp); i >= 0; i = IndexOfWhole(text, query, i + query.Length, cmp), found++)
                     if (!AlreadyReads(plain, i, query, normalized)) return true;
                 return false;
             })) return found;
@@ -194,12 +213,12 @@ public partial class RichEditor
         foreach (var p in paras)
         {
             if (TextRange.TopLevelBlockOf(Document, p) == null) continue; // detached by an earlier replacement (e.g. removing U+FFFC InlineTable)
-            string plain = BuildPlain(p);
+            string plain = BuildPlain(p), text = Searched(plain);
             int searchFrom = 0;
             int delta = 0;
             while (count < 1_000_000 && searchFrom <= plain.Length)
             {
-                int idx = IndexOfWhole(plain, query, searchFrom, cmp);
+                int idx = IndexOfWhole(text, query, searchFrom, cmp);
                 if (idx < 0) break;
                 int curPos = idx + delta;
                 if (!AlreadyReads(plain, idx, query, normalized))
@@ -233,6 +252,7 @@ public partial class RichEditor
     {
         var paras = GetAllParagraphsInOrder();
         if (paras.Count == 0) return false;
+        query = Searched(query);
         var cmp = matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
 
         // The last match start in `text` that is < limit (limit = text.Length means "any"). Scans
@@ -246,7 +266,7 @@ public partial class RichEditor
                 int idx = IndexOfWhole(text, query, from, cmp);
                 if (idx < 0 || idx >= limit) break;
                 best = idx;
-                from = idx + 1;
+                from = idx + query.Length; // the matches Next finds and the counter counts
             }
             return best;
         }
@@ -256,7 +276,7 @@ public partial class RichEditor
             // First match at-or-after (fromPi, fromOff), scanning forward; stops at the first hit.
             for (int pi = Math.Max(0, fromPi); pi < paras.Count; pi++)
             {
-                string text = BuildPlain(paras[pi]);
+                string text = Searched(BuildPlain(paras[pi]));
                 int start = pi == fromPi ? Math.Max(0, fromOff) : 0;
                 if (start > text.Length) continue;
                 int idx = IndexOfWhole(text, query, start, cmp);
@@ -265,7 +285,7 @@ public partial class RichEditor
             if (wrap) // first match overall
                 for (int pi = 0; pi < paras.Count; pi++)
                 {
-                    int idx = IndexOfWhole(BuildPlain(paras[pi]), query, 0, cmp);
+                    int idx = IndexOfWhole(Searched(BuildPlain(paras[pi])), query, 0, cmp);
                     if (idx >= 0) { SelectMatch(paras[pi], idx, query.Length); return true; }
                 }
         }
@@ -274,14 +294,14 @@ public partial class RichEditor
             // Last match strictly before (fromPi, fromOff), scanning backward; stops at the first hit.
             for (int pi = Math.Min(fromPi, paras.Count - 1); pi >= 0; pi--)
             {
-                string text = BuildPlain(paras[pi]);
+                string text = Searched(BuildPlain(paras[pi]));
                 int idx = LastMatchBefore(text, pi == fromPi ? Math.Min(fromOff, text.Length + 1) : text.Length + 1);
                 if (idx >= 0) { SelectMatch(paras[pi], idx, query.Length); return true; }
             }
             if (wrap) // last match overall
                 for (int pi = paras.Count - 1; pi >= 0; pi--)
                 {
-                    int idx = LastMatchBefore(BuildPlain(paras[pi]), int.MaxValue);
+                    int idx = LastMatchBefore(Searched(BuildPlain(paras[pi])), int.MaxValue);
                     if (idx >= 0) { SelectMatch(paras[pi], idx, query.Length); return true; }
                 }
         }

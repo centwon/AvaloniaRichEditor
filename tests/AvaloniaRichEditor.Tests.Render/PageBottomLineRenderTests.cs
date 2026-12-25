@@ -67,6 +67,39 @@ public class PageBottomLineRenderTests
         }
     }
 
+    // A table of Word's hangs out of the text a little on both sides (\trleft-108), and a page ended at the margin: its right
+    // border was not on the screen, in the PDF or on paper (2026-12-25).
+    [AvaloniaTheory]
+    [InlineData(Surface.PageView)]
+    [InlineData(Surface.PageViewWithoutPaper)]
+    [InlineData(Surface.Print)]
+    public void ATableWiderThanTheText_KeepsItsRightEdge(Surface surface)
+    {
+        var ed = Editor(surface, 1.6, 1, false);
+        var t = new TableBlock(1, 1);
+        t.RowHeights.Add(60);
+        t.ColumnWidths[0] = ed.PaperContentWidth + 20;
+        ed.Document!.Blocks.Add(t);
+        ed.Document = ed.Document.Clone() as FlowDocument;
+        ed.Measure(new Size(W, double.PositiveInfinity));
+        ed.Arrange(new Rect(0, 0, W, ed.DesiredSize.Height));
+        Bitmap bmp;
+        if (surface == Surface.Print) bmp = ed.RenderPrintPage(0);
+        else { var rtb = new RenderTargetBitmap(new PixelSize(W, 400)); rtb.Render(ed); bmp = rtb; }
+        using (bmp)
+        {
+            int w = bmp.PixelSize.Width, h = Math.Min(400, bmp.PixelSize.Height);
+            double left = surface == Surface.Print ? ed.PagePadLeft : ed.MapDocToView(new Point(0, 1)).X;
+            var px = new byte[w * 4 * h];
+            var handle = GCHandle.Alloc(px, GCHandleType.Pinned);
+            try { bmp.CopyPixels(new PixelRect(0, 0, w, h), handle.AddrOfPinnedObject(), px.Length, w * 4); }
+            finally { handle.Free(); }
+            // How far down a dark line runs in the right margin.
+            int edge = Enumerable.Range((int)(left + ed.PaperContentWidth) + 4, 40).Max(x => Enumerable.Range(0, h).Count(y => px[(y * w + x) * 4 + 3] > 128 && px[(y * w + x) * 4] < 170));
+            Assert.InRange(edge, 55, 75);
+        }
+    }
+
     [AvaloniaTheory]
     [InlineData(Surface.PageView, 1.0, false)]
     [InlineData(Surface.PageView, 1.0, true)]

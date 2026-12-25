@@ -30,10 +30,7 @@ public partial class RichEditor
             {
                 var copy = CopyImageToClipboardAsync(xb.RawBytes, xb.RawBytes == null ? xb.Image : null, inline: false, xb.Width, xb.Height);
                 PushUndo();
-                _selectedBlock = null; _caretBlock = null;
-                RemoveBlockAnywhere(xb);
-                UpdateParents(Document);
-                InvalidateMeasure();
+                RemoveBlockToGap(xb);
                 ResetCaretBlink(); InvalidateVisual();
                 return copy;
             }
@@ -51,7 +48,8 @@ public partial class RichEditor
             // freshly loaded document marked modified by a bare Ctrl+X.
             if (_caretBlock is not TableBlock && _selectedBlock == null && _selectedInlineTable == null) return Task.CompletedTask;
         }
-        PushUndo();
+        // Emptying cells that are empty already was an undo step that undid nothing.
+        if (!HasTextOrCellSelection || CutTakesTheCells || !SelectionDeleteIsNoOp()) PushUndo();
         var textCopy = CopySelectionAsync(); // takes what it copies before returning, so the delete below is safe
         // A table held as an object goes whole; a cell block takes whole rows, columns or the table, else is emptied.
         if (!RemoveSelectedTableObject() && !CutCellBlock()) DeleteSelectionCore();
@@ -106,9 +104,7 @@ public partial class RichEditor
             if (_selectedBlock is { } blk)
             {
                 PushUndo();
-                bool caretInside = IsWithin(_caretPosition.Paragraph, blk)
-                    || IsWithin(_selectionStart.Paragraph, blk) || IsWithin(_selectionEnd.Paragraph, blk);
-                RemoveBlockToGap(blk, placeCaretAtGap: caretInside);
+                RemoveBlockToGap(blk);
                 ResetCaretBlink();
                 return;
             }
@@ -136,7 +132,8 @@ public partial class RichEditor
     /// <summary>Opens the link dialog, as Ctrl+K does: on the address of the link the caret is in, else on
     /// "https://"; OK applies it to the selection, or to that link or the caret's word. Needs the editor to be in a
     /// <see cref="Avalonia.Controls.Window"/>. Does nothing in a read-only editor.</summary>
-    public Task EditHyperlinkAsync() => IsReadOnly ? Task.CompletedTask : EditHyperlinkAsync(CaretLinkUri(), null);
+    public Task EditHyperlinkAsync() => IsReadOnly || HoldsObject ? Task.CompletedTask // a picture held selected is no text to link
+        : EditHyperlinkAsync(CaretLinkUri(), null);
 
     /// <summary>The address of the link the caret is in — the character before the caret, else the first one — or
     /// <see langword="null"/> when the caret is not in a link.</summary>
@@ -170,11 +167,6 @@ public partial class RichEditor
         if (_caretPosition.Paragraph is not { } p) return;
         var (w, h) = ImageInfo.GetPixelSize(bytes);
         if (w <= 0 || h <= 0) (w, h) = (80, 80);
-        // Capped to the line it joins, as "treat as character" caps a picture (ConvertImageBlockToInline).
-        double avail = FindCell(p) is { } loc ? CellContentWidth(loc.tb, loc.r, loc.c) - CellParaLeft(p)
-            : Bounds.Width > 60 ? ContentLayoutWidth - 40 : 600;
-        double maxW = Math.Max(40, Math.Min(avail, 240));
-        if (w > maxW) { h *= maxW / w; w = maxW; }
         InsertInlineImageAtCaret(bytes, w, h, mimeType);
         ResetCaretBlink();
     }

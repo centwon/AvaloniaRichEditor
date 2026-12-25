@@ -176,4 +176,89 @@ public class FormatRoundTripFuzzTests
                 $"{failures.Count} failure(s) over {Seeds} seeds:\n\n" + string.Join("\n\n", failures.Take(8)) +
                 (failures.Count > 8 ? $"\n\n… and {failures.Count - 8} more" : ""));
     }
+
+    // A paragraph with the layout RTF carries too, sometimes with a table or two on its line.
+    private static Paragraph LaidOut(Random rng, int depth)
+    {
+        var p = RandomParagraph(rng);
+        if (rng.Next(3) == 0) p.MarginTop = rng.Next(1, 30);
+        if (rng.Next(3) == 0) p.MarginBottom = rng.Next(1, 300) / 10.0;
+        if (rng.Next(4) == 0) p.MarginRight = rng.Next(1, 60);
+        if (rng.Next(3) == 0) p.Indent = rng.Next(1, 600) / 10.0;
+        if (rng.Next(4) == 0) p.IsQuote = true;
+        if (rng.Next(5) == 0) p.TextAlignment = TextAlignment.Center;
+        if (rng.Next(3) == 0) p.LineSpacing = rng.Next(16, 61) / 20.0; // 80 to 300 %
+        else if (rng.Next(6) == 0) p.LineHeight = rng.Next(12, 40);
+        while (depth < 3 && rng.Next(4) == 0)
+        {
+            var t = LaidOutTable(rng, depth + 1);
+            p.Inlines.Insert(rng.Next(p.Inlines.Count + 1), new InlineTable { Table = t });
+        }
+        return p;
+    }
+
+    private static TableBlock LaidOutTable(Random rng, int depth)
+    {
+        var t = new TableBlock(rng.Next(1, 4), rng.Next(1, 4)) { Indent = rng.Next(3) * 15 };
+        for (int r = 0; r < t.Rows; r++) t.RowHeights.Add(rng.Next(3) * 30.0);
+        foreach (var (_, _, cell) in t.LogicalCells())
+        {
+            cell.Blocks.Clear();
+            for (int n = rng.Next(1, 4); n > 0; n--)
+                cell.Blocks.Add(depth < 3 && rng.Next(5) == 0 ? LaidOutTable(rng, depth + 1) : LaidOut(rng, depth));
+        }
+        return t;
+    }
+
+    // What RTF does carry, against the ORIGINAL: a paragraph's text, heading level, quote, indent, margins and line spacing, and a table's
+    // indent, widths and row heights (1.5.0). Every cycle dropping them alike, the test above was content without them.
+    [AvaloniaFact]
+    public void RandomDocuments_KeepWhatRtfCarries()
+    {
+        static string Num(double v) => Math.Round(v, 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        // A paragraph that holds an object may come back in pieces (a table in a cell's line is a block there): only those
+        // of text alone are asked for, and what comes back may have more.
+        static List<string> Texts(FlowDocument doc)
+        {
+            var all = new List<Paragraph>();
+            TextRange.CollectParagraphs(doc.Blocks, all);
+            return all.Where(p => p.Inlines.All(i => i is Run)).Select(p => (p, text: string.Concat(p.Inlines.Select(i => ((Run)i).Text)))).Where(x => x.text.Length > 0)
+                .Select(x => $"{x.text} h{x.p.HeadingLevel} q{x.p.IsQuote} {x.p.TextAlignment} {x.p.ListType} in{Num(x.p.Indent)} mt{Num(x.p.MarginTop)} mb{Num(x.p.MarginBottom)} mr{Num(x.p.MarginRight)} ls{Math.Round(x.p.LineSpacing, 3)} lh{Num(x.p.LineHeight)}").ToList();
+        }
+        static void Tables(IEnumerable<Block> blocks, List<string> into)
+        {
+            void Add(TableBlock t)
+            {
+                into.Add($"T{Num(t.Indent)} {string.Join(",", Enumerable.Range(0, t.Rows).Select(r => Num(r < t.RowHeights.Count ? t.RowHeights[r] : 0)))} w{string.Join(",", t.ColumnWidths.Select(Num))}");
+                foreach (var (_, _, cell) in t.LogicalCells()) Tables(cell.Blocks, into);
+            }
+            foreach (var b in blocks)
+                if (b is TableBlock t) Add(t);
+                else if (b is Paragraph p) foreach (var i in p.Inlines.OfType<InlineTable>()) Add(i.Table);
+        }
+        static string Rows(FlowDocument doc) { var all = new List<string>(); Tables(doc.Blocks, all); all.Sort(StringComparer.Ordinal); return string.Join("\n    ", all); }
+
+        var failures = new List<string>();
+        for (int seed = 0; seed < Seeds; seed++)
+        {
+            var rng = new Random(seed);
+            var blocks = new List<Block>();
+            for (int n = rng.Next(1, 6); n > 0; n--) blocks.Add(rng.Next(4) == 0 ? LaidOutTable(rng, 1) : LaidOut(rng, 0));
+            var doc = new RichEditor { Document = TestHelpers.Doc(blocks.ToArray()) }.Document!; // as Host, not measured: the tables take long
+            var back = RtfDocumentFormatter.Parse(RtfDocumentFormatter.Write(doc));
+            var got = Texts(back);
+            int at = 0;
+            foreach (var want in Texts(doc))
+            {
+                int found = got.IndexOf(want, at);
+                if (found < 0) { failures.Add($"seed {seed} lost: {want}\n  has: {string.Join(" / ", got.Skip(at).Take(4))}"); break; }
+                at = found + 1;
+            }
+            if (Rows(doc) != Rows(back)) failures.Add($"seed {seed} changed a table.\n  before: {Rows(doc)}\n  after:  {Rows(back)}");
+            string once = DocumentSerializer.Serialize(back), twice = DocumentSerializer.Serialize(RtfDocumentFormatter.Parse(RtfDocumentFormatter.Write(back)));
+            if (once != twice) failures.Add($"seed {seed} is not idempotent.\n  cycle 1: {once}\n  cycle 2: {twice}");
+        }
+        if (failures.Count > 0)
+            throw new Xunit.Sdk.XunitException($"{failures.Count} failure(s) over {Seeds} seeds:\n\n" + string.Join("\n\n", failures.Take(8)));
+    }
 }

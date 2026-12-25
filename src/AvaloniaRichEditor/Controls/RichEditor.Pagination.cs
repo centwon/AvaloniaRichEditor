@@ -387,7 +387,7 @@ public partial class RichEditor
             double sliceTop = breaks[pageIndex];
             double sliceBottom = pageIndex + 1 < breaks.Count ? breaks[pageIndex + 1] : double.PositiveInfinity;
             // Same slice clip rule as the page-view render: end the clip where the slice ends.
-            var clip = new Rect(PagePadLeft, PagePadTop, contentW,
+            var clip = new Rect(PagePadLeft, PagePadTop, paperW - PagePadLeft,
                 Math.Min(contentH, sliceBottom - sliceTop));
             // Print resolution for pictures on the page (the bitmap page, the vector PDF, the print dialog) —
             // the screen's scale would print them at screen sharpness.
@@ -401,7 +401,7 @@ public partial class RichEditor
                 using (ctx.PushClip(clip))
                 using (ctx.PushTransform(Avalonia.Matrix.CreateTranslation(PagePadLeft, PagePadTop - sliceTop)))
                     DrawDocumentBlocks(ctx, contentW, sliceTop, sliceBottom, chrome: false);
-                using (ctx.PushClip(new Rect(PagePadLeft, PagePadTop, contentW, paperH - PagePadTop)))
+                using (ctx.PushClip(new Rect(PagePadLeft, PagePadTop, paperW - PagePadLeft, paperH - PagePadTop)))
                 using (ctx.PushTransform(Avalonia.Matrix.CreateTranslation(PagePadLeft, PagePadTop - sliceTop)))
                     FlushPageBottomLines(ctx);
             }

@@ -252,7 +252,7 @@ public partial class RichEditor
             out bool emptied);
         if (parsed.Blocks.Count == 0 || emptied) return;
         PushUndo();
-        InsertParsedDocument(parsed);
+        InsertParsedDocument(FitWebTables(parsed));
         ResetCaretBlink(); // remeasure and report the caret, as a paste does
     }
 }

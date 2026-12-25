@@ -29,8 +29,12 @@ internal sealed class RtfWriter
 
         // One count per list level, the rule the render numbers by (#104).
         var numbering = new ListNumbering();
+        Block? above = null;
         foreach (var block in doc.Blocks)
         {
+            // Rows after rows are one table to every reader: a line keeps two tables apart.
+            if (block is TableBlock && above is TableBlock) _body.Append(@"\pard\par").Append('\n');
+            above = block;
             int ordered = 0;
             if (block is Paragraph p) ordered = numbering.Next(p);
             else numbering.Reset();
@@ -151,17 +155,17 @@ internal sealed class RtfWriter
     }
 
     // "\pard" + this paragraph's own properties.
-    private void WriteParagraphProps(Paragraph p)
+    private void WriteParagraphProps(Paragraph p, int from = 0)
     {
         _body.Append(@"\pard");
-        WriteParagraphPropsBody(p); // ends with the delimiter space for the last control word
+        WriteParagraphPropsBody(p, from: from); // ends with the delimiter space for the last control word
     }
 
     // The properties themselves, without the \pard. Split out because a CELL paragraph opens with
     // `\pard\intbl` and never followed it with any of these — so a centred or indented paragraph inside a
     // table exported as neither, while the identical paragraph at the top level exported correctly. Not a
     // limitation of RTF: the top-level path has always written them, and the cell path simply never did.
-    private void WriteParagraphPropsBody(Paragraph p)
+    private void WriteParagraphPropsBody(Paragraph p, bool inCell = false, int from = 0)
     {
         // ALWAYS emit the alignment, including \ql for left. In the spec \pard resets alignment to left,
         // but HWP treats \pard as "back to the current defaults" and keeps a previously seen \qr — so a
@@ -178,13 +182,22 @@ internal sealed class RtfWriter
         // lands on the reader's next DEFAULT tab stop — in HWP that is far to the right, so the text was
         // thrown across the line while the marker sat alone at the margin. \fi-360 hangs the marker, \li
         // puts the text at the gutter, \tx pins the tab there. This is what Word writes for its own lists.
-        int indentTwips = (int)(p.Indent * 15);
+        int indentTwips = Twips(p.Indent);
         if (p.IsListItem)
         {
             int gutter = RtfDocumentFormatter.ListGutterTwips(p.ListLevel);
             _body.Append($@"\fi-360\li{indentTwips + gutter}\tx{gutter}");
         }
-        else if (indentTwips > 0) _body.Append($@"\li{indentTwips}");
+        else _body.Append($@"\li{indentTwips}");
+        // Right margin and the spacing before and after (1.5.0). Stated when they are 0 as well, as Word does and for the
+        // reason the alignment is: the paragraph before had them, and a reader may keep them over the \pard.
+        _body.Append($@"\ri{Twips(p.MarginRight)}\sb{Twips(p.MarginTop)}\sa{Twips(p.MarginBottom)}");
+        // Word lists it as a heading. The look is on the runs, as in the editor.
+        if (HeadingStyle.IsHeading(p.HeadingLevel)) _body.Append($@"\outlinelevel{p.HeadingLevel - 1}");
+        // A quote's bar (3 px wide, 10 px left of the text) is a left border: Word draws one there too, outside the
+        // indent. In a cell it has the cell's own margin to stand in (\trgaph), as in the editor: farther out Word shows
+        // none. That it is a quote, and not a border, only {\*\arquote} says; see the end of this method.
+        if (p.IsQuote) _body.Append($@"\brdrl\brdrs\brdrw45\brsp{(inCell ? 40 : 105)}\brdrcf{ColorIndex(QuoteBar)}");
         // Line spacing: proportional = \slmult1, absolute = negative twips ("exactly") with \slmult0.
         // LineSpacing is HWP's ratio of the font size while \slmult is Word's multiple of the natural line
         // (≈1.2 × the size), so N = ratio × 240 / 1.2 = ratio × 200. An unset paragraph is drawn at the HWP
@@ -196,14 +209,65 @@ internal sealed class RtfWriter
         else if (!double.IsNaN(p.LineHeight) && p.LineHeight > 0)
             _body.Append($@"\sl-{(int)Math.Round(p.LineHeight * 15)}\slmult0");
         else { _body.Append(@"\sl320\slmult1"); defaulted = true; }
+        PlanSpacing(p, from, defaulted);
         // Paragraph background shading (\cbpat, read back by the parser). blackIsDefault: false so a black fill is kept.
         int pbg = ColorIndex(p.Background, blackIsDefault: false);
         if (pbg > 0) _body.Append($@"\cbpat{pbg}");
         // The delimiter for the last control word goes BEFORE the tag: a space after a group's `}` would be
         // content (the WinUI peer's first version showed it as a leading space in the paragraph).
         _body.Append(' ');
-        if (defaulted) _body.Append(@"{\*\arsl}");
+        if (defaulted && _spaced == null) _body.Append(@"{\*\arsl}");
+        if (p.IsQuote) _body.Append(@"{\*\arquote}");
     }
+
+    // Hangul puts its own percent of the font size in \slmult1, where Word means a multiple of the font's line, and reads it so:
+    // our 160 % (320) was 133 % there. Both can be told. What is given in a group ends with it, by the specification and in
+    // Word; Hangul keeps it for the paragraph, if it is on text that follows text outside any group. So the first run goes
+    // out without its group and Hangul's number goes into the last one's; a paragraph of one run is cut before its last
+    // character. (Measured, Hangul 2024 and Word 16, 2026-12-25.) An empty paragraph has nothing to put it on.
+    private Run? _bare, _spaced; // the run that goes out without a group, and the one with Hangul's spacing; may be the same
+    private int _hangulSl, _wordSl;
+    private bool _unset;         // the paragraph's spacing is the default: {\*\arsl} follows, after the last \sl there is
+
+    // `from`: the first inline of what is being written, a table on the line having ended the paragraph for RTF.
+    private void PlanSpacing(Paragraph p, int from, bool defaulted)
+    {
+        (_bare, _spaced, _unset) = (null, null, defaulted);
+        if (!defaulted && !(p.LineSpacing > 0)) return;
+        _hangulSl = (int)Math.Round((defaulted ? 1.6 : p.LineSpacing) * 240);
+        _wordSl = (int)Math.Round(p.LineSpacing * 200);
+        for (int i = from; i < p.Inlines.Count && p.Inlines[i] is not InlineTable; i++)
+            if (p.Inlines[i] is Run { Text.Length: > 0 } r)
+            {
+                if (LinkOf(r) == null && BareLength(r.Text!, all: true) > 0) _bare ??= r;
+                _spaced = r;
+            }
+        if (from == 0 && p.ListType != ListKind.None) _bare = null; // the marker is text outside a group
+        else if (_bare == null || (_bare == _spaced && BareLength(_bare.Text!, all: false) == 0)) _bare = _spaced = null;
+    }
+
+    // How much of a run goes out without a group: all of it, or all but its last character. No line break at the end of
+    // that: after one Hangul starts over, and there is no text before the group.
+    private static int BareLength(string text, bool all)
+    {
+        int i = text.Length;
+        if (!all)
+        {
+            i--;
+            while (i > 0 && text[i] <= ' ') i--;
+            if (i > 0 && char.IsLowSurrogate(text[i])) i--;
+        }
+        while (i > 0 && text[i - 1] is ('\n' or '\r')) i--;
+        return i;
+    }
+
+    private static string? LinkOf(Run r) => string.IsNullOrEmpty(r.NavigateUri) ? null : HtmlDocumentFormatter.SafeHref(r.NavigateUri);
+
+    private static readonly IBrush QuoteBar = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(192, 192, 192)); // the editor's
+
+    // A length in twips, rounded: cut off, some sizes lost a twip at every save. RTF has none below 0, and a host's model
+    // need not hold a number. The bound leaves room for what is added to it.
+    private static int Twips(double px) => double.IsNaN(px) ? 0 : (int)Math.Round(Math.Clamp(px * 15, 0, int.MaxValue / 4));
 
     // A list item's marker. It used to go out as BARE TEXT followed by \tab — the comment here called that
     // a deliberate trade-off ("our parser treats it as text"), but the cost was not only cosmetic: the
@@ -235,8 +299,9 @@ internal sealed class RtfWriter
 
         if (p.ListType != ListKind.None) WriteListMarker(p, ordered);
 
-        foreach (var inline in p.Inlines)
+        for (int i = 0; i < p.Inlines.Count; i++)
         {
+            var inline = p.Inlines[i];
             // RTF has no inline table, so one splits its host paragraph: the text before it, then the
             // table as a block-level one, then the rest as a fresh paragraph. Word/HWP show the same
             // content in the same order; only the "inside the line" placement is lost (our own .flow and
@@ -251,7 +316,7 @@ internal sealed class RtfWriter
                 // round-tripping an inline table through our own save/load.
                 _body.Append(@"{\*\arinline}");
                 WriteTable(it.Table);
-                _body.Append(@"\pard ");
+                WriteParagraphProps(p, i + 1); // what follows the table is still this paragraph, to other readers too
                 continue;
             }
             WriteInline(inline);
@@ -275,11 +340,35 @@ internal sealed class RtfWriter
         // target address (the bare \ul form only looked like a link). From the WinUI port.
         // A script link does not leave, whatever put it in the document — the HTML writer's rule — and a quote would end the
         // field's address early (Word reads what follows as switches; this reader cut the address there). 2026-11-08.
-        string? href = string.IsNullOrEmpty(r.NavigateUri) ? null : HtmlDocumentFormatter.SafeHref(r.NavigateUri);
+        string? href = LinkOf(r);
         bool link = href != null;
+        string text = r.Text!;
+        if (r == _bare) // see PlanSpacing
+        {
+            int cut = BareLength(text, all: r != _spaced);
+            WriteFormat(r, link);
+            WriteEscaped(text[..cut]);
+            _body.Append(@"\plain"); // what comes next is a group or a control word
+            if (cut == text.Length) return;
+            text = text[cut..];
+        }
         if (link)
             _body.Append(@"{\field{\*\fldinst{HYPERLINK """).Append(EscapeText(href!.Replace("\"", "%22"))).Append("\"}}{\\fldrslt ");
         _body.Append('{');
+        if (r == _spaced) _body.Append(@"\sl").Append(_hangulSl).Append(@"\slmult1");
+        WriteFormat(r, link);
+        WriteEscaped(text);
+        _body.Append('}');
+        if (link) _body.Append("}}");
+        if (r != _spaced) return;
+        // This editor up to 1.4.1 takes the last there is for the paragraph's, whatever group it is in, one to skip as well: the
+        // paragraph's own once more, in a group that everything else skips. (A plain one Hangul reads before a \cell.)
+        if (_unset) _body.Append(@"{\*\arsl}");
+        else _body.Append(@"{\*\arpsl\sl").Append(_wordSl).Append(@"\slmult1}");
+    }
+
+    private void WriteFormat(Run r, bool link)
+    {
         // Bold is one bit here: SemiBold and up (600+), as on the WinUI control — ExtraBold/Black went out not bold (2026-11-09).
         if ((int)r.FontWeight >= 600) _body.Append(@"\b");
         if (r.FontStyle == FontStyle.Italic) _body.Append(@"\i");
@@ -294,28 +383,35 @@ internal sealed class RtfWriter
         int hb = ColorIndex(r.Background, blackIsDefault: false);
         if (hb > 0) _body.Append($@"\highlight{hb}"); // run highlight, round-trips with the parser
         _body.Append(' ');
-        WriteEscaped(r.Text!);
-        _body.Append('}');
-        if (link) _body.Append("}}");
     }
 
     // `depth` is the RTF table nesting level (\itap): 1 for a top-level table, 2+ for a table inside a
     // cell, which RTF writes with \nestcell/\nestrow instead of \cell/\row.
     private void WriteTable(TableBlock tb, int depth = 1)
     {
+        var anchors = Anchors(tb);
+        // Cumulative right cell boundaries in twips, rounded from the running sum: a column dragged to 100.7px is not cut to
+        // 100. No column is nothing wide (two \cellx at one place are one edge to a reader, and the cell between them is gone).
+        var edge = new int[tb.Columns];
+        double sum = 0;
+        for (int col = 0; col < tb.Columns; col++)
+        {
+            sum += col < tb.ColumnWidths.Count ? tb.ColumnWidths[col] : 100;
+            edge[col] = Math.Max((int)Math.Round(Math.Min(sum * 15, int.MaxValue / 2)), (col == 0 ? 0 : edge[col - 1]) + 1);
+        }
         for (int row = 0; row < tb.Rows; row++)
         {
             var rowDef = new StringBuilder();
             rowDef.Append(@"\trowd");
             if (depth > 1) rowDef.Append($@"\itap{depth}");
-            // Cumulative right cell boundaries in twips (px*15), from the column widths.
-            var edge = new int[tb.Columns];
-            int running = 0;
-            for (int col = 0; col < tb.Columns; col++)
-            {
-                running += (col < tb.ColumnWidths.Count ? (int)tb.ColumnWidths[col] : 100) * 15;
-                edge[col] = running;
-            }
+            // \trgaph: the margin inside a cell, which Word otherwise makes none (a quote's bar stands in it). \trrh: at
+            // least so high, as the model means it. \trleft: the table's indent; the \cellx below count from the margin.
+            int left = Twips(tb.Indent), height = row < tb.RowHeights.Count ? Twips(tb.RowHeights[row]) : 0;
+            rowDef.Append(@"\trgaph108");
+            if (height > 0) rowDef.Append(@"\trrh").Append(height);
+            rowDef.Append(@"\trleft").Append(left);
+            // The width as it stands: Word otherwise fits a pasted table to its text column. (The WinUI control's.)
+            rowDef.Append(@"\trautofit0\trftsWidth3\trwWidth").Append(tb.Columns > 0 ? edge[^1] : 0);
 
             // A horizontal merge is spelled by GEOMETRY: the merged cell gets one \cellx at the right
             // edge of the whole span and the columns it covers get no boundary and no \cell of their
@@ -326,7 +422,7 @@ internal sealed class RtfWriter
             for (int col = 0; col < tb.Columns; col++)
             {
                 bool covered = tb.IsCovered(row, col);
-                var (ar, ac) = tb.AnchorOf(row, col);
+                var (ar, ac) = anchors[row, col];
                 // Every column the merge covers except the one it starts at in THIS row: no boundary.
                 // A vertical continuation still writes its cell (its anchor is in a row above), which is
                 // why the test is the anchor's COLUMN, not its row.
@@ -351,12 +447,12 @@ internal sealed class RtfWriter
                 rowDef.Append(@"\clbrdrt\brdrs\brdrw10\clbrdrl\brdrs\brdrw10")
                       .Append(@"\clbrdrb\brdrs\brdrw10\clbrdrr\brdrs\brdrw10");
 
-                rowDef.Append($@"\cellx{edge[Math.Min(col + Math.Max(cs, 1) - 1, tb.Columns - 1)]}");
+                rowDef.Append($@"\cellx{left + edge[Math.Min(col + Math.Max(cs, 1) - 1, tb.Columns - 1)]}");
             }
 
             // A nested row's definition follows its cells, wrapped in an ignorable group; a top-level
-            // row's precedes them.
-            if (depth == 1) _body.Append(rowDef);
+            // row's precedes them. \pard first, as the WinUI control: a table that came first of all was lines of text in Hangul.
+            if (depth == 1) _body.Append(@"\pard").Append(rowDef);
             foreach (int col in written)
             {
                 _body.Append(@"\pard\intbl");
@@ -376,7 +472,26 @@ internal sealed class RtfWriter
                 // document. \nonesttables carries the same fallback for very old readers.
                 _body.Append(@"{\*\nesttableprops").Append(rowDef).Append(@"\nestrow}{\nonesttables\par}").Append('\n');
         }
-        if (depth == 1) _body.Append(@"\pard").Append('\n');
+        // \plain too: what the last cell left does not reach the text after the table, and to Hangul \pard alone does not start
+        // over there (the next paragraph had the line spacing of the one above the table).
+        if (depth == 1) _body.Append(@"\pard\plain").Append('\n');
+    }
+
+    // TableBlock.AnchorOf for every position at once. It looks for the anchor through the merged area, and asked for each
+    // position of one merge of 90 x 500 it took three seconds.
+    private static (int r, int c)[,] Anchors(TableBlock tb)
+    {
+        var at = new (int r, int c)[tb.Rows, tb.Columns];
+        for (int r = 0; r < tb.Rows; r++)
+            for (int c = 0; c < tb.Columns; c++) at[r, c] = (r, c);
+        foreach (var (r, c, _) in tb.LogicalCells())
+        {
+            var (cs, rs) = tb.SpanOf(r, c);
+            for (int y = r; y < Math.Min(tb.Rows, r + rs); y++)
+                for (int x = c; x < Math.Min(tb.Columns, c + cs); x++)
+                    if (tb.IsCovered(y, x)) at[y, x] = (r, c);
+        }
+        return at;
     }
 
     // Everything a cell can hold: several paragraphs (separated by \par), block images, dividers, and
@@ -390,11 +505,11 @@ internal sealed class RtfWriter
         // cell writes afterwards has to re-open the cell's own level first, or Word books that text into
         // the deeper table and drops it (a paragraph after a nested table vanished entirely).
         // `resume`: the paragraph whose text goes on after the table — \pard threw its properties away.
-        void ReopenCell(Paragraph? resume = null)
+        void ReopenCell(Paragraph? resume = null, int from = 0)
         {
             _body.Append(@"\pard\intbl");
             if (depth > 1) _body.Append($@"\itap{depth}");
-            if (resume != null) WriteParagraphPropsBody(resume); // ends with its own delimiter space
+            if (resume != null) WriteParagraphPropsBody(resume, inCell: true, from); // ends with its own delimiter space
             else _body.Append(' ');
             // A fresh paragraph is now open at this cell's level, so the next block writes straight
             // into it rather than prefixing another \par (which would leave a blank line).
@@ -403,21 +518,34 @@ internal sealed class RtfWriter
         // Terminate whatever this cell has written so far before descending into a nested table.
         // Without it the preceding paragraph's text is not closed and Word glues it onto the first
         // nested cell ("...형제 문단)중첩1").
-        void CloseBeforeNested()
+        // Right after another table too (nothing in the paragraph, and it is not the cell's first): rows after rows are one
+        // table to every reader, and two on one line of the cell came back as one (1.5.0).
+        bool hadTable = false;
+        void WriteNested(TableBlock table)
+        {
+            if (!first || hadTable) _body.Append(@"\par ");
+            WriteTable(table, depth + 1);
+            hadTable = true;
+        }
+        // A block after the cell's first: the paragraph before it ends and its properties with it, so a list item's hanging
+        // indent or shading does not leak into the next paragraph. The one a table left open (ReopenCell) has the
+        // properties of the line the table was on, and nothing in it to end.
+        void NextBlock()
         {
             if (!first) _body.Append(@"\par ");
-            first = false;
-        }
-        // A picture or divider after a paragraph: its line does not take that paragraph's alignment or list along.
-        void NextLine()
-        {
-            if (!first)
+            if (!first || hadTable)
             {
-                _body.Append(@"\par \pard\intbl");
+                _body.Append(@"\pard\intbl");
                 if (depth > 1) _body.Append($@"\itap{depth}");
-                _body.Append(' ');
             }
             first = false;
+        }
+        // A picture or divider: its line does not take that paragraph's alignment or list along.
+        void NextLine()
+        {
+            bool opens = !first || hadTable;
+            NextBlock();
+            if (opens) _body.Append(' ');
         }
 
         var numbering = new ListNumbering(); // a cell counts on its own, as the render does
@@ -426,35 +554,31 @@ internal sealed class RtfWriter
             if (blk is not Paragraph) numbering.Reset();
             if (blk is Paragraph cpara)
             {
-                if (!first)
-                {
-                    // Reset paragraph properties on subsequent paragraphs in the cell so a previous
-                    // list item's hanging indent or shading does not leak into the next paragraph.
-                    _body.Append(@"\par \pard\intbl");
-                    if (depth > 1) _body.Append($@"\itap{depth}");
-                }
-                first = false;
+                NextBlock();
                 // This paragraph's OWN alignment and indent. The cell prelude opens with `\pard\intbl` and
                 // wrote none of them, so every cell paragraph exported as left-aligned and un-indented no
                 // matter what it was — while the identical paragraph at the top level exported correctly.
-                WriteParagraphPropsBody(cpara);
+                WriteParagraphPropsBody(cpara, inCell: true);
                 int ordered = numbering.Next(cpara);
                 if (cpara.ListType != ListKind.None) WriteListMarker(cpara, ordered);
-                foreach (var inline in cpara.Inlines)
+                for (int i = 0; i < cpara.Inlines.Count; i++)
                 {
+                    var inline = cpara.Inlines[i];
                     if (inline is InlineTable it)
                     {
-                        CloseBeforeNested();
-                        WriteTable(it.Table, depth + 1);
-                        ReopenCell(cpara); // the rest of this paragraph belongs to THIS cell, not the inner table
+                        WriteNested(it.Table);
+                        ReopenCell(cpara, i + 1); // the rest of this paragraph belongs to THIS cell, not the inner table
+                        continue;
                     }
-                    else WriteInline(inline);
+                    int length = _body.Length;
+                    WriteInline(inline);
+                    // Written after a table on the line as well: the next paragraph of the cell was joined to it (1.5.0).
+                    if (_body.Length > length) first = false;
                 }
             }
             else if (blk is TableBlock nested)
             {
-                CloseBeforeNested();
-                WriteTable(nested, depth + 1);
+                WriteNested(nested);
                 ReopenCell();
             }
             else if (blk is ImageBlock cib && (cib.RawBytes != null || cib.CachedBitmap != null))
@@ -495,8 +619,9 @@ internal sealed class RtfWriter
         _body.Append(inline ? @"{\*\arpicinl}" : @"{\*\arpicblk}");
         _body.Append(@"{\*\shppict{\pict");
         _body.Append(mime != null && mime.Contains("jpeg", StringComparison.OrdinalIgnoreCase) ? @"\jpegblip" : @"\pngblip");
-        if (w > 0) _body.Append($@"\picwgoal{(int)(w * 15)}");
-        if (h > 0) _body.Append($@"\pichgoal{(int)(h * 15)}");
+        // Rounded: cut off, a picture could lose a twip at every save (499 / 15 * 15 is 498.99… for some sizes).
+        if (w > 0) _body.Append($@"\picwgoal{Math.Max(1, (int)Math.Round(w * 15))}");
+        if (h > 0) _body.Append($@"\pichgoal{Math.Max(1, (int)Math.Round(h * 15))}");
         _body.Append(' ');
         // Byte-at-a-time `b.ToString("x2")` allocated one string PER BYTE — a 5 MB picture put five
         // million of them through Gen0 for an export that is otherwise allocation-light. Converted a
