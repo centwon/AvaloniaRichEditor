@@ -6,7 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.5.0] - 2026-12-28
+## [1.5.0] - 2026-12-29
 
 This release adds tab stops, read from RTF and laid out as Word does, and three things hosts asked for: an event for
 clicked links, public select-all and delete, and a marker of their own on a run. The rest is the outcome of several audits
