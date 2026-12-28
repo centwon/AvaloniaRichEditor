@@ -154,6 +154,29 @@ public class TabStopRenderTests
         Assert.Equal(100, rightToLeft > 0 ? l.HitTestTextRange(from + rightToLeft - 1, 1).Single().Left : x[0], 1);
     }
 
+    // A character its run's font lacks comes from the font before it on the line, where that has it. Behind a tab that went to
+    // a new line it is alone, may come from another one, and is not as wide as it was measured: the next tab missed its stop.
+    [AvaloniaFact]
+    public void ATabBehindTextThatChangedItsFontOnANewLine_EndsAtItsStop()
+    {
+        const string brackets = "\u300C\u300C\u300C\u300C";
+        static Run In(string? font, string text) => new() { Text = text, FontSize = 10, FontFamily = font };
+        double Width(string? font)
+        {
+            using var l = Lay(new Paragraph { Inlines = { In(font, font != null ? "\uAC00" : ""), In(null, brackets) } }, 500);
+            return l.HitTestTextRange(font != null ? 1 : 0, 4).Sum(r => r.Width);
+        }
+        // Installed ones, all used once before one is chosen: a character of no font at hand comes from one used before.
+        var fonts = new[] { "Malgun Gothic", "Yu Gothic", "MS Gothic", "Batang", "Apple SD Gothic Neo", "Hiragino Sans", "Noto Sans CJK KR", "Noto Serif CJK KR" }
+            .Where(f => FontManager.Current.TryGetGlyphTypeface(new Typeface(f), out var face) && face.FamilyName == f && Width(f) > 0).ToArray();
+        string? other = fonts.FirstOrDefault(f => Math.Abs(Width(f) - Width(null)) > 1);
+        if (other == null) return; // no two fonts here that have the bracket in two widths
+        var p = new Paragraph { TabStops = [new TabStop(100), new TabStop(200)], Inlines = { In(other, new string('\uAC00', 12)), In(null, "\t" + brackets + "a\ti") } };
+        using var l = Lay(p, 210);
+        Assert.Equal([0, 12], l.TextLines.Select(x => x.FirstTextSourceIndex)); // the first tab is on the second line
+        Assert.Equal(200, l.HitTestTextPosition(19).X, 1);
+    }
+
     // Any text, stops and width: nothing is lost or sticks out, and every tab of a left-aligned line with left stops ends at one
     // of them, a default one, or the line's end.
     [AvaloniaFact]

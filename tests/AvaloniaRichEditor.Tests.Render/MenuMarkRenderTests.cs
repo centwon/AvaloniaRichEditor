@@ -102,7 +102,9 @@ public class MenuMarkRenderTests
         {
             var text = item.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "PART_HeaderPresenter");
             Assert.Equal(38, text.TranslatePoint(default, item)!.Value.X);
-            Assert.Equal(text.DesiredSize.Height + 4, item.Bounds.Height); // the text and its padding, in any system's font
+            // In any system's font: the text, or the theme's 16 px box of a mark where that is higher, and the padding.
+            double mark = item.IsChecked ? 16 : 0;
+            Assert.Equal(Math.Max(text.DesiredSize.Height, mark) + 4, item.Bounds.Height);
         }
     });
 }

@@ -338,10 +338,41 @@ public partial class RichEditor
             if (_breaks.Count == 0 || _breaks[^1].Wrap < to) _breaks.Add((to, to));
         }
 
-        // Whether the layout has a tab on another line than planned. Everything up to the first one is as planned, so where
-        // its line really starts is known for good.
+        // Takes the widths of the layout's text where they are not the measured ones. A character its run's font lacks comes from
+        // the font before it on the line, where that has it: behind a tab that went to a new line it may come from another one.
+        private bool Remeasure(TextLayout layout)
+        {
+            double[]? widths = null;
+            foreach (var line in layout.TextLines)
+                foreach (var run in line.TextRuns)
+                {
+                    if (!IsText(run, out int start)) continue;
+                    var glyphs = ((ShapedTextRun)run).ShapedBuffer;
+                    double width = 0;
+                    for (int g = 0; g < glyphs.Length; g++) width += glyphs[g].GlyphAdvance;
+                    if (Math.Abs(width - (_before[start + run.Length] - _before[start])) < 0.01) continue;
+                    if (widths == null)
+                    {
+                        widths = new double[Text.Length];
+                        for (int i = 0; i < widths.Length; i++) widths[i] = _before[i + 1] - _before[i];
+                    }
+                    Array.Clear(widths, start, run.Length);
+                    for (int g = 0; g < glyphs.Length; g++) widths[start + Character(glyphs, g)] += glyphs[g].GlyphAdvance;
+                }
+            if (widths == null) return false;
+            for (int i = 0; i < widths.Length; i++) _before[i + 1] = _before[i] + widths[i];
+            return true;
+        }
+
+        // Whether the layout has text of another width than planned, or a tab on another line. Everything up to the first such
+        // tab is as planned, so where its line really starts is known for good.
         internal bool Correct(TextLayout layout)
         {
+            if (Remeasure(layout))
+            {
+                Rounds++;
+                return true;
+            }
             var lines = layout.TextLines;
             int l = 0;
             for (int k = 0; k < _tabs.Count; k++)

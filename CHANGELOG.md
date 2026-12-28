@@ -34,7 +34,7 @@ scroll and export much faster.
 >
 > The details are under *Changed*.
 
-Verified: build with no warnings, 3,189 unit and 298 render tests, and the same output from a normal and a Native AOT build.
+Verified: build with no warnings, 3,189 unit and 299 render tests, and the same output from a normal and a Native AOT build.
 
 ### Added
 
