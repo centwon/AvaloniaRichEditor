@@ -65,6 +65,21 @@ public class ImageBlock : Block
     /// <summary>Display height in device-independent pixels. <see cref="double.NaN"/> = natural size.</summary>
     public double Height { get; set; } = double.NaN;
 
+    // The size it is drawn at. A side that is not set follows the other in the picture's own proportions; with neither set,
+    // or a picture that does not tell its size, it is 200.
+    internal (double Width, double Height) DrawnSize
+    {
+        get
+        {
+            if (Width > 0 != Height > 0)
+            {
+                var (w, h) = RawBytes != null ? ImageInfo.GetPixelSize(RawBytes) : (_cachedBitmap?.Size.Width ?? 0, _cachedBitmap?.Size.Height ?? 0);
+                if (w > 0 && h > 0) return Width > 0 ? (Width, Width * h / w) : (Height * w / h, Height);
+            }
+            return (Width > 0 ? Width : 200, Height > 0 ? Height : 200);
+        }
+    }
+
     /// <summary>Accessibility description of the image (HTML <c>alt</c>). Null = none.</summary>
     public string? AltText { get; set; }
 

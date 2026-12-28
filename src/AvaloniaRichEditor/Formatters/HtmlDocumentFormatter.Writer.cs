@@ -175,10 +175,10 @@ namespace AvaloniaRichEditor.Formatters
             sb.Append($"<{tag}{extraAttr} style=\"{pStyle}\">");
             // "First" means the first inline that writes anything: an empty run before the table writes nothing, and
             // counting it left the table unmarked, so the reader merged it into the paragraph above.
-            bool opens = true;
+            bool opens = true, space = false;
             for (int i = 0; i < p.Inlines.Count; i++)
             {
-                EmitInline(sb, p.Inlines[i], opens, i == p.Inlines.Count - 1, tag[0] == 'h' ? p.HeadingLevel : 0);
+                space = EmitInline(sb, p.Inlines[i], opens, i == p.Inlines.Count - 1, tag[0] == 'h' ? p.HeadingLevel : 0, space);
                 if (!EmitsNothing(p.Inlines[i])) opens = false;
             }
             EmitClosingBreak(sb, p);
@@ -236,7 +236,7 @@ namespace AvaloniaRichEditor.Formatters
 
         // `opensParagraph` says this inline table was the FIRST thing in its paragraph, so on import there
         // is no earlier paragraph of its own to rejoin — see the reader's data-are-opens handling.
-        private static void EmitTable(StringBuilder sb, TableBlock tb, bool asInline = false, bool opensParagraph = false)
+        private static void EmitTable(StringBuilder sb, TableBlock tb, bool asInline = false, bool opensParagraph = false, bool inCell = false)
         {
             // `data-are-inline` is ours: HTML has no inline table, so an InlineTable came back from our own
             // export as a block table, splitting the paragraph it lived in. External HTML never carries the
@@ -320,10 +320,10 @@ namespace AvaloniaRichEditor.Formatters
                             prevWasBareParagraph = true;
                             // Same boundary rule as a top-level paragraph: a <td>'s content is parsed as
                             // inline, so a space at its end is dropped unless it goes out non-breaking.
-                            bool opens = true; // as for a top-level paragraph
+                            bool opens = true, space = false; // as for a top-level paragraph
                             for (int i = 0; i < cpara.Inlines.Count; i++)
                             {
-                                EmitInline(sb, cpara.Inlines[i], opens, i == cpara.Inlines.Count - 1);
+                                space = EmitInline(sb, cpara.Inlines[i], opens, i == cpara.Inlines.Count - 1, afterSpace: space);
                                 if (!EmitsNothing(cpara.Inlines[i])) opens = false;
                             }
                             EmitClosingBreak(sb, cpara);
@@ -331,7 +331,7 @@ namespace AvaloniaRichEditor.Formatters
                         else if (cblk is ImageBlock cib && (cib.RawBytes != null || cib.Image != null))
                         { cellLists.CloseAll(); AppendImgTag(sb, cib.RawBytes, cib.MimeType, cib.RawBytes == null ? cib.Image : null, cib.Width, cib.Height, cib.AltText); prevWasBareParagraph = false; }
                         else if (cblk is TableBlock nt)
-                        { cellLists.CloseAll(); EmitTable(sb, nt); prevWasBareParagraph = false; } // nested table
+                        { cellLists.CloseAll(); EmitTable(sb, nt, inCell: true); prevWasBareParagraph = false; } // nested table
                         else if (cblk is DividerBlock)
                         { cellLists.CloseAll(); sb.Append("<hr/>"); prevWasBareParagraph = false; }
                     }
@@ -343,33 +343,38 @@ namespace AvaloniaRichEditor.Formatters
             // An inline table sits INSIDE a text line, so the pretty-printing newline after </table>
             // becomes a whitespace text node between the table and the text that follows it — which the
             // parser normalizes to a space, inserting one after every inline table on each save/load.
-            sb.Append(asInline ? "</table>" : "</table>\n");
+            // After a table in a cell it would run into the text below, and take the space that text begins with.
+            sb.Append(asInline || inCell ? "</table>" : "</table>\n");
         }
 
         // Emits a single inline (Run with all its styling, an inline image, or an inline table) as HTML.
         // `opensParagraph`/`closesParagraph` mark the first and last inline of their paragraph. The first
         // drives the "this opened its own paragraph" marker on images and tables; the last gates the
         // trailing-space encoding, because HTML drops whitespace at the end of a block.
-        private static void EmitInline(StringBuilder sb, Inline inline, bool opensParagraph = false, bool closesParagraph = false, int heading = 0)
+        // Returns whether what is written ends in a plain space, for the next one's `afterSpace`: a space that begins it is the
+        // second of two, which HTML folds into the first though they are in two runs.
+        private static bool EmitInline(StringBuilder sb, Inline inline, bool opensParagraph = false, bool closesParagraph = false, int heading = 0, bool afterSpace = false)
         {
             if (inline is InlineImage im && (im.RawBytes != null || im.Image != null))
             {
                 AppendImgTag(sb, im.RawBytes, im.MimeType, im.RawBytes == null ? im.Image : null, im.Width, im.Height, im.AltText, opensParagraph, inline: true);
-                return;
+                return false;
             }
             // An inline table has no HTML inline equivalent; emit it as a <table> so its content survives
             // (it pastes as a block-level table into Word/HWP rather than truly in-line — best effort).
             if (inline is InlineTable itbl)
             {
                 EmitTable(sb, itbl.Table, asInline: true, opensParagraph);
-                return;
+                return false;
             }
-            if (inline is not Run r || r.Text == null) return;
+            if (inline is not Run r || r.Text == null) return afterSpace;
 
             // Escaped, so text that looked like markup ("<img onerror=…>") goes out as text, not a live tag.
             string t = TextEscape(r.Text);
             t = PreserveRunsOfSpaces(t);
             t = PreserveDroppableSpaces(t, closesParagraph);
+            if (afterSpace && t.StartsWith(' ')) t = "&nbsp;" + t[1..];
+            bool endsInSpace = t.Length == 0 ? afterSpace : t[^1] == ' ';
             // A soft break (Shift+Enter) lives INSIDE a run as `\n`. HTML collapses that to a single
             // space, so without this the line break was lost on every export — while the reader turns
             // `<br>` back into `\n` (see the "br" branch in the parser), leaving the round trip lopsided.
@@ -419,12 +424,13 @@ namespace AvaloniaRichEditor.Formatters
             if (RunDecorations.Has(r.TextDecorations, TextDecorationLocation.Underline)) t = $"<u>{t}</u>";
             if (RunDecorations.Has(r.TextDecorations, TextDecorationLocation.Strikethrough)) t = $"<s>{t}</s>";
             if ((int)r.FontWeight >= 600) t = $"<b>{t}</b>";
-            if (r.FontStyle == FontStyle.Italic) t = $"<i>{t}</i>";
+            if (r.FontStyle != FontStyle.Normal) t = $"<i>{t}</i>"; // oblique too, which is read as italic
             // The readers drop script links, but a host's SetHyperlink reaches here without passing one — the
             // same check, so no script link leaves in exported or clipboard HTML whatever put it in the document.
             if (!string.IsNullOrEmpty(r.NavigateUri) && SafeHref(r.NavigateUri) is { } href)
                 t = $"<a href=\"{AttrEscape(href)}\">{t}</a>";
             sb.Append(t);
+            return endsInSpace;
         }
 
         private static string SanitizeCssFontFamily(string family)

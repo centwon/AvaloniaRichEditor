@@ -47,11 +47,12 @@ internal sealed class RtfWriter
         // A ';' ends a font table entry and RTF has no escape for one inside a name: "A;B" came out as the font "A"
         // followed by stray text (round 35). It goes, as the HTML writer drops quotes from a family.
         for (int i = 0; i < _fonts.Count; i++)
-            sb.Append($@"{{\f{i}\fnil ").Append(EscapeText(_fonts[i].Length == 0 ? "Default" : _fonts[i].Replace(";", ""))).Append(";}");
+            sb.Append($@"{{\f{i}\fnil").Append(FontName(_fonts[i].Length == 0 ? "Default" : _fonts[i].Replace(";", ""))).Append(";}");
         sb.Append('}');
         sb.Append(@"{\colortbl;");
         foreach (var c in _colors) sb.Append($@"\red{c.R}\green{c.G}\blue{c.B};");
         sb.Append('}').Append('\n');
+        if (doc.DefaultTabStop > 0 && double.IsFinite(doc.DefaultTabStop)) sb.Append($@"\deftab{Twips(doc.DefaultTabStop)}").Append('\n');
         // The header/footer destinations belong to the document area, BEFORE the body — that is where Word
         // puts them and where readers look. Nothing wrote them, so a document with a header exported to
         // Word or HWP simply lost it while the model and .flow carried it correctly.
@@ -70,6 +71,25 @@ internal sealed class RtfWriter
             dest[at] = '}';
         });
     }
+
+    // A font's name in its table entry. Word and the Rich Edit control know no \uN there ("맑은 고딕" was "맑? 고?", and its
+    // text in some other font), but read a name in the bytes of the entry's character set, which for these is the Korean one.
+    // A name that has no bytes in it stays in \uN.
+    private static string FontName(string name)
+    {
+        if (System.Text.Ascii.IsValid(name)) return " " + EscapeText(name);
+        try
+        {
+            var sb = new StringBuilder(@"\fcharset129 ");
+            foreach (char ch in name)
+                if (ch < 128) sb.Append(EscapeText(ch.ToString()));
+                else foreach (byte b in Korean.GetBytes(ch.ToString())) sb.Append(@"\'").Append(b.ToString("x2", CultureInfo.InvariantCulture));
+            return sb.ToString();
+        }
+        catch (EncoderFallbackException) { return " " + EscapeText(name); }
+    }
+
+    private static readonly Encoding Korean = CodePagesEncodingProvider.Instance.GetEncoding(949, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)!;
 
     private void WriteBlock(Block block, int ordered)
     {
@@ -182,13 +202,27 @@ internal sealed class RtfWriter
         // lands on the reader's next DEFAULT tab stop — in HWP that is far to the right, so the text was
         // thrown across the line while the marker sat alone at the margin. \fi-360 hangs the marker, \li
         // puts the text at the gutter, \tx pins the tab there. This is what Word writes for its own lists.
-        int indentTwips = Twips(p.Indent);
+        int indentTwips = Twips(p.Indent), textStart = indentTwips;
         if (p.IsListItem)
         {
             int gutter = RtfDocumentFormatter.ListGutterTwips(p.ListLevel);
-            _body.Append($@"\fi-360\li{indentTwips + gutter}\tx{gutter}");
+            textStart += gutter;
+            _body.Append($@"\fi-360\li{textStart}\tx{gutter}");
         }
         else _body.Append($@"\li{indentTwips}");
+        // From the margin, where the model's are from the text start.
+        foreach (var t in p.TabStops)
+        {
+            _body.Append(t.Alignment switch
+            {
+                TabAlignment.Center => @"\tqc", TabAlignment.Right => @"\tqr", TabAlignment.Decimal => @"\tqdec", _ => ""
+            });
+            _body.Append(t.Leader switch
+            {
+                TabLeader.Dot => @"\tldot", TabLeader.Hyphen => @"\tlhyph", TabLeader.Underline => @"\tlul", _ => ""
+            });
+            _body.Append($@"\tx{textStart + Twips(t.Position)}");
+        }
         // Right margin and the spacing before and after (1.5.0). Stated when they are 0 as well, as Word does and for the
         // reason the alignment is: the paragraph before had them, and a reader may keep them over the \pard.
         _body.Append($@"\ri{Twips(p.MarginRight)}\sb{Twips(p.MarginTop)}\sa{Twips(p.MarginBottom)}");
@@ -341,7 +375,10 @@ internal sealed class RtfWriter
         // target address (the bare \ul form only looked like a link). From the WinUI port.
         // A script link does not leave, whatever put it in the document — the HTML writer's rule — and a quote would end the
         // field's address early (Word reads what follows as switches; this reader cut the address there). 2026-11-08.
+        // A backslash is an escape there, before RTF's own: Word read C:\docs\a.docx as "docsa.docx" beside the document.
+        // One that is the address's only one and its first stays one (RtfParser.FieldWord).
         string? href = LinkOf(r);
+        if (href?.LastIndexOf('\\') > 0) href = href.Replace(@"\", @"\\");
         bool link = href != null;
         string text = r.Text!;
         if (r == _bare) // see PlanSpacing
@@ -355,6 +392,8 @@ internal sealed class RtfWriter
         }
         if (link)
             _body.Append(@"{\field{\*\fldinst{HYPERLINK """).Append(EscapeText(href!.Replace("\"", "%22"))).Append("\"}}{\\fldrslt ");
+        // The underline below is the link's look, not the run's own (another reader sees no difference).
+        if (link && !RunDecorations.Has(r.TextDecorations, TextDecorationLocation.Underline)) _body.Append(@"{\*\arnoul}");
         _body.Append('{');
         if (r == _spaced) _body.Append(@"\sl").Append(_hangulSl).Append(@"\slmult1");
         WriteFormat(r, link);
@@ -372,7 +411,7 @@ internal sealed class RtfWriter
     {
         // Bold is one bit here: SemiBold and up (600+), as on the WinUI control — ExtraBold/Black went out not bold (2026-11-09).
         if ((int)r.FontWeight >= 600) _body.Append(@"\b");
-        if (r.FontStyle == FontStyle.Italic) _body.Append(@"\i");
+        if (r.FontStyle != FontStyle.Normal) _body.Append(@"\i");
         if (RunDecorations.Has(r.TextDecorations, TextDecorationLocation.Underline) || link) _body.Append(@"\ul");
         if (RunDecorations.Has(r.TextDecorations, TextDecorationLocation.Strikethrough)) _body.Append(@"\strike");
         int f = FontIndex(r.FontFamily);
@@ -409,6 +448,7 @@ internal sealed class RtfWriter
             sum += col < tb.ColumnWidths.Count ? tb.ColumnWidths[col] : 100;
             edge[col] = Math.Max((int)Math.Round(Math.Min(sum * 15, int.MaxValue / 2)), (col == 0 ? 0 : edge[col - 1]) + 1);
         }
+        string exact = ExactWidths(tb, edge);
         for (int row = 0; row < tb.Rows; row++)
         {
             var rowDef = new StringBuilder();
@@ -468,6 +508,7 @@ internal sealed class RtfWriter
                 _body.Append(@"\pard\intbl");
                 if (depth > 1) _body.Append($@"\itap{depth}");
                 _body.Append(' ');
+                if (row == 0 && col == 0) _body.Append(exact); // in the cell: Hangul minds what stands around a \trowd
                 WriteCellContent(tb.Cells[row][col], depth);
                 _body.Append(depth == 1 ? @"\cell" : @"\nestcell");
             }
@@ -485,6 +526,17 @@ internal sealed class RtfWriter
         // \plain too: what the last cell left does not reach the text after the table, and to Hangul \pard alone does not start
         // over there (the next paragraph had the line spacing of the one above the table).
         if (depth == 1) _body.Append(@"\pard\plain").Append('\n');
+    }
+
+    // The widths themselves, when twips do not say them, for this reader alone: {\*\arcw 100.7 33.35}.
+    private static string ExactWidths(TableBlock tb, int[] edge)
+    {
+        bool same = true;
+        for (int c = 0; c < tb.Columns && c < tb.ColumnWidths.Count; c++) same &= (edge[c] - (c == 0 ? 0 : edge[c - 1])) / 15.0 == tb.ColumnWidths[c];
+        if (same) return "";
+        var s = new StringBuilder(@"{\*\arcw");
+        for (int c = 0; c < tb.Columns; c++) s.Append(' ').Append((c < tb.ColumnWidths.Count ? tb.ColumnWidths[c] : 100).ToString("R", CultureInfo.InvariantCulture));
+        return s.Append('}').ToString();
     }
 
     // TableBlock.AnchorOf for every position at once. It looks for the anchor through the merged area, and asked for each

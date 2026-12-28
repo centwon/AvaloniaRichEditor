@@ -55,7 +55,7 @@ public class FormatFixpointTests
     }
 
     // Round 14 left four of these cases failing-by-skip because the mechanism behind them was not
-    // established. Round 15 established it and fixed all four (Project_Roadmap.md, round 15):
+    // established. Round 15 established it and fixed all four:
     //   · rtf/nested-table, rtf/kitchen-sink — the \par the writer puts before a nested table came back
     //     as CONTENT, so a cell grew one blank line per round trip.
     //   · html/kitchen-sink — no content was lost; the run LIST differed, because an import splits a run

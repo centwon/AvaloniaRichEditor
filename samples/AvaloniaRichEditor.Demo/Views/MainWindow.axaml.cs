@@ -40,7 +40,6 @@ public partial class MainWindow : Window
             bool dark = CanvasBackgroundToggle.IsChecked == true;
             Editor.CanvasBackground = dark ? new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Avalonia.Media.Color.FromRgb(0x1E, 0x1E, 0x1E)) : null;
             Editor.DefaultForeground = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(dark ? Avalonia.Media.Color.FromRgb(0xE6, 0xE6, 0xE6) : Avalonia.Media.Colors.Black);
-            Editor.CaretBrush = dark ? Avalonia.Media.Brushes.White : Avalonia.Media.Brushes.Black;
         };
 
         // Page margins (1.3.0). The view's toolbar has paper and orientation but no margins, and the

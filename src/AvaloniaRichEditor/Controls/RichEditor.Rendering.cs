@@ -101,7 +101,7 @@ public partial class RichEditor
                 // column wide, so a narrow viewport scrolls horizontally.
                 double cw = PaperContentWidth;
                 _pageBreaks = ComputePageBreaks(cw, PaperContentHeight);
-                double contentH = MeasureContentHeight(cw) + (_pageBreaks.Count - 1) * NoChromePageGap;
+                double contentH = MeasureContentHeight(cw) + (_pageBreaks.Count - 1) * NoChromePageGap + _pageBreaks.OverhangBefore(_pageBreaks.Count - 1);
                 _measuredHeight = Math.Max(MinHeight, FiniteExtent(contentH));
                 return new Size(noWidth ? cw : Math.Max(availableSize.Width, cw), _measuredHeight);
             }
@@ -171,7 +171,7 @@ public partial class RichEditor
     private CompositionSolidColorVisual? _caretVisual;
 
     // Where the last Render found the caret (view space): a vertical bar around X. Null with no caret in the document.
-    private (double X, double Top, double Bottom, double Width, IBrush Brush)? _caretBar;
+    internal (double X, double Top, double Bottom, double Width, IBrush Brush)? _caretBar;
 
     // How often the content was drawn, for the tests.
     internal int _renders;
@@ -270,8 +270,8 @@ public partial class RichEditor
             {
                 double sliceTop = breaks[i];
                 double sliceBottom = i + 1 < breaks.Count ? breaks[i + 1] : double.PositiveInfinity;
-                double viewTop = sliceTop + i * NoChromePageGap;
-                double clipH = i + 1 < breaks.Count ? sliceBottom - sliceTop : Math.Max(1, _measuredHeight - viewTop);
+                double viewTop = PagedContentTopView(i);
+                double clipH = i + 1 < breaks.Count ? breaks.EndOf(i) - sliceTop : Math.Max(1, _measuredHeight - viewTop);
                 if (viewTop + clipH < visTop || viewTop > visBottom) continue;
                 if (i > 0) // dashed separator centered in the gap above this page
                 {
@@ -281,7 +281,7 @@ public partial class RichEditor
                 using (context.PushClip(new Rect(NoChromeColX, viewTop, PaperWidth - PagePadLeft, clipH)))
                 using (context.PushTransform(Matrix.CreateTranslation(NoChromeColX, viewTop - sliceTop)))
                 {
-                    var (cp, ch, bcr) = DrawDocumentBlocks(context, PaperContentWidth, sliceTop, sliceBottom);
+                    var (cp, ch, bcr) = DrawDocumentBlocks(context, PaperContentWidth, sliceTop, sliceBottom, pageEnd: breaks.EndOf(i));
                     if (cp != null) { caretPoint = cp; caretHeight = ch; }
                     if (bcr != null) blockCaretRect = bcr;
                 }
@@ -325,11 +325,11 @@ public partial class RichEditor
                 // sliced mid-glyph at the box edge. (An oversized atom keeps the full box: Min.)
                 // To the edge of the paper: a table a little wider than the text, as Word's are, lost its right border at the margin.
                 var clip = new Rect(contentBox.X, contentBox.Y, paper.Right - contentBox.X,
-                    Math.Min(contentBox.Height, sliceBottom - sliceTop));
+                    Math.Min(contentBox.Height, breaks.EndOf(i) - sliceTop));
                 using (context.PushClip(clip))
                 using (context.PushTransform(Matrix.CreateTranslation(dx, contentBox.Y - sliceTop)))
                 {
-                    var (cp, ch, bcr) = DrawDocumentBlocks(context, PaperContentWidth, sliceTop, sliceBottom);
+                    var (cp, ch, bcr) = DrawDocumentBlocks(context, PaperContentWidth, sliceTop, sliceBottom, pageEnd: breaks.EndOf(i));
                     if (cp != null) { caretPoint = cp; caretHeight = ch; }
                     if (bcr != null) blockCaretRect = bcr;
                 }
@@ -434,14 +434,14 @@ public partial class RichEditor
     // turned up at the top of the next page when that page drew the same paragraph. A PDF then carried that line on both
     // pages, and a viewer found and copied it twice.
     // The last line is drawn once too, later and under the paper's clip, rather than again for the part that was cut.
-    private void DrawParagraphLines(DrawingContext context, Avalonia.Media.TextFormatting.TextLayout layout, Point origin,
-        double sliceTop, double sliceBottom)
+    private void DrawParagraphLines(DrawingContext context, Avalonia.Media.TextFormatting.TextLayout layout, Point origin)
     {
-        double y = origin.Y, clipBottom = Math.Min(sliceBottom, sliceTop + PaperContentHeight);
+        if (_page is not { } page) { layout.Draw(context, origin); return; }
+        double y = origin.Y, clipBottom = page.End;
         foreach (var line in layout.TextLines)
         {
             double bottom = y + line.Height;
-            if (bottom > sliceTop + 0.5 && y < sliceBottom - 0.5)
+            if (ItemOnPage(y, bottom))
             {
                 var at = new Point(origin.X, y);
                 // An oversized line (taller than the page) stays cut: its box itself does not fit.
@@ -452,6 +452,44 @@ public partial class RichEditor
             }
             y = bottom;
         }
+    }
+
+    // The page being drawn: the part of the document on it, and how far down its cells go (PageList). Null where the document
+    // is drawn in one piece, and in a picture or an inline table, which is on one page whole.
+    private (double Top, double Bottom, double End)? _page;
+
+    // Whether a line, a picture or a rule is on the page being drawn: the one its top is on. One taller than a page shows on
+    // each page it reaches.
+    private bool ItemOnPage(double top, double bottom)
+        => _page is not { } page ? !OutsideDrawn(top, bottom)
+            : bottom - top > PaperContentHeight + SliceEdge ? !OutsideDrawn(top, bottom)
+            : top >= page.Top - SliceEdge && top < page.Bottom - SliceEdge;
+
+    // What begins this little above the start of a page is on that page: lines of two cells may be that close to each other.
+    private const double SliceEdge = 0.5;
+
+    // The box of a cell as far as it is on the page being drawn. The edges at the ends of the page are drawn, inside them: the
+    // clip took half of a line right on them, and a cell that goes on over the page had none there.
+    private Rect OnPage(Rect box)
+    {
+        if (_page is not { } page) return box;
+        double top = Math.Max(box.Y, page.Top + 0.5), bottom = Math.Min(box.Bottom, page.End - 0.5);
+        return new Rect(box.X, top, box.Width, Math.Max(0, bottom - top));
+    }
+
+    // Holds the drawing of what belongs to a paragraph's lines (marks, fills, pictures) to those that are on the page being
+    // drawn, where only some are.
+    private DrawingContext.PushedState ClipToLinesOnPage(DrawingContext context, Avalonia.Media.TextFormatting.TextLayout layout, double top)
+    {
+        if (_page is not { } page || (top >= page.Top - 0.5 && top + layout.Height <= page.Bottom + 0.5)) return default;
+        double from = double.NaN, to = top, y = top;
+        foreach (var line in layout.TextLines)
+        {
+            if (ItemOnPage(y, y + line.Height)) { if (double.IsNaN(from)) from = y; to = y + line.Height; }
+            y += line.Height;
+        }
+        const double wide = 100_000; // sideways the page's own clip holds
+        return context.PushClip(double.IsNaN(from) ? default : new Rect(-wide, from, 2 * wide, to - from));
     }
 
     // How far below its top a line's text can reach (baseline + the deepest descent) — 0 for one holding a picture or a
@@ -511,7 +549,8 @@ public partial class RichEditor
     // cell, or a block in one, outside it is stepped over by its height; the ones the caret is in are drawn wherever they
     // are, as top-level blocks are.
     private double _drawTop, _drawBottom;
-    private bool OutsideDrawn(double top, double bottom) => bottom < _drawTop - 2 || top > _drawBottom + 2;
+    private bool OutsideDrawn(double top, double bottom)
+        => _page is { } page ? bottom <= page.Top + 0.5 || top >= page.Bottom - 0.5 : bottom < _drawTop - 2 || top > _drawBottom + 2;
     private bool HoldsCaret(Block b) => _caretPosition?.Paragraph is { } p && IsWithin(p, b);
 
     // The selection's paragraphs, kept from one paint to the next: with a large document all selected, collecting them was
@@ -535,13 +574,15 @@ public partial class RichEditor
     // chrome=false (print/export rendering) draws content only: no selection highlights, caret
     // geometry, IME preedit, image borders/resize handles, or handle-registry writes.
     private (Point? caretPoint, double caretHeight, Rect? blockCaretRect) DrawDocumentBlocks(
-        DrawingContext context, double maxWidth, double visTop, double visBottom, bool chrome = true, int onlyBlockIndex = -1)
+        DrawingContext context, double maxWidth, double visTop, double visBottom, bool chrome = true, int onlyBlockIndex = -1, double pageEnd = double.PositiveInfinity)
     {
         // In page view a table, picture or divider that starts at the slice's end belongs to the next page (it moved there
         // whole), and one that ends at the slice's top to the previous one. Drawn here — selected, or only touching the edge —
         // it left its edge as a 1-px line on this page and its selection frame in the room it left (2026-11-08).
         bool oneOfPages = onlyBlockIndex < 0 && (IsPaged || !chrome); // print paginates a continuous document too
         _pageBottomLines.Clear();
+        // With no paper around it a page is as long as what is on it, a picture taller than the paper too.
+        _page = oneOfPages ? (visTop, visBottom, chrome && !PagedChrome ? pageEnd : Math.Min(pageEnd, visTop + PaperContentHeight)) : null;
         bool OnOtherPage(double top, double bottom) => oneOfPages && (top >= visBottom - 0.5 || bottom <= visTop + 0.5);
         TextPointer? selStart = null, selEnd = null;
         Dictionary<Paragraph, (int From, int To)>? selectedParagraphs = null;
@@ -682,13 +723,16 @@ public partial class RichEditor
                 var caretCell = _caretPosition?.Paragraph is { } caretPara ? CellOf(tb, caretPara) : null;
                 foreach (var (r, c, rect) in tl.AnchorRects)
                 {
-                    if (OutsideDrawn(rect.Y, rect.Bottom) && !(caretCell is { } at && at.r == r && at.c == c)) continue;
+                    bool outside = OutsideDrawn(rect.Y, rect.Bottom);
+                    if (outside && !(caretCell is { } at && at.r == r && at.c == c)) continue;
+                    // The cell of the caret, on another page: only its caret is looked for here.
+                    using var unseen = outside && _page != null ? context.PushClip(default(Rect)) : default;
                     var cell = tb.Cells[r][c];
                     double innerW = Math.Max(10, rect.Width - 10);
 
                     if (cell.Background != null)
                         context.FillRectangle(cell.Background, rect);
-                    context.DrawRectangle(null, GrayBorderPen, InsetTableEdges(rect, tableBox));
+                    context.DrawRectangle(null, GrayBorderPen, OnPage(InsetTableEdges(rect, tableBox)));
 
                     // A cell is in "cell-selection mode" when it's part of a multi-cell drag block, or its
                     // whole content is selected (Tab focus / triple-click). Such cells show a fill and NO
@@ -753,7 +797,7 @@ public partial class RichEditor
                     {
                         caretPoint = new Point(px, emptyCaretY);
                         caretHeight = emptyCaretH;
-                        _lastCaretPoint = caretPoint.Value;
+                        (_lastCaretPoint, _lastCaretLineTop) = (caretPoint.Value, yOffset);
                     }
                     if (chrome && DropPreviewActive && _dropPreview is { } dp && ReferenceEquals(dp.Paragraph, paragraph))
                         DrawDropCaret(context, px, emptyCaretY, emptyCaretH);
@@ -820,11 +864,10 @@ public partial class RichEditor
                     if (cr.Height > 0 && th > cr.Height) th = cr.Height;
                     caretPoint = new Point(px + cr.X, yOffset + cr.Y + CaretYInLine(paragraph, cr.Height, th));
                     caretHeight = th;
-                    _lastCaretPoint = caretPoint.Value;
+                    (_lastCaretPoint, _lastCaretLineTop) = (caretPoint.Value, yOffset + cr.Y);
                 }
-                if (oneOfPages) DrawParagraphLines(context, layout, new Point(px, yOffset), visTop, visBottom);
-                else layout.Draw(context, new Point(px, yOffset));
-                FlushInlineTableDraws(context, chrome, selectedParagraphs, selStart, selEnd, ref caretPoint, ref caretHeight);
+                DrawParagraphLines(context, layout, new Point(px, yOffset));
+                FlushInlineTableDraws(context, layout, yOffset, chrome, selectedParagraphs, selStart, selEnd, ref caretPoint, ref caretHeight);
                 if (chrome) RegisterInlineImages(context, paragraph, layout, px, yOffset);
                 if (chrome) DrawDropPreview(context, paragraph, layout, px, yOffset);
                 yOffset += layout.Height + paragraph.MarginBottom;
@@ -843,8 +886,8 @@ public partial class RichEditor
                     yOffset += cullHeight + img.MarginBottom;
                     continue;
                 }
-                double width = img.Width > 0 ? img.Width : 200;
-                double height = beHeight; // == img.Height (or 200), shared with measure/hit-tests
+                double width = img.DrawnSize.Width;
+                double height = beHeight; // == img.DrawnSize.Height, shared with measure/hit-tests
                 if (PictureToDraw(img, width, height) is { } picture)
                 {
                     double imgX = listIndent + img.Indent;
@@ -983,6 +1026,7 @@ public partial class RichEditor
                     ? BuildTextLayout(para, pw, _caretPosition!.Offset, _preeditText)
                     : BuildTextLayout(para, pw);
 
+                var linesOnPage = ClipToLinesOnPage(context, layout, blkY);
                 if (para.ListType == ListKind.None) numbering.Reset();
                 // One marker per hard line, exactly as the top-level walk numbers list items.
                 if (para.ListType != ListKind.None && !blkPreedit && GetParagraphLength(para) == 0)
@@ -1018,12 +1062,16 @@ public partial class RichEditor
                     if (cr.Height > 0 && th > cr.Height) th = cr.Height;
                     caretPoint = new Point(px + cr.X, blkY + cr.Y + CaretYInLine(para, cr.Height, th));
                     caretHeight = th;
-                    _lastCaretPoint = caretPoint.Value;
+                    (_lastCaretPoint, _lastCaretLineTop) = (caretPoint.Value, blkY + cr.Y);
                 }
-                layout.Draw(context, new Point(px, blkY));
-                FlushInlineTableDraws(context, chrome, selectedParagraphs, selStart, selEnd, ref caretPoint, ref caretHeight);
-                if (chrome) RegisterInlineImages(context, para, layout, px, blkY);
-                if (chrome) DrawDropPreview(context, para, layout, px, blkY);
+                linesOnPage.Dispose(); // the text goes by its lines: their letters may reach out of the boxes
+                DrawParagraphLines(context, layout, new Point(px, blkY));
+                using (ClipToLinesOnPage(context, layout, blkY))
+                {
+                    FlushInlineTableDraws(context, layout, blkY, chrome, selectedParagraphs, selStart, selEnd, ref caretPoint, ref caretHeight);
+                    if (chrome) RegisterInlineImages(context, para, layout, px, blkY);
+                    if (chrome) DrawDropPreview(context, para, layout, px, blkY);
+                }
                 by += layout.Height;
             }
             else if (cb2 is ImageBlock cimg)
@@ -1033,7 +1081,7 @@ public partial class RichEditor
                 // same selection overlay + resize handle as a top-level block image, registered in
                 // document coordinates so the shared resize/hit-test paths work unchanged.
                 var (iw, ih) = CellImageSize(cimg, innerW);
-                if (!OutsideDrawn(blkY, blkY + ih) && PictureToDraw(cimg, iw, ih) is { } bmp)
+                if (ItemOnPage(blkY, blkY + ih) && PictureToDraw(cimg, iw, ih) is { } bmp)
                 {
                     var ir = new Rect(ox, blkY, iw, ih);
                     DrawPicture(context, bmp, ir);
@@ -1065,7 +1113,7 @@ public partial class RichEditor
             {
                 numbering.Reset();
                 double y = blkY + DividerHeight / 2;
-                context.DrawLine(GrayBorderPen, new Point(ox, y), new Point(ox + innerW, y));
+                if (ItemOnPage(blkY, blkY + DividerHeight)) context.DrawLine(GrayBorderPen, new Point(ox, y), new Point(ox + innerW, y));
                 by += DividerHeight;
             }
             else if (cb2 is TableBlock nt)
@@ -1090,7 +1138,7 @@ public partial class RichEditor
     // drawn via DrawNestedTable so cell contents, selection highlight and a caret inside a cell all
     // render, with the caret threaded back by ref. No-op (and allocation-free) when the list is empty.
     private void FlushInlineTableDraws(
-        DrawingContext context, bool chrome,
+        DrawingContext context, Avalonia.Media.TextFormatting.TextLayout layout, double top, bool chrome,
         Dictionary<Paragraph, (int From, int To)>? selectedParagraphs, TextPointer? selStart, TextPointer? selEnd,
         ref Point? caretPoint, ref double caretHeight)
     {
@@ -1100,9 +1148,28 @@ public partial class RichEditor
         // inline-table list is what the re-entrant call sees, not these same entries again (infinite loop).
         var pending = _inlineTableDraws.ToArray();
         _inlineTableDraws.Clear();
+        var drawn = (_page, _drawTop, _drawBottom);
+        bool hadCaret = caretPoint != null;
         foreach (var (table, origin) in pending)
+        {
+            // It is on the page of its line, all of it, though the page may end above its foot (PageList).
+            if (_page != null && LayoutTable(table, origin.X, origin.Y).TotalHeight <= PaperContentHeight)
+                (_page, _drawTop, _drawBottom) = (null, double.NegativeInfinity, double.PositiveInfinity);
             DrawNestedTable(context, table, origin.X, origin.Y, chrome,
                 selectedParagraphs, selStart, selEnd, ref caretPoint, ref caretHeight);
+            (_page, _drawTop, _drawBottom) = drawn;
+        }
+        // So is the caret in one of them, whichever row it is in.
+        if (hadCaret || caretPoint is not { } caret) return;
+        foreach (var line in layout.TextLines)
+        {
+            if (top + line.Height > caret.Y)
+            {
+                if (line.Height <= PaperContentHeight + SliceEdge) _lastCaretLineTop = top;
+                return;
+            }
+            top += line.Height;
+        }
     }
 
     // Draws a nested table's grid at (startX, top) and recurses into each anchor cell via DrawCellBlockList.
@@ -1122,7 +1189,9 @@ public partial class RichEditor
         var caretCell = _caretPosition?.Paragraph is { } caretPara ? CellOf(tb, caretPara) : null;
         foreach (var (r, c, rect) in tl.AnchorRects)
         {
-            if (OutsideDrawn(rect.Y, rect.Bottom) && !(caretCell is { } at && at.r == r && at.c == c)) continue;
+            bool outside = OutsideDrawn(rect.Y, rect.Bottom);
+            if (outside && !(caretCell is { } at && at.r == r && at.c == c)) continue;
+            using var unseen = outside && _page != null ? context.PushClip(default(Rect)) : default; // see the top-level walk
             var cell = tb.Cells[r][c];
             if (cell.Background != null) context.FillRectangle(cell.Background, rect);
             context.DrawRectangle(null, GrayBorderPen, rect);
@@ -1195,18 +1264,20 @@ public partial class RichEditor
             // Blinking bar: "before" = top of the left edge, "after" = bottom of the RIGHT edge —
             // mirroring a text caret before/after a character. (Drawing both on the left read as
             // "in front of the table" even when the caret was logically after it.)
-            var r = MapDocToView(blockCaretRect.Value);
-            double cx = _caretBlockAfter ? r.Right + 3 : r.X - 3;
-            double cy1 = _caretBlockAfter ? Math.Max(r.Y, r.Bottom - 20) : r.Y;
-            double cy2 = _caretBlockAfter ? r.Bottom : Math.Min(r.Bottom, r.Y + 20);
-            _caretBar = (cx, cy1, cy2, 2, Brushes.Black);
+            // The end a table that goes over several pages has is on the last of them.
+            var r = blockCaretRect.Value;
+            int page = IsPaged ? PageOfDocY(_caretBlockAfter ? r.Bottom - BreakEps : r.Y) : 0;
+            double end = Math.Min(20, IsPaged && _caretBlockAfter ? Math.Min(r.Height, r.Bottom - EnsurePageBreaks()[page]) : r.Height);
+            var at = _caretBlockAfter ? new Point(r.Right + 3, r.Bottom - end) : new Point(r.X - 3, r.Y);
+            if (IsPaged) at = MapDocToView(at, page);
+            _caretBar = (at.X, at.Y, at.Y + end, 2, AutoForeground);
         }
         else if (caretPoint.HasValue)
         {
             _lastCaretPoint = caretPoint.Value;
             _lastCaretHeight = caretHeight;
-            var cv = MapDocToView(caretPoint.Value);
-            _caretBar = (cv.X, cv.Y, cv.Y + caretHeight, 1.5, CaretBrush);
+            var cv = MapCaretToView(caretPoint.Value);
+            _caretBar = (cv.X, cv.Y, cv.Y + caretHeight, 1.5, DrawnCaretBrush);
         }
         if (!ShowCaretVisual() && CaretShown && _caretBar is { } bar)
             context.DrawLine(new Pen(bar.Brush, bar.Width), new Point(bar.X, bar.Top), new Point(bar.X, bar.Bottom));
@@ -1224,9 +1295,10 @@ public partial class RichEditor
             // Include some margin above/below the caret so scrolling leaves it comfortably inside the
             // viewport rather than flush against (or just past) an edge.
             const double m = 40;
-            Rect target = blockCaretRect is { } br
-                ? MapDocToView(new Rect(br.X, Math.Max(0, br.Y - m), 2, br.Height + 2 * m))
-                : MapDocToView(new Rect(_lastCaretPoint.X, Math.Max(0, _lastCaretPoint.Y - m), 2, _lastCaretHeight + 2 * m));
+            // Mapped before the margin is added: the place above the first line of a page is on the page before, and the view
+            // went there.
+            Rect at = blockCaretRect is { } br ? MapDocToView(br) : new Rect(MapCaretToView(_lastCaretPoint), new Size(2, _lastCaretHeight));
+            var target = new Rect(at.X, Math.Max(0, at.Y - m), 2, at.Height + 2 * m);
             Avalonia.Threading.Dispatcher.UIThread.Post(() => { try { this.BringIntoView(target); } catch (Exception ex) { RichEditorDiagnostics.Report(ex); } });
         }
     }

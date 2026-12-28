@@ -114,6 +114,42 @@ public class CaretScrollAndShiftTabTests
         Assert.NotEmpty(requests);
     }
 
+    // The margin over the caret was added before the place was mapped to its page: over the first line of a page that is the page
+    // before, and the view went to the foot of that one.
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AtTheTopOfAPage_TheViewGoesToTheCaret_NotToThePageBefore(bool table, bool paper)
+    {
+        var ed = new RichEditor { ViewMode = RichEditorViewMode.Page, PageSize = RichEditorPageSize.A5, ShowPageBoundaries = paper };
+        var filler = new TableBlock(1, 1);
+        filler.RowHeights.Clear(); filler.RowHeights.Add(ed.PaperContentHeight - 100);
+        var moved = new TableBlock(1, 1);
+        moved.RowHeights.Clear(); moved.RowHeights.Add(200);
+        var after = new Paragraph { Inlines = { new Run { Text = "after", FontSize = table ? 11 : 90 } } };
+        var doc = new FlowDocument();
+        doc.Blocks.Clear();
+        doc.Blocks.Add(filler);
+        if (table) doc.Blocks.Add(moved);
+        doc.Blocks.Add(after);
+        ed.Document = doc;
+        Render(ed, 700);
+        double top = ed.EnsurePageBreaks()[1]; // of the table or the line
+        PlaceCaret(ed, after, 1);
+        var requests = WatchScrollRequests(ed);
+        Press(ed, Key.Left);
+        if (table) Press(ed, Key.Left);
+        Assert.Same(table ? moved : null, ed._caretBlock);
+        Render(ed, 700);
+
+        var shown = Assert.Single(requests);
+        double y = ed.MapDocToView(new Point(0, top)).Y;
+        if (table) Assert.True(shown.Y <= y && shown.Bottom >= y + 200, $"{shown}, the table is at {y}");
+        else Assert.True(shown.Y <= ed._caretBar!.Value.Top && shown.Bottom >= ed._caretBar!.Value.Bottom, $"{shown}, the caret is {ed._caretBar}");
+    }
+
     // Typing must still coalesce into ONE undo step — the scroll flag had to be set without going
     // through ResetCaretBlink, which ends the run.
     [AvaloniaFact]

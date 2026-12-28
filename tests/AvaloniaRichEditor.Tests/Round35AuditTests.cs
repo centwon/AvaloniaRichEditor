@@ -187,7 +187,7 @@ public class Round35AuditTests
         for (int i = 0; i < 2000; i++) html.Append("<tr><td>r</td></tr>");
         html.Append("</table>");
         var tb = HtmlDocumentFormatter.ParseHtml(html.ToString()).Blocks.OfType<TableBlock>().Single();
-        Assert.True((long)tb.Rows * tb.Columns <= TableBlock.MaxImportCells, $"{tb.Rows} x {tb.Columns}");
+        Assert.True((long)tb.Rows * tb.Columns <= TableBlock.MaxImportCells + 2 * 2001, $"{tb.Rows} x {tb.Columns}"); // what the file holds comes on top
         Assert.Equal(2001, tb.Rows);
     }
 

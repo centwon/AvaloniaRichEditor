@@ -391,8 +391,8 @@ public partial class RichEditor
     internal static TableBlock CellBlockAsTable(TableBlock tb, (int r0, int c0, int r1, int c1) rg)
         => tb.Extract(rg.r0, rg.c0, rg.r1, rg.c1);
 
-    // A table's plain text: a tab between cells, a newline between rows, a cell's paragraphs joined by a space —
-    // what Excel and Notepad make of a copied cell block.
+    // A table's plain text: a tab between cells, a newline between rows, a cell's paragraphs (a table's inside it too)
+    // joined by a space — what Excel and Notepad make of a copied cell block.
     private static string TableText(TableBlock tb)
     {
         var sb = new System.Text.StringBuilder();
@@ -402,7 +402,7 @@ public partial class RichEditor
             for (int c = 0; c < tb.Columns; c++)
             {
                 if (c > 0) sb.Append('\t');
-                sb.Append(string.Join(" ", tb.Cells[r][c].Blocks.OfType<Paragraph>()
+                sb.Append(string.Join(" ", ParagraphsInBlocks(tb.Cells[r][c].Blocks)
                     .Select(p => string.Concat(p.Inlines.OfType<Run>().Select(x => x.Text)))));
             }
         }
@@ -501,17 +501,13 @@ public partial class RichEditor
         return true;
     }
 
-    // Clears the contents of the selected cells, leaving the grid intact (Excel/HWP: Delete on a cell
+    // Clears the contents of the selected cells, leaving the grid and their format intact (Excel/HWP: Delete on a cell
     // block empties the cells; removing rows/columns stays an explicit menu action, never a side effect
     // of one key press). The caret lands in the first cleared cell and the block selection is consumed,
     // so typing straight after a Delete goes somewhere predictable.
     private void ClearSelectedCells(List<TableCell> cells)
     {
-        foreach (var cell in cells)
-        {
-            cell.Blocks.Clear();
-            cell.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "" } } });
-        }
+        foreach (var cell in cells) SetCellTextPreservingFormat(cell, "");
         if (Document != null) UpdateParents(Document);
         _caretPosition = new TextPointer(cells[0].Para, 0);
         CollapseSelectionToCaret();
@@ -519,12 +515,12 @@ public partial class RichEditor
         InvalidateMeasure(); // the rows shrink back to their empty height
     }
 
-    // True when the box is a mergeable rectangle: spans more than one cell and no anchor inside it
-    // reaches outside the box (no partial overlap with an existing merge).
+    // True when the box is a mergeable rectangle: spans more than one cell — one merged already is one — and no
+    // anchor inside it reaches outside the box (no partial overlap with an existing merge).
     internal static bool IsCleanRect(TableBlock tb, int r0, int c0, int r1, int c1)
     {
         if (r0 < 0 || c0 < 0 || r1 >= tb.Rows || c1 >= tb.Columns) return false;
-        if (r0 == r1 && c0 == c1) return false;
+        if (tb.AnchorOf(r0, c0) == tb.AnchorOf(r1, c1)) return false;
         for (int r = r0; r <= r1; r++)
             for (int c = c0; c <= c1; c++)
             {
@@ -557,6 +553,8 @@ public partial class RichEditor
             }
             if (shift) { ShiftTabOutsideTable(); return; }
             if (Document != null) PushUndo();
+            // With tab stops there is somewhere for a tab to go.
+            if (_caretPosition.Paragraph is { } withStops && HasTabStops(withStops)) { TypeText("\t"); return; }
             // Tab completes the token before it the way a typed space does — auto-link names space, tab
             // and Enter. The key inserts four spaces and TypeText auto-links only a single typed
             // whitespace, so Tab never linked. (Backported 2026-09-12 from the WinUI port.)
@@ -617,8 +615,8 @@ public partial class RichEditor
         else p.Indent = SteppedIndent(p, outdent);
     }
 
-    // Shift+Tab outside a table has to undo what Tab did there. Tab types four spaces, so this removes
-    // up to four spaces immediately before the caret; only when there are none — the paragraph was
+    // Shift+Tab outside a table has to undo what Tab did there. Tab types four spaces (in a paragraph with tab stops a
+    // tab), so this removes the tab, or up to four spaces, immediately before the caret; only when there are none — the paragraph was
     // indented from the toolbar or the shortcut instead — does it fall back to outdenting the paragraph.
     // Outdenting alone looked like the key did nothing after a Tab, because the two act on different
     // things: literal spaces in the text versus the paragraph's Indent.
@@ -630,7 +628,8 @@ public partial class RichEditor
             string plain = BuildPlain(p);
             int off = System.Math.Clamp(_caretPosition.Offset, 0, plain.Length);
             int start = off;
-            while (start > 0 && off - start < 4 && plain[start - 1] == ' ') start--;
+            if (off > 0 && plain[off - 1] == '\t' && HasTabStops(p)) start--;
+            else while (start > 0 && off - start < 4 && plain[start - 1] == ' ') start--;
             if (start < off)
             {
                 if (Document != null) PushUndo();
@@ -686,6 +685,7 @@ public partial class RichEditor
     public void InsertInlineTable(int rows, int cols)
     {
         if (Document == null || IsReadOnly || !AllowTables) return;
+        EnsureCaret();
         MoveCaretToInsertionPoint(); // after a selection, which stays
         if (_caretPosition.Paragraph is not { } p) return;
         if (!TableNesting.CanInsertAt(p)) return;
@@ -752,9 +752,7 @@ public partial class RichEditor
         bool caretInside = IsWithin(_caretPosition.Paragraph, it.Table)
             || IsWithin(_selectionStart.Paragraph, it.Table) || IsWithin(_selectionEnd.Paragraph, it.Table);
         int off = OffsetOfInline(host, it);
-        host.Inlines.Remove(it);
-        if (host.Inlines.Count == 0) host.Inlines.Add(new Run { Text = "", Parent = host });
-        TextRange.CoalesceRuns(host);
+        RemoveInlineCharacter(host, it);
         list.Insert(idx + 1, tb);
         UpdateParents(Document);
         if (caretInside)
@@ -762,6 +760,7 @@ public partial class RichEditor
             _caretPosition = new TextPointer(host, off);
             CollapseSelectionToCaret();
         }
+        _selectedInlineTable = null; // the inline original, gone from the document
         _selectedBlock = tb;
         ResetCaretBlink();
         InvalidateMeasure();
@@ -780,6 +779,8 @@ public partial class RichEditor
         if (host.Inlines.Count == 0) host.Inlines.Add(new Run { Text = "", Parent = host });
         TextRange.CoalesceRuns(host);
         if (ReferenceEquals(_selectedBlock, it.Table)) _selectedBlock = null;
+        // Still held, it took the next character format for itself: the toolbar's bold did nothing until a key or a click.
+        if (ReferenceEquals(_selectedInlineTable?.it, it)) _selectedInlineTable = null;
         UpdateParents(Document);
         _caretPosition = new TextPointer(host, off);
         CollapseSelectionToCaret();
@@ -878,7 +879,8 @@ public partial class RichEditor
     }
 
     // A column added to a table that fills the text or its cell went past the edge, off the paper in a print (1.5.0): the
-    // columns narrow in proportion to fit. A table that was wider already keeps the width it had.
+    // columns narrow in proportion to fit, none below 20 px, as dragging one: once all are there the table does go past the
+    // edge. A table that was wider already keeps the width it had.
     private void FitColumns(TableBlock tb, double before)
     {
         double room = EnclosingCellInnerWidth(tb)
@@ -888,7 +890,17 @@ public partial class RichEditor
         double now = TableWidth(tb), limit = Math.Max(room, before);
         if (now <= limit) return;
         while (tb.ColumnWidths.Count < tb.Columns) tb.ColumnWidths.Add(100);
-        for (int c = 0; c < tb.Columns; c++) tb.ColumnWidths[c] *= limit / now;
+        double scale = limit / now;
+        static double Least(double w) => Math.Min(20, w);
+        for (;;)
+        {
+            double kept = 0, rest = 0; // the rest make up for those that stop at the least
+            foreach (double w in tb.ColumnWidths.Take(tb.Columns)) if (w * scale < Least(w)) kept += Least(w); else rest += w;
+            double next = rest > 0 ? Math.Max(0, (limit - kept) / rest) : 0;
+            if (next >= scale) break;
+            scale = next;
+        }
+        for (int c = 0; c < tb.Columns; c++) tb.ColumnWidths[c] = Math.Max(Least(tb.ColumnWidths[c]), tb.ColumnWidths[c] * scale);
         InvalidateTableChain(tb); // the geometry cache does not look at widths
     }
 

@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -58,6 +60,239 @@ public class PageRoomClickTests
             Assert.Null(ed._gesture.ResizingImage); // the click started no picture resize
             Assert.Null(ed._selectedBlock);
             Assert.Null(ed._caretBlock);
+        }
+        finally { host.Dispose(); }
+    }
+
+    // The foot of a table in a line is above the line's, by the descent of the text beside it: right where a click below the
+    // page went, which took hold of the table's last row and made it higher.
+    [AvaloniaTheory]
+    [InlineData(0)]
+    [InlineData(11)]
+    [InlineData(16)]
+    [InlineData(18)]
+    [InlineData(24)]
+    [InlineData(32)]
+    public void ADragBelowThePage_DoesNotResizeTheTableInItsLastLine(double textBeside)
+        => DragBelowThePages(Enumerable.Range(0, 14).Select(i =>
+        {
+            var p = new Paragraph { Inlines = { new InlineTable { Table = Rows(3) } } };
+            if (textBeside > 0) p.Inlines.Add(new Run { Text = "gy", FontSize = textBeside });
+            return p;
+        }).ToArray());
+
+    // The page shows as much of a line taller than it as fits the paper. A click on the margin below was on the rows that
+    // would have been there, which nothing shows, and on the edges between them.
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADragBelowATableTallerThanThePage_IsOnARowThatIsShown(bool onTheLastPage)
+    {
+        var line = new Paragraph { Inlines = { new InlineTable { Table = Rows(80) } } };
+        DragBelowThePages(onTheLastPage ? new Block[] { line } : new Block[] { line, new Paragraph { Inlines = { new Run { Text = "below" } } } });
+    }
+
+    // Nor is anything else on the line beside a margin under the pointer there: a drag on the margin made a column wider or a
+    // row of the page before higher, or moved the picture or table the page began with, and a click opened the link.
+    [AvaloniaTheory]
+    [InlineData("column", true)]
+    [InlineData("column", false)]
+    [InlineData("row", true)]
+    [InlineData("row", false)]
+    [InlineData("table", true)]
+    [InlineData("table", false)]
+    [InlineData("picture", true)]
+    [InlineData("picture", false)]
+    [InlineData("picture in a cell", true)]
+    [InlineData("picture in a line", true)]
+    [InlineData("picture in a line", false)]
+    [InlineData("table in a cell", true)]
+    [InlineData("selected text", true)]
+    [InlineData("selected text", false)]
+    [InlineData("link", true)]
+    [InlineData("link", false)]
+    public void AMargin_IsNotWhatStandsBesideIt(string what, bool paper)
+    {
+        var ed = new RichEditor { ViewMode = RichEditorViewMode.Page, PageSize = RichEditorPageSize.A5, ShowPageBoundaries = paper };
+        Paragraph Text(string text, string? link = null) => new() { Inlines = { new Run { Text = text, NavigateUri = link } } };
+        var table = Rows(what is "column" or "row" ? 60 : 1);
+        // With something to draw: one in a cell is where it was drawn.
+        var picture = new ImageBlock { Width = 100, Height = 300, Image = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(2, 2)) };
+        var inLine = new InlineImage { Width = 100, Height = 300, Image = picture.Image };
+        var inner = Rows(1);
+        inner.RowHeights.Clear(); inner.RowHeights.Add(300);
+        Block[] blocks = what switch
+        {
+            "selected text" => Enumerable.Range(0, 80).Select(i => Text("a line of some length " + i)).ToArray(),
+            "picture in a line" => new Block[] { new ImageBlock { Width = 100, Height = 400 }, new Paragraph { Inlines = { inLine } }, new Paragraph { Inlines = { new InlineImage { Width = 100, Height = 300, Image = picture.Image } } } },
+            "link" => Enumerable.Range(0, 80).Select(_ => Text("a link of some length", "https://example.com/")).ToArray(),
+            "column" or "row" => new Block[] { table },
+            "picture in a cell" or "table in a cell" => new Block[] { table }, // the row goes on at the last of them
+            _ => new Block[] { new ImageBlock { Width = 100, Height = 500 }, Text("between"), what == "table" ? table : picture }, // moves whole
+        };
+        if (what == "table") { table.RowHeights.Clear(); table.RowHeights.Add(300); }
+        var cell = table.Cells[0][0].Blocks;
+        if (what.EndsWith("in a cell"))
+            foreach (var b in new Block[] { new ImageBlock { Width = 100, Height = 500 }, Text("between"), what.StartsWith("table") ? inner : picture }) cell.Add(b);
+        var doc = new FlowDocument();
+        doc.Blocks.Clear();
+        foreach (var b in blocks) doc.Blocks.Add(b);
+        ed.Document = doc;
+        string? opened = null;
+        ed.HyperlinkClicked += (_, e) => { opened = e.Uri; e.Handled = true; };
+        var host = InteractionHost.Create(ed, 1000, 2600);
+        try
+        {
+            host.Render();
+            var pages = ed.EnsurePageBreaks();
+            double x = what == "column" ? 10 + 120 : 60;
+            var top = ed.MapDocToView(new Point(x, pages[1] + 0.01));
+            var foot = ed.MapDocToView(new Point(x, pages[1] - 0.01));
+            string Plain() => string.Join("|", ed.Document!.Blocks.OfType<Paragraph>().Select(p => string.Concat(p.Inlines.OfType<Run>().Select(r => r.Text))));
+            string Shape() => string.Join(" ", table.ColumnWidths.Concat(table.RowHeights)) + "/"
+                + string.Join(" ", ed.Document!.Blocks.Concat(cell).Select(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode));
+            string before = Shape() + Plain();
+            foreach (double off in new[] { 5.0, 12, 19 })
+                foreach (var at in new[] { new Point(top.X, top.Y - off), new Point(foot.X, foot.Y + off) })
+                {
+                    host.Render(); // what is drawn is what can be taken hold of
+                    if (what == "selected text") ed.SelectAll();
+                    var from = ed.TranslatePoint(at, host.Window)!.Value;
+                    host.Window.MouseMove(from);
+                    host.Pump();
+                    Assert.Equal("Ibeam", ed.Cursor?.ToString());
+                    Assert.Null(ed.GetHyperlinkAt(at));
+                    host.Window.MouseDown(from, MouseButton.Left);
+                    host.Pump();
+                    Assert.True(ed._selectedBlock == null && ed._caretBlock == null && ed._selectedInline == null, $"{at.Y - top.Y} from the page's top");
+                    Assert.False(ed._gesture.IsTextDrag);
+                    for (int i = 1; i <= 5; i++)
+                    {
+                        host.Window.MouseMove(from + new Point(5 * i, -40 * i));
+                        host.Pump();
+                    }
+                    host.Window.MouseUp(from + new Point(25, -200), MouseButton.Left);
+                    host.Pump();
+                    Assert.Null(opened);
+                    Assert.Equal(before, Shape() + Plain());
+                }
+
+            // Control: they are there on the page.
+            host.Render();
+            var on = ed.TranslatePoint(new Point(top.X, top.Y + (what == "row" || what.StartsWith("table") ? 1 : 9)), host.Window)!.Value;
+            host.Window.MouseMove(on);
+            host.Pump();
+            string over = what switch { "column" => "SizeWestEast", "row" => "SizeNorthSouth", "table" or "table in a cell" => "SizeAll", "link" => "Hand", _ => "Ibeam" };
+            Assert.Equal(over, ed.Cursor?.ToString());
+            if (what == "row" && paper)
+            {
+                host.Window.MouseMove(on - new Point(0, 3)); // the edge is as wide above its line
+                host.Pump();
+                Assert.Equal(over, ed.Cursor?.ToString());
+            }
+            if (over != "Ibeam") return;
+            if (what == "selected text") ed.SelectAll();
+            host.Window.MouseDown(on, MouseButton.Left);
+            host.Pump();
+            Assert.True(what switch { "selected text" => ed._gesture.IsTextDrag, "picture in a line" => ed._selectedInline?.img == inLine, _ => ed._selectedBlock == picture });
+            host.Window.MouseUp(on, MouseButton.Left);
+        }
+        finally { host.Dispose(); }
+    }
+
+    // The picture a page ends with is above the margin too, and so is the handle at its foot once it is selected: to its own
+    // size, not down the whole margin.
+    [AvaloniaTheory]
+    [InlineData("alone")]
+    [InlineData("in a cell")]
+    [InlineData("in a line")]
+    public void AMarginBelowAPicture_DoesNotTakeHoldOfIt(string where)
+    {
+        var ed = new RichEditor { ViewMode = RichEditorViewMode.Page, PageSize = RichEditorPageSize.A5 };
+        var image = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(2, 2));
+        var picture = new ImageBlock { Width = 100, Height = 600, Image = image };
+        var table = new TableBlock(1, 1);
+        table.ColumnWidths[0] = 200;
+        var below = new System.Collections.Generic.List<Block>();
+        table.Cells[0][0].Blocks.Add(picture);
+        foreach (var blocks in new[] { table.Cells[0][0].Blocks, below }) for (int i = 0; i < 9; i++) blocks.Add(new Paragraph { Inlines = { new Run { Text = "below", FontSize = 60 } } });
+        var doc = new FlowDocument();
+        doc.Blocks.Clear();
+        doc.Blocks.Add(where switch
+        {
+            "in a cell" => table,
+            "in a line" => new Paragraph { Inlines = { new InlineImage { Width = 100, Height = 600, Image = image } } },
+            _ => picture,
+        });
+        foreach (var b in below) doc.Blocks.Add(b);
+        ed.Document = doc;
+        var host = InteractionHost.Create(ed, 1000, 2600);
+        try
+        {
+            host.Render();
+            double end = ed.EnsurePageBreaks()[1];
+            var at = ed.TranslatePoint(ed.MapDocToView(new Point(60, end - 0.01)) + new Point(0, 12), host.Window)!.Value;
+            foreach (bool onMargin in new[] { false, true }) // Control first: on the picture
+            {
+                var press = at - new Point(0, onMargin ? 0 : 60);
+                host.Window.MouseDown(press, MouseButton.Left);
+                host.Pump();
+                Assert.Equal(!onMargin, ed._selectedBlock != null || ed._selectedInline != null);
+                host.Window.MouseUp(press, MouseButton.Left);
+                host.Render();
+                if (onMargin) continue;
+                foreach (var (down, cursor) in new[] { (-10.0, "SizeNorthSouth"), (12, "Ibeam"), (40, "Ibeam") })
+                {
+                    host.Window.MouseMove(at + new Point(0, down));
+                    host.Pump();
+                    Assert.Equal(cursor, ed.Cursor?.ToString());
+                }
+            }
+        }
+        finally { host.Dispose(); }
+    }
+
+    private static TableBlock Rows(int n)
+    {
+        var t = new TableBlock(n, 1);
+        t.ColumnWidths[0] = 120;
+        for (int r = 0; r < n; r++) t.Cells[r][0].Para!.Inlines.Add(new Run { Text = "row " + r });
+        return t;
+    }
+
+    private static void DragBelowThePages(Block[] blocks)
+    {
+        var ed = new RichEditor { ViewMode = RichEditorViewMode.Page, PageSize = RichEditorPageSize.A5 };
+        var doc = new FlowDocument();
+        doc.Blocks.Clear();
+        foreach (var b in blocks) doc.Blocks.Add(b);
+        ed.Document = doc;
+        var host = InteractionHost.Create(ed, 1000, 2600);
+        try
+        {
+            host.Render();
+            var pages = ed.EnsurePageBreaks();
+            var start = ed.MapDocToView(new Point(60, 0.01));
+            double end = Math.Min(ed.PaperContentHeight, pages.Count > 1 ? pages[1] : double.PositiveInfinity);
+            // The whole margin, from the content's end to the paper's.
+            for (double y = ed.PaperContentHeight + 0.5; y < ed.PaperContentHeight + ed.PagePadBottom; y += 1.5)
+            {
+                var at = ed.MapViewToDoc(new Point(start.X, start.Y + y));
+                Assert.True(at.Y < end && at.Y > end - 30, $"{y} down the page is {at.Y}, not above its end {end}");
+                Assert.DoesNotContain(ed._rowBoundaries, b => b.rect.Contains(at));
+            }
+
+            var room = ed.TranslatePoint(new Point(start.X, start.Y + ed.PaperContentHeight + 20), host.Window)!.Value;
+            host.Window.MouseMove(room);
+            host.Pump();
+            Assert.NotEqual("SizeNorthSouth", ed.Cursor?.ToString());
+            host.Window.MouseDown(room, MouseButton.Left);
+            host.Pump();
+            host.Window.MouseMove(room + new Point(0, 40));
+            host.Pump();
+            host.Window.MouseUp(room + new Point(0, 40), MouseButton.Left);
+            host.Pump();
+            Assert.DoesNotContain(blocks.OfType<Paragraph>().SelectMany(p => p.Inlines).OfType<InlineTable>(), t => t.Table.RowHeights.Any(h => h > 0));
         }
         finally { host.Dispose(); }
     }

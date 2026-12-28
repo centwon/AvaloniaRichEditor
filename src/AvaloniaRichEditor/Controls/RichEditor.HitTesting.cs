@@ -237,7 +237,7 @@ public partial class RichEditor
     // the stored size; that is intended (decision 2026-07-31), not the handle failing to respond.
     private static (double w, double h) CellImageSize(ImageBlock im, double innerWidth)
     {
-        double w = im.Width > 0 ? im.Width : 200, h = im.Height > 0 ? im.Height : 200;
+        var (w, h) = im.DrawnSize;
         if (w > innerWidth && w > 0) { h *= innerWidth / w; w = innerWidth; }
         return (w, h);
     }
@@ -371,7 +371,7 @@ public partial class RichEditor
                 tableLayout = tl;
                 return tl.TotalHeight;
             case ImageBlock img:
-                return img.Height > 0 ? img.Height : 200;
+                return img.DrawnSize.Height;
             case DividerBlock:
                 return DividerHeight;
             case Paragraph p:
@@ -413,7 +413,7 @@ public partial class RichEditor
             }
             else if (block is ImageBlock img)
             {
-                double w = img.Width > 0 ? img.Width : 200;
+                double w = img.DrawnSize.Width;
                 if (p.X >= listIndent + img.Indent && p.X <= listIndent + img.Indent + w && p.Y >= top && p.Y <= top + h) return img;
             }
         }
@@ -438,6 +438,20 @@ public partial class RichEditor
             double h = BlockExtent(block, maxWidth, top, out var tl);
             if (block == target && tl is { } t) return (top, t);
             yOffset += h + block.MarginBottom;
+        }
+        return null;
+    }
+
+    // The top of a top-level block, as GetTableRect's.
+    private double? TopOfBlock(Block target)
+    {
+        double y = 0, maxWidth = ContentLayoutWidth;
+        if (BlockStartFromMap(target, maxWidth, out _) is { } start) return start + TopGapOf(target);
+        foreach (var block in Document!.Blocks)
+        {
+            y += TopGapOf(block);
+            if (ReferenceEquals(block, target)) return y;
+            y += BlockExtent(block, maxWidth, y, out _) + block.MarginBottom;
         }
         return null;
     }
@@ -585,7 +599,7 @@ public partial class RichEditor
 
     private (int Index, bool AtLineEnd) HitTestIndex(Avalonia.Media.TextFormatting.TextLayout layout, Point localPoint, Paragraph p)
     {
-        var hit = layout.HitTestPoint(IntoLayout(localPoint, layout.Height));
+        var hit = CaretHit(layout, IntoLayout(localPoint, layout.Height), p);
         int idx = hit.TextPosition + (hit.IsTrailing ? 1 : 0);
         // Affinity is set ONLY by the clamp below, not by every trailing-half click. Measured: zeroing a
         // trailing-click flag changed no test, because the only click that reaches a wrap boundary is one
@@ -598,25 +612,28 @@ public partial class RichEditor
         // line put the caret one character into the line below (measured: off=379 where the line ends at
         // 378). Clamp into the line that was actually clicked and mark the affinity, so the caret is
         // drawn at that line's end.
-        var lines = layout.TextLines;
-        if (lines.Count > 1)
-        {
-            double y = 0;
-            int li = lines.Count - 1;
-            for (int i = 0; i < lines.Count; i++)
-            {
-                double h = lines[i].Height;
-                if (localPoint.Y < y + h) { li = i; break; }
-                y += h;
-            }
-            if (li + 1 < lines.Count)
-            {
-                int nextStart = lines[li + 1].FirstTextSourceIndex;
-                if (idx >= nextStart) { idx = nextStart; atLineEnd = true; }
-            }
-        }
+        if (NextLineStart(layout, localPoint.Y) is { } nextStart && idx >= nextStart) (idx, atLineEnd) = EndOfLineBefore(p, nextStart);
         return (Math.Clamp(idx, 0, GetParagraphLength(p)), atLineEnd);
     }
+
+    // Where the line after the one at y starts; null on the last.
+    private static int? NextLineStart(Avalonia.Media.TextFormatting.TextLayout layout, double y)
+    {
+        var lines = layout.TextLines;
+        for (int i = 0; i + 1 < lines.Count; i++)
+        {
+            if (y < lines[i].Height) return lines[i + 1].FirstTextSourceIndex;
+            y -= lines[i].Height;
+        }
+        return null;
+    }
+
+    // The caret offset at the end of the line before the one that starts at `nextStart`: the same offset, drawn on the line
+    // above, where the line wrapped; the one before the '\n' where Shift+Enter ended it. Avalonia answers past the '\n' for
+    // the right half of the last letter of a centred or right-aligned line, and the caret went to the line below.
+    private (int Index, bool AtLineEnd) EndOfLineBefore(Paragraph p, int nextStart)
+        => BuildPlain(p) is var plain && nextStart > 0 && nextStart <= plain.Length && plain[nextStart - 1] == '\n'
+            ? (nextStart - 1, false) : (nextStart, true);
 
     // The height a paragraph is DRAWN at: its layout height, plus whatever an active IME composition
     // adds. Hit-test walks must advance by this or they drift below the composing paragraph — the cell
@@ -648,12 +665,19 @@ public partial class RichEditor
 
         int at = _caretPosition.Offset, len = _preeditText!.Length;
         var composed = BuildTextLayout(p, width, at, _preeditText);
-        var hit = composed.HitTestPoint(IntoLayout(localPoint, composed.Height));
+        var hit = CaretHit(composed, IntoLayout(localPoint, composed.Height), p, at, _preeditText);
         int display = hit.TextPosition + (hit.IsTrailing ? 1 : 0);
+        // The end of the line clicked, as in HitTestIndex. One that ends in the composition has no place of its own there.
+        if (NextLineStart(composed, localPoint.Y) is { } nextStart && display >= nextStart)
+        {
+            if (nextStart <= at) return EndOfLineBefore(p, nextStart);
+            if (nextStart > at + len) return EndOfLineBefore(p, nextStart - len);
+            return (at, false);
+        }
         int logical = display <= at ? display
                     : display >= at + len ? display - len
                     : at;
-        return (Math.Clamp(logical, 0, GetParagraphLength(p)), hit.IsTrailing);
+        return (Math.Clamp(logical, 0, GetParagraphLength(p)), false);
     }
 
     // Recursive hit-test of a block list laid out at (ox,oy) of width innerW (a cell content box, mirror

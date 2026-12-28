@@ -18,7 +18,7 @@ in your own layout.
      (PackageReadmeFile) and nuget.org does not render raw HTML — it printed the tags as literal text, so
      both pictures were broken on the package page while looking fine on GitHub. Centring is not worth a
      broken image. The URLs must also stay ABSOLUTE: nuget.org does not resolve repo-relative paths. -->
-![The demo showing a block picture, a table with a merged header and a nested table, and a table flowing inside a line of text](https://raw.githubusercontent.com/centwon/AvaloniaRichEditor/main/docs/images/screenshot.png)
+![A table with a merged header and a nested table, and a table flowing inside a line of text, on an A4 page](https://raw.githubusercontent.com/centwon/AvaloniaRichEditor/main/docs/images/screenshot.png)
 
 *The demo's sample document: a merged, shaded table header, a nested table, and an inline table flowing
 inside a sentence, on an A4 page with a header, footer and page numbers.*
@@ -26,8 +26,7 @@ inside a sentence, on an A4 page with a header, footer and page numbers.*
 ![Typing a sentence, making part of it bold and blue, dragging a table column wider, typing into an empty cell so the row grows, and switching to the A4 page view](https://raw.githubusercontent.com/centwon/AvaloniaRichEditor/main/docs/images/demo.gif)
 
 *Typing, formatting, dragging a column wider, filling a cell until its row grows, and switching to paper.
-Every frame shows the control handling real input. See
-[tools/readme-shots](https://github.com/centwon/AvaloniaRichEditor/tree/main/tools/readme-shots).*
+Every frame shows the control handling real input.*
 
 > The public API is frozen and follows [SemVer](https://semver.org): no breaking change without a major
 > bump. Behaviour changes are marked ⚠ in the
@@ -147,7 +146,7 @@ not the rest of the view.
 
 ## Features
 
-![The same document showing inline formatting, the four paragraph alignments, and nested bullet and numbered lists](https://raw.githubusercontent.com/centwon/AvaloniaRichEditor/main/docs/images/screenshot-text.png)
+![The same document showing inline formatting, the four paragraph alignments, nested bullet and numbered lists, and pictures](https://raw.githubusercontent.com/centwon/AvaloniaRichEditor/main/docs/images/screenshot-text.png)
 
 ### Pages, print and PDF
 
@@ -161,7 +160,7 @@ not the rest of the view.
 ### Tables
 
 - Merged cells (colspan/rowspan), column and row resizing, Tab to move between cells
-- Cells are **full block containers**: several paragraphs, pictures, dividers and **nested tables** to any depth
+- Cells are **full block containers**: several paragraphs, pictures, dividers and **nested tables** (up to 32 deep)
 - **Inline tables**, HWP's "treat as character": a table flows inside a line of text like a picture, and stays
   fully editable. Switch between block and inline from the right-click menu
 - **Draw-to-size insertion**: pick rows × columns from the grid, then drag on the document to set the size
@@ -173,6 +172,8 @@ not the rest of the view.
 - Bold, italic, underline, strikethrough, font family and size, text and highlight colours, hyperlinks
 - Alignment, indentation, headings, quotes, and nested bullet and numbered lists numbered per level
 - Line spacing as a percentage of the font size, as in HWP (160% by default)
+- **Tab stops** from RTF, JSON or the host (`Paragraph.TabStops`): left, center, right and decimal, with dot, hyphen and
+  line leaders, laid out as Word does. There is no dialog or ruler for them
 - **IME** composition for Korean and other CJK input, shown inline at the caret
 
 ### Pictures
@@ -191,7 +192,10 @@ not the rest of the view.
 ### Hosting
 
 - Commands a host can call for its own toolbar or menu: formatting toggles, `CopyAsync`/`CutAsync`/`PasteAsync`,
-  table row and column commands, link editing, picture insertion
+  `SelectAll`/`DeleteSelection`, table row and column commands, link editing, picture insertion
+- `HyperlinkClicked` before a link opens: route your own schemes, or set `Handled` to keep the browser from opening
+- `Run.Tag` / `SetRunTag`: a marker of your own on a piece of text, kept through editing, undo and copying inside the
+  editor (saving it is up to you)
 - `IsReadOnly` turns the editor into a viewer, and the `Allow*` flags turn off features (pictures, tables, …)
 - `IsModified`, `IsDocumentEmpty` and `TextChanged` for save prompts and empty-state UI
 - `ToolbarLevel` (Auto/Minimal/Normal/Maximum) sets how much the toolbar shows
@@ -202,13 +206,15 @@ not the rest of the view.
 | Format | Read | Write | Notes |
 |---|---|---|---|
 | JSON / `.flow` | ✓ | ✓ | Lossless. `.flow` is the JSON plus its pictures in one zip. [Specification](https://github.com/centwon/AvaloniaRichEditor/blob/main/docs/DOCUMENT_FORMAT.md) |
-| HTML | ✓ | ✓ | Round-trips losslessly, inline tables included; also the rich clipboard format |
+| HTML | ✓ | ✓ | Text, formatting, lists, pictures and tables, inline tables included. Page setup, row heights and tab stops are not carried. Also the rich clipboard format |
 | RTF | ✓ | ✓ | For Word and HWP. Gaps: an inline table arrives there as a block table, picture alt text is not written, and a quote is a left border to them (it is read back as a quote unless they saved the file). Footnotes are read as text at the end |
 | PDF | | ✓ | Vector text with subset fonts |
 | Plain text | ✓ | ✓ | Clipboard |
 
 - **Clipboard**: copy within the editor keeps the full structure; copy out carries HTML (`CF_HTML` on Windows) and
   plain text; paste takes HTML, RTF, pictures and tab-separated text. Pictures that Word pastes as VML are not read.
+- **Web pictures** in pasted or opened HTML are fetched over http(s) from public addresses only, without the system
+  proxy. `AllowRemoteImagesOnPaste = false` turns that off.
 - **[WinUIRichEditor](https://github.com/centwon/WinUIRichEditor)** is the same editor for WinUI 3. It reads and
   writes the same JSON and `.flow` files, so a document saved by one opens in the other.
 
@@ -247,7 +253,6 @@ A file-by-file map is in [docs/ARCHITECTURE.md](https://github.com/centwon/Avalo
 |---|---|
 | [Document format specification](https://github.com/centwon/AvaloniaRichEditor/blob/main/docs/DOCUMENT_FORMAT.md) | JSON document format and the `.flow` package |
 | [Changelog](https://github.com/centwon/AvaloniaRichEditor/blob/main/CHANGELOG.md) | Release history |
-| [Roadmap](https://github.com/centwon/AvaloniaRichEditor/blob/main/Project_Roadmap.md) | Current status and what is pending |
 
 API documentation ships with the package as XML docs, so IntelliSense covers every public member.
 
@@ -263,7 +268,6 @@ dotnet run --project samples/AvaloniaRichEditor.Demo/AvaloniaRichEditor.Demo.csp
 | `src/AvaloniaRichEditor` | The control library (`Controls`, document model `Documents`, `Formatters`). NuGet target. |
 | `samples/AvaloniaRichEditor.Demo` | A demo app: the view, a sample document, and development harnesses. |
 | `tests/` | xUnit v3 suites: model and formatters, headless control tests, and real-Skia render tests. |
-| `tools/rtfgen` | Interop reproduction tool: generates documents and measures them in Word over COM. |
 
 ## Contributing
 

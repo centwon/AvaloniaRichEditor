@@ -35,6 +35,7 @@ public partial class RichEditor : Control
     internal readonly PointerGesture _gesture = new();
     internal Point _lastCaretPoint;
     internal double _lastCaretHeight = 20; // line height at the caret (tall on lines with inline images)
+    private double _lastCaretLineTop; // of the caret's line, for the page it is on (MapCaretToView)
     internal Block? _selectedBlock; // a block (image/table) selected by clicking it (deletable with Del/Backspace)
     // A "block caret" sits before/after an image/table: Space/Tab indent it, Backspace outdents/deletes,
     // arrows step before -> (table cells) -> after -> next text. Set by clicking or arrow navigation.
@@ -49,6 +50,8 @@ public partial class RichEditor : Control
     // When the copied selection spans whole tables/images or multiple top-level blocks, we also
     // keep cloned block structure so paste can rebuild tables instead of flattening to text.
     internal static List<Block>? _internalClipboardBlocks;
+    // The tab stops of the one paragraph _internalClipboard was copied from.
+    private static IReadOnlyList<TabStop>? _internalClipboardTabStops;
 
     // Resizing state
     internal List<(Avalonia.Rect rect, TableBlock tb, int colIndex)> _columnBoundaries = new();
@@ -169,7 +172,8 @@ public partial class RichEditor : Control
     public static readonly StyledProperty<IBrush> CaretBrushProperty =
         AvaloniaProperty.Register<RichEditor, IBrush>(nameof(CaretBrush), Brushes.Black);
 
-    /// <summary>Brush for the blinking text caret.</summary>
+    /// <summary>Brush for the blinking text caret. Until one is set the caret has the colour of text with none of its own
+    /// (<see cref="DefaultForeground"/>, black on white paper).</summary>
     public IBrush CaretBrush
     {
         get => GetValue(CaretBrushProperty);
@@ -227,7 +231,11 @@ public partial class RichEditor : Control
         AvaloniaProperty.Register<RichEditor, double>(nameof(DefaultFontSize), BodyFontSizePt,
             coerce: (_, v) => double.IsFinite(v) && v > 0 ? v : BodyFontSizePt); // text of size 0 cannot be laid out: it threw
 
-    /// <summary>Font size in points (pt) used for runs that don't specify one. Default: 10.</summary>
+    /// <summary>Font size in points (pt) for text with no size of its own (<see cref="Run.FontSize"/> of 0) and for
+    /// paragraphs that hold no <see cref="Run"/>. Default: 10.
+    /// <para>It is not the size new text gets: whatever is typed, inserted, pasted or loaded carries a size of its own,
+    /// 10 pt when nothing else says, and this does not change it. <see cref="SetFontSize"/> does. Clear Formatting, and
+    /// turning a heading back into body text, write this size into the text.</para></summary>
     public double DefaultFontSize
     {
         get => GetValue(DefaultFontSizeProperty);
@@ -253,6 +261,9 @@ public partial class RichEditor : Control
     // white paper — a dark-theme host's light grey drew faint text on the page view's paper and in print (2026-11-09,
     // as the WinUI control).
     internal IBrush AutoForeground => _onPaper || PagedChrome ? Brushes.Black : DefaultForeground;
+
+    // With no brush set for it the caret is automatic text's colour: black, it was not to be seen on a dark canvas.
+    private IBrush DrawnCaretBrush => IsSet(CaretBrushProperty) ? CaretBrush : AutoForeground;
     private bool _onPaper; // set while a print page (bitmap, PDF, print dialog) is drawn
 
     // Cached system font list. The OS reports family names localized to the UI language (e.g.
@@ -277,8 +288,7 @@ public partial class RichEditor : Control
         AvaloniaProperty.Register<RichEditor, IReadOnlyList<string>>(
             nameof(FontFamilyChoices), Array.Empty<string>());
 
-    /// <summary>Font families offered in the font pickers (right-click submenu and
-    /// <see cref="RichEditorToolbar"/> combo). Defaults to the installed system fonts, sorted for —
+    /// <summary>Font families offered in the <see cref="RichEditorToolbar"/>'s font box. Defaults to the installed system fonts, sorted for —
     /// and with names localized by — the OS UI language; assign a non-empty list to curate.</summary>
     public IReadOnlyList<string> FontFamilyChoices
     {
@@ -579,6 +589,7 @@ public partial class RichEditor : Control
         _nestedTableRects.Clear();
         _inlineImageRects.Clear();
         _inlineHandles.Clear();
+        _caretBar = null; // where the caret was in the one before
     }
 
     // A document replaced the one before it — not undo or redo, which DocumentChanged reports as well.
@@ -634,7 +645,6 @@ public partial class RichEditor : Control
         // Only while focused and editable: started unconditionally, a host's InsertHtml/ReplaceAll on an unfocused editor
         // (or a caret move in a viewer) left a 2 Hz repaint running for good. As the WinUI port's RestartBlink.
         if (IsFocused && !IsReadOnly) _caretTimer.Start();
-        _imClient.NotifyCaretChanged();
         _bringCaretIntoView = true;
         // Any caret move / selection change breaks the undo-coalescing run — except when the
         // current key handler re-armed it (Backspace/Delete move the caret by design).
@@ -756,6 +766,7 @@ public partial class RichEditor : Control
     // checkpoints afresh.
     internal void PushUndo()
     {
+        CancelTableDraw(); // an edit goes on past the table: armed, it came with a click much later
         if (Document != null) _undoManager.PushState(Document, _caretPosition);
         _checkpointFresh = true;
         _textChangedPending = true;
@@ -785,6 +796,7 @@ public partial class RichEditor : Control
     // redo did not have it either (round 37).
     private void PushUndoTyping()
     {
+        CancelTableDraw(); // see PushUndo
         if (_editRun != EditRunKind.Typing || _selectionStart != _selectionEnd)
         {
             if (Document != null) _undoManager.PushState(Document, _caretPosition);
@@ -800,6 +812,7 @@ public partial class RichEditor : Control
     // paragraph merge, block/image removal) go through PushUndo instead.
     private void PushUndoDeleting(bool backspace)
     {
+        CancelTableDraw(); // see PushUndo
         var kind = backspace ? EditRunKind.Backspace : EditRunKind.Delete;
         if (_editRun != kind && Document != null) _undoManager.PushState(Document, _caretPosition);
         _editRunRearm = kind;
@@ -830,6 +843,7 @@ public partial class RichEditor : Control
     // Dispatches any pending TextChanged/SelectionChanged after the current render, avoiding re-entrancy.
     private void RaisePendingChangeEvents()
     {
+        if (IsFocused && !IsReadOnly) Dispatcher.UIThread.Post(TellInputMethod);
         bool text = _textChangedPending;
         _textChangedPending = false;
         bool sel = SelectionMovedSinceLastSnapshot();
@@ -940,8 +954,13 @@ public partial class RichEditor : Control
     {
         var p = _caretPosition.Paragraph;
         if (p == null) return null;
-        if (SelectionFirstRun() is { } first) return first;
-        var (run, _, _, link) = TypingSource(p, _caretPosition.Offset);
+        return SelectionFirstRun() ?? TypedRun(p, _caretPosition.Offset);
+    }
+
+    // The run that shows the format of text typed at an offset; null when it takes none of the paragraph's runs.
+    private Run? TypedRun(Paragraph p, int offset)
+    {
+        var (run, _, _, link) = TypingSource(p, offset);
         bool dropLink = run != null && !link && !string.IsNullOrEmpty(run.NavigateUri);
         bool pending = _pendingCaretStyles is { Count: > 0 };
         if (!dropLink && !pending) return run;
@@ -1170,7 +1189,7 @@ public partial class RichEditor : Control
     /// following a list-prefix pattern at the start of a line. Each call is its own undo step.</summary>
     public void InsertText(string text)
     {
-        if (Document == null || IsReadOnly || _caretPosition.Paragraph == null || string.IsNullOrEmpty(text)) return;
+        if (Document == null || IsReadOnly || string.IsNullOrEmpty(text) || NoCaret()) return;
         // The internal callers checkpoint before they call TypeText (typing coalesces its keystrokes into one); a
         // host's call had nobody to, so Ctrl+Z skipped the inserted text and undid the edit before it as well.
         PushUndo();
@@ -1183,9 +1202,13 @@ public partial class RichEditor : Control
     // a run looks like a line break and is not one: Word's manual line break comes in plain text as U+000B (its page
     // break as U+000C), web text carries U+2028/U+2029. The HTML writer put those out as a space, and a click at the
     // end of a line broken by U+2028 landed on the next line. The scan keeps single-character typing allocation-free.
+    // (Every run of a loaded document goes through it too: the set is made once, since looking for six characters given as
+    // a string set the search up again for every run.)
+    private static readonly System.Buffers.SearchValues<char> OtherLineBreaks = System.Buffers.SearchValues.Create("\r\v\f\u0085\u2028\u2029");
+
     internal static string NormalizeLineBreaks(string text)
     {
-        if (text.AsSpan().IndexOfAny("\r\v\f\u0085\u2028\u2029") < 0) return text;
+        if (text.AsSpan().IndexOfAny(OtherLineBreaks) < 0) return text;
         return text.Replace("\r\n", "\n").Replace('\r', '\n').Replace('\v', '\n').Replace('\f', '\n')
                    .Replace('\u0085', '\n').Replace('\u2028', '\n').Replace('\u2029', '\n');
     }
@@ -1198,7 +1221,8 @@ public partial class RichEditor : Control
         TextRange.CollectParagraphs(doc.Blocks, all);
         foreach (var p in all)
             foreach (var inline in p.Inlines)
-                if (inline is Run { Text: { } t } r) r.Text = NormalizeLineBreaks(t);
+                // The same string comes back when there was none, which is nearly always: nothing to set.
+                if (inline is Run { Text: { } t } r && NormalizeLineBreaks(t) is var n && !ReferenceEquals(n, t)) r.Text = n;
         return doc;
     }
 
@@ -1350,14 +1374,8 @@ public partial class RichEditor : Control
         return _selectionStart == _selectionEnd || new TextRange(_selectionStart, _selectionEnd).DeletesNothing();
     }
 
-    // What ClearSelectedCells leaves in a cell, compared as the formats see it (an empty paragraph with a list
-    // marker or an alignment is not that: clearing resets it).
-    private bool IsClearedCell(TableCell cell)
-    {
-        if (cell.Blocks.Count != 1 || cell.Blocks[0] is not Paragraph p || GetParagraphLength(p) != 0) return false;
-        static string Json(Paragraph one) { var d = new FlowDocument(); d.Blocks.Add(one); return AvaloniaRichEditor.Formatters.DocumentSerializer.Serialize(d); }
-        return Json((Paragraph)p.Clone()) == Json(new Paragraph { Inlines = { new Run { Text = "" } } });
-    }
+    // What ClearSelectedCells leaves in a cell: one empty paragraph, of whatever format.
+    private bool IsClearedCell(TableCell cell) => cell.Blocks is [Paragraph p] && GetParagraphLength(p) == 0;
 
     private void DeleteSelectionCore()
     {
@@ -1501,6 +1519,9 @@ public partial class RichEditor : Control
         // document-space origin (delegates to the recursive DrawNestedTable primitive).
         public Size TableSize;
         public System.Action<DrawingContext, Point>? DrawTable;
+        // In a paragraph with tab stops: a tab (Text is "\t"), and whether a new line starts in front of this segment.
+        public TabPlace? Tab;
+        public bool NewLine;
     }
 
     // Draws an inline image inside a text line; occupies one character position (U+FFFC).
@@ -1560,10 +1581,15 @@ public partial class RichEditor : Control
         private readonly int[] _starts;
         private readonly int _totalLength;
         private int _lastIdx;
+        private int _endedAt = -1;
 
-        public ParagraphTextSource(List<LayoutSeg> segs)
+        private readonly string? _text;
+
+        // text: all the segments' together, for runs that say by themselves where in the paragraph they are.
+        public ParagraphTextSource(List<LayoutSeg> segs, string? text = null)
         {
             _segs = segs;
+            _text = text;
             _starts = new int[segs.Count];
             int pos = 0;
             for (int i = 0; i < segs.Count; i++)
@@ -1604,10 +1630,18 @@ public partial class RichEditor : Control
             _lastIdx = idx;
 
             var seg = _segs[idx];
+            // The line before ends here, with no character of its own; asked again, this is where the next one starts.
+            if (seg.NewLine && textSourceIndex == _starts[idx] && _endedAt != textSourceIndex)
+            {
+                _endedAt = textSourceIndex;
+                return new Avalonia.Media.TextFormatting.TextEndOfLine(0);
+            }
+            if (seg.Tab != null) return TabRun(seg.Tab, seg.Props, idx + 1 < _segs.Count ? _segs[idx + 1].Text : null);
             if (seg.Text != null)
             {
                 int start = textSourceIndex - _starts[idx];
-                return new Avalonia.Media.TextFormatting.TextCharacters(seg.Text.AsMemory(start), seg.Props);
+                return new Avalonia.Media.TextFormatting.TextCharacters(
+                    _text != null ? _text.AsMemory(textSourceIndex, seg.Text.Length - start) : seg.Text.AsMemory(start), seg.Props);
             }
             if (seg.DrawTable != null)
                 return new TableTextRun(seg.TableSize, seg.Props, seg.DrawTable);
@@ -1789,6 +1823,11 @@ public partial class RichEditor : Control
             Mix((long)p.ListMarker);
             Mix(p.ListLevel);
             Mix(p.HeadingLevel); // now drives the layout (heading size/weight applied in BuildTextLayout)
+            foreach (var t in p.TabStops)
+            {
+                MixWide(BitConverter.DoubleToInt64Bits(t.Position));
+                Mix((int)t.Alignment * 16 + (int)t.Leader + 1);
+            }
             foreach (var inl in p.Inlines)
             {
                 if (inl is Run r)
@@ -1825,6 +1864,14 @@ public partial class RichEditor : Control
             }
             return h;
         }
+    }
+
+    // What a cached layout is checked against: the paragraph's signature, and what the document adds to it. (For every
+    // paragraph, with tab stops or not: one may stand in a table inside this one.)
+    private long LayoutSig(Paragraph p)
+    {
+        long sig = ParagraphSig(p);
+        return Document is { } d && !double.IsNaN(d.DefaultTabStop) ? Avalanche(sig ^ BitConverter.DoubleToInt64Bits(d.DefaultTabStop)) : sig;
     }
 
     // Signature of one block inside an inline table's cell, for folding into the host paragraph's
@@ -1900,7 +1947,7 @@ public partial class RichEditor : Control
             trusted.Stamp = ++_layoutStamp;
             return trusted.Layout;
         }
-        long sig = ParagraphSig(p);
+        long sig = LayoutSig(p);
         if (_layoutCache.TryGetValue(p, out var cached) && cached.Width == maxWidth && cached.Sig == sig && cached.Auto == auto)
         {
             cached.Stamp = ++_layoutStamp;
@@ -1953,24 +2000,24 @@ public partial class RichEditor : Control
 
         var segs = new List<LayoutSeg>();
         double maxRunPt = 0; // largest run size (pt) in the paragraph; drives proportional line spacing
+        Avalonia.Media.TextFormatting.GenericTextRunProperties PropsOf(Run r, TextDecorationCollection? decos)
+        {
+            var family = string.IsNullOrEmpty(r.FontFamily) ? defaultFamily : new FontFamily(r.FontFamily);
+            var weight = r.FontWeight;
+            var typeface = new Typeface(family, r.FontStyle, weight);
+            double size = DrawnRunSize(r, defaultSize); // pt
+            if (size > maxRunPt) maxRunPt = size;
+            return new Avalonia.Media.TextFormatting.GenericTextRunProperties(
+                typeface,
+                PtToPx(size),
+                decos,
+                DrawnForeground(r) ?? AutoForeground, // a link without its own colour: link blue
+                r.Background);
+        }
         foreach (var inline in p.Inlines)
         {
             if (inline is Run r && !string.IsNullOrEmpty(r.Text))
-            {
-                var family = string.IsNullOrEmpty(r.FontFamily) ? defaultFamily : new FontFamily(r.FontFamily);
-                var weight = r.FontWeight;
-                var typeface = new Typeface(family, r.FontStyle, weight);
-                TextDecorationCollection? decos = DrawnDecorations(r); // a link: underlined
-                double size = DrawnRunSize(r, defaultSize); // pt
-                if (size > maxRunPt) maxRunPt = size;
-                var props = new Avalonia.Media.TextFormatting.GenericTextRunProperties(
-                    typeface,
-                    PtToPx(size),
-                    decos,
-                    DrawnForeground(r) ?? AutoForeground, // a link without its own colour: link blue
-                    r.Background);
-                segs.Add(new LayoutSeg { Text = r.Text, Props = props });
-            }
+                segs.Add(new LayoutSeg { Text = r.Text, Props = PropsOf(r, DrawnDecorations(r)) }); // a link: underlined
             else if (inline is InlineImage img)
             {
                 var imageSize = new Size(img.Width > 0 ? img.Width : 16, img.Height > 0 ? img.Height : 16);
@@ -2006,19 +2053,13 @@ public partial class RichEditor : Control
         if (!string.IsNullOrEmpty(preeditText) && preeditOffset >= 0)
         {
             // The composition is drawn with the formatting its committed text will get — the run it is
-            // about to join — plus the composition underline. It used to be hardcoded to the body face at
+            // about to make — plus the composition underline. It used to be hardcoded to the body face at
             // the body size, so composing inside a heading (or in any run with its own size, font or
             // colour) showed the syllable small and unstyled and then snapped to its real size the moment
-            // the IME committed. An empty paragraph has no run to read, hence the heading-aware fallback.
-            var fallback = heading
-                ? new Avalonia.Media.TextFormatting.GenericTextRunProperties(
-                    new Typeface(defaultFamily, FontStyle.Normal, FontWeight.Bold), PtToPx(headingSize), null, AutoForeground)
-                : defaultProps;
-            var src = PreeditSourceProps(segs, preeditOffset, fallback);
-            var preeditProps = new Avalonia.Media.TextFormatting.GenericTextRunProperties(
-                src.Typeface, src.FontRenderingEmSize, TextDecorations.Underline,
-                src.ForegroundBrush ?? AutoForeground, src.BackgroundBrush);
-            SplicePreedit(segs, preeditOffset, preeditText!, preeditProps);
+            // the IME committed. An empty paragraph has no run to read, hence the heading's preset.
+            var src = ComposedRun(p, preeditOffset) ?? HeadingStyle.EmptyRun(p.HeadingLevel);
+            SplicePreedit(segs, preeditOffset, preeditText!, PropsOf(src,
+                RunDecorations.Make(underline: true, RunDecorations.Has(src.TextDecorations, TextDecorationLocation.Strikethrough))));
         }
 
         // Line spacing (HWP "글자에 따라"): line box = largest font size × ratio. An absolute LineHeight
@@ -2048,6 +2089,9 @@ public partial class RichEditor : Control
             0);
 
         LayoutsBuilt++;
+        var tabs = new List<TabPlace>();
+        if (HasTabStops(p) && SplitAtTabs(segs, tabs) is { } split)
+            return LayoutWithTabStops(split, tabs, p, paraProps, Math.Max(1, maxWidth), Document?.DefaultTabStop ?? double.NaN);
         return new Avalonia.Media.TextFormatting.TextLayout(
             new ParagraphTextSource(segs), paraProps, null, Math.Max(1, maxWidth));
     }
@@ -2071,7 +2115,7 @@ public partial class RichEditor : Control
     private HeightEntry HeightEntryFor(Paragraph p, double width)
     {
         if (_trustLayoutCache && _heightCache.TryGetValue(p, out var trusted) && trusted.Width == width) return trusted;
-        long sig = ParagraphSig(p);
+        long sig = LayoutSig(p);
         if (_heightCache.TryGetValue(p, out var e) && e.Width == width && e.Sig == sig) return e;
         if (_carriedHeights != null && _carriedHeights.TryGetValue((sig, width), out var carried))
         {
@@ -2205,23 +2249,16 @@ public partial class RichEditor : Control
         }
     }
 
-    // The run whose formatting the composition should borrow: the text segment the caret sits inside, and
-    // at a segment boundary the one to the LEFT — which is the run TryInsertTextCore extends when the
-    // composition commits, so what is drawn while composing is what remains afterwards. `fallback` covers
-    // a paragraph with no text at all.
-    private static Avalonia.Media.TextFormatting.TextRunProperties PreeditSourceProps(
-        List<LayoutSeg> segs, int offset, Avalonia.Media.TextFormatting.TextRunProperties fallback)
+    // The run that shows the format of what is being composed: TypedRun's. Over a selection that is what typing finds once
+    // the selection is gone, so it is asked of a copy of its first paragraph without it.
+    private Run? ComposedRun(Paragraph p, int offset)
     {
-        int idx = 0;
-        foreach (var seg in segs)
-        {
-            int len = seg.Text != null ? seg.Text.Length : 1;
-            // Inside this segment, ending at it, or before any text segment (caret at the start, or right
-            // after an image or inline table, where the text to the right is what typing joins).
-            if (seg.Text != null && offset <= idx + len) return seg.Props;
-            idx += len;
-        }
-        return fallback;
+        if (OrderedTextSelection() is not { } sel) return TypedRun(p, offset);
+        var first = sel.Start.Paragraph!;
+        var copy = (Paragraph)first.Clone();
+        int end = ReferenceEquals(sel.End.Paragraph, first) ? sel.End.Offset : GetParagraphLength(first);
+        DeleteLocalText(copy, sel.Start.Offset, end - sel.Start.Offset);
+        return TypedRun(copy, sel.Start.Offset);
     }
 
     // Inserts the IME preedit text at a character offset, splitting a text segment if needed.
@@ -2797,6 +2834,7 @@ public partial class RichEditor : Control
         // Capture the rich fragment synchronously (cloned) before any await / later edits.
         _internalClipboard = range.GetRichInlines();
         _internalClipboardText = text;
+        _internalClipboardTabStops = range.Start.Paragraph?.TabStops;
         // A whole table — the block caret's, or one selected whole (staged Ctrl+A, a viewer's right-click) —
         // copies THAT table; see SelectedWholeTable. An INLINE table copies as an inline table: the inline list
         // alone, which paste puts at the caret (InsertInlines) as it was. It came back a block table, splitting
@@ -2808,9 +2846,10 @@ public partial class RichEditor : Control
         // of several cells as the WHOLE table around it (live check, 2026-09-14; the port extracts the same way).
         TableBlock? blockCopy = whole == null && CellBlockTable() is { } cbt && SelectedCellRange(cbt) is { } rg
             ? CellBlockAsTable(cbt, rg) : null;
-        if (blockCopy != null)
+        // The whole table's text as the block's: its cells came out one to a line.
+        if ((blockCopy ?? whole) is { } grid)
         {
-            text = TableText(blockCopy).ReplaceLineEndings();
+            text = TableText(grid).ReplaceLineEndings();
             _internalClipboardText = text;
         }
         if (wholeInline != null)

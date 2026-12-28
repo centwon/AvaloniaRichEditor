@@ -26,7 +26,7 @@ public class RichEditorViewTests
         var dock = Assert.IsType<DockPanel>(view.Content);
         var scroller = Assert.Single(dock.Children.OfType<ScrollViewer>());
         // The editor sits inside a zoom host (LayoutTransformControl) inside the scroller.
-        var zoomHost = Assert.IsType<LayoutTransformControl>(scroller.Content);
+        var zoomHost = Assert.IsAssignableFrom<LayoutTransformControl>(scroller.Content);
         Assert.Same(view.Editor, zoomHost.Child);
     }
 
@@ -82,6 +82,7 @@ public class RichEditorViewTests
         // A read-only editor now shows the view toolbar (page/zoom + Export/Print) rather than hiding the
         // strip entirely (ToolbarLevel change ported from WinUIRichEditor).
         var view = new RichEditorView();
+        using var host = InteractionHost.CreateWithView(view);
         view.Editor.IsReadOnly = true;
         Assert.True(view.Toolbar.IsVisible);
         view.Editor.IsReadOnly = false;

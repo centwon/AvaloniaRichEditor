@@ -38,7 +38,7 @@ public class PageBottomLineRenderTests
     }
 
     // The inked rows of one page, 0 = the top of its content, from there down to `depth`.
-    private static int[] InkRows(RichEditor ed, Surface surface, int page, int depth)
+    private static int[] InkRows(RichEditor ed, Surface surface, int page, int depth, int from = 0)
     {
         Bitmap bmp;
         int left, top;
@@ -63,7 +63,7 @@ public class PageBottomLineRenderTests
             try { bmp.CopyPixels(new PixelRect(0, 0, w, h), handle.AddrOfPinnedObject(), px.Length, w * 4); }
             finally { handle.Free(); }
             bool Ink(int x, int y) { int o = (y * w + x) * 4; return px[o + 3] > 128 && px[o] < 100; }
-            return Enumerable.Range(top, h - top).Where(y => Enumerable.Range(left, 120).Any(x => Ink(x, y))).Select(y => y - top).ToArray();
+            return Enumerable.Range(top, h - top).Where(y => Enumerable.Range(left + from, 120).Any(x => Ink(x, y))).Select(y => y - top).ToArray();
         }
     }
 
@@ -127,6 +127,31 @@ public class PageBottomLineRenderTests
 
         var second = InkRows(ed, surface, 1, 30);
         Assert.InRange(second[0], alone[0] - 1, alone[0] + 1);
+    }
+
+    // A page may end in a cell, whose last line on it was cut as those of the text were.
+    [AvaloniaTheory]
+    [InlineData(Surface.PageView)]
+    [InlineData(Surface.PageViewWithoutPaper)]
+    [InlineData(Surface.Print)]
+    public void TheLastLineOfAPage_IsWholeInACell(Surface surface)
+    {
+        var alone = InkRows(Editor(surface, 1.0, 1, false), surface, 0, 100);
+        var ed = Editor(surface, 1.0, 1, false);
+        var t = new TableBlock(1, 1);
+        t.ColumnWidths[0] = 300; // its right border is not among the letters' columns
+        t.Cells[0][0].Blocks.Clear();
+        foreach (var p in Editor(surface, 1.0, 70, false).Document!.Blocks) t.Cells[0][0].Blocks.Add(p);
+        var doc = new FlowDocument();
+        doc.Blocks.Clear();
+        doc.Blocks.Add(t);
+        ed.Document = doc;
+        ed.Measure(new Size(W, double.PositiveInfinity));
+        ed.Arrange(new Rect(0, 0, W, ed.DesiredSize.Height));
+        double lastTop = ed.EnsurePageBreaks()[1] - 40;
+        var first = InkRows(ed, surface, 0, (int)(lastTop + alone[^1] + 15));
+        Assert.InRange(first[^1], lastTop + alone[^1] - 1, lastTop + alone[^1] + 1);
+        Assert.InRange(InkRows(ed, surface, 1, 30, from: 4).First(y => y > 1), alone[0] - 1, alone[0] + 1); // clear of the cell's border
     }
 
     // The last page has no break after it: a full one is cut by its content box.

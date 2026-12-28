@@ -45,7 +45,9 @@ public class ViewModeTests
     public void TheToolbarsPaperFields_ComeWithPageView()
     {
         var ed = new RichEditor { Document = A4Doc() };
-        var tb = new RichEditorToolbar { Target = ed, ToolbarLevel = ToolbarLevel.Maximum };
+        var (host, tb) = InteractionHost.CreateWithToolbar(ed);
+        using var _ = host;
+        tb.ToolbarLevel = ToolbarLevel.Maximum;
         object? Paper() => tb._paperCombo;
 
         Assert.Null(Paper());

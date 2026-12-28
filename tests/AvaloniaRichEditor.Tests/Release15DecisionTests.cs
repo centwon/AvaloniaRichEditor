@@ -375,6 +375,46 @@ public class Release15DecisionTests
         }
     }
 
+    // A picture or table in the line went with the word against it. By a key of its own it goes alone, as with the plain key.
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CtrlBackspaceAndDelete_StopAtAnObjectInTheLine(bool table)
+    {
+        Paragraph Line(string text)
+        {
+            var p = new Paragraph();
+            foreach (var part in text.Split('#').SelectMany((s, i) => i == 0 ? new[] { s } : new[] { "#", s }))
+                p.Inlines.Add(part != "#" ? new Run { Text = part } : table ? new InlineTable { Table = new TableBlock(1, 1) } : Icon());
+            return p;
+        }
+        foreach (var (line, at, key, left) in new[]
+        {
+            ("one two#three", 13, Key.Back, "one two#"), ("one two#", 8, Key.Back, "one two"), ("one two#three", 8, Key.Back, "one twothree"),
+            ("one #two", 8, Key.Back, "one #"), ("a#  b", 4, Key.Back, "a#b"), ("a##b", 3, Key.Back, "a#b"),
+            ("one#two", 0, Key.Delete, "#two"), ("one #two", 0, Key.Delete, "#two"), ("one#two", 3, Key.Delete, "onetwo"),
+            ("one# two", 3, Key.Delete, "one two"), ("a##b", 1, Key.Delete, "a#b"),
+        })
+        {
+            var p = Line(line);
+            using var h = Host(p, P(""));
+            At(h, p, at);
+            Press(h, key, Ctrl);
+            Assert.Equal(left, Text(p));
+            Assert.Equal(key == Key.Back ? at - (line.Length - left.Length) : at, h.Editor._caretPosition.Offset);
+            h.Editor.Undo();
+            Assert.Equal(line, Text((Paragraph)h.Editor.Document!.Blocks[0]));
+        }
+        // What Ctrl+Shift+arrow selects is what those keys delete.
+        var q = Line("one two#three");
+        using var g = Host(q);
+        At(g, q, 0);
+        var stops = new List<int>();
+        for (int i = 0; i < 4; i++) { Press(g, Key.Right, Ctrl); stops.Add(g.Editor._caretPosition.Offset); }
+        for (int i = 0; i < 4; i++) { Press(g, Key.Left, Ctrl); stops.Add(g.Editor._caretPosition.Offset); }
+        Assert.Equal(new[] { 4, 7, 8, 13, 8, 7, 4, 0 }, stops);
+    }
+
     // The visible caret stands in front of the table, not in its cell.
     [AvaloniaFact]
     public void CtrlTab_WithTheBlockCaret_LeavesTheCellAlone()
@@ -386,6 +426,68 @@ public class Release15DecisionTests
         Press(h, Key.Tab, Ctrl);
         Assert.Equal("", Text(t.Cells[0][0].Para));
         Assert.Null(h.Editor._caretBlock);
+    }
+
+    // Shift with an arrow moved the caret drawn beside a table or picture on and selected nothing. It selects from the text
+    // that caret stands for, as it does with the text caret there.
+    [AvaloniaTheory]
+    [InlineData(Key.Left, false)]
+    [InlineData(Key.Right, false)]
+    [InlineData(Key.Up, false)]
+    [InlineData(Key.Down, false)]
+    [InlineData(Key.Left, true)]
+    [InlineData(Key.Right, true)]
+    [InlineData(Key.Up, true)]
+    [InlineData(Key.Down, true)]
+    public void ShiftArrows_BesideATableOrPicture_Select(Key key, bool after)
+    {
+        foreach (bool picture in new[] { false, true })
+        {
+            var t = new TableBlock(3, 2);
+            foreach (var c in t.Cells.SelectMany(r => r)) ((Run)c.Para.Inlines[0]).Text = "cell";
+            Block held = picture ? Picture() : t;
+            Paragraph p = P("word"), tail = P("tail");
+            using var h = Host(P("first"), p, held, tail, P("last"));
+            At(h, after ? tail : p, after ? 0 : 4);
+            Press(h, key, Shift);
+            var (from, to) = (h.Editor._selectionStart, h.Editor._selectionEnd);
+            Assert.NotEqual(0, from.CompareTo(to));
+
+            // The text caret was somewhere else before, in the last cell as a rule.
+            At(h, picture ? P("first") : t.Cells[2][1].Para, picture ? 0 : 4);
+            h.Editor._caretBlock = held; h.Editor._caretBlockAfter = after;
+            h.Render();
+            Press(h, key, Shift);
+            Assert.Null(h.Editor._caretBlock);
+            Assert.Equal((0, 0), (from.CompareTo(h.Editor._selectionStart), to.CompareTo(h.Editor._selectionEnd)));
+
+            // Without Shift it goes on around the table as it did.
+            At(h, after ? tail : p, 0);
+            h.Editor._caretBlock = held; h.Editor._caretBlockAfter = after;
+            Press(h, key);
+            Assert.Equal(0, h.Editor._selectionStart.CompareTo(h.Editor._selectionEnd));
+        }
+    }
+
+    // It took the contents of the cell the text caret had been in, which has nothing to do with where the caret is drawn.
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SelectAll_BesideATable_IsTheWholeDocument(bool after)
+    {
+        var t = new TableBlock(1, 2);
+        Paragraph p = P("word"), tail = P("tail");
+        using var h = Host(p, t, tail);
+        At(h, t.Cells[0][1].Para, 0);
+        h.Editor._caretBlock = t; h.Editor._caretBlockAfter = after;
+        Press(h, Key.A, Ctrl);
+        Assert.Equal((p, 0, tail, 4), (h.Editor._selectionStart.Paragraph, h.Editor._selectionStart.Offset, h.Editor._selectionEnd.Paragraph, h.Editor._selectionEnd.Offset));
+        Assert.Null(h.Editor._caretBlock);
+        // In a cell it still goes by stages.
+        ((Run)t.Cells[0][1].Para.Inlines[0]).Text = "cell";
+        At(h, t.Cells[0][1].Para, 0);
+        Press(h, Key.A, Ctrl);
+        Assert.Same(t.Cells[0][1].Para, h.Editor._selectionStart.Paragraph);
     }
 
     // ---- a paragraph the selection only ends in front of -----------------------------------------------------

@@ -10,6 +10,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Rendering.Composition;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using AvaloniaRichEditor.Controls;
 using AvaloniaRichEditor.Documents;
@@ -195,6 +196,34 @@ public class CaretBlinkRenderTests
 
     private static CompositionVisual? Child(Visual v)
         => ElementComposition.GetElementChildVisual(v);
+
+    // On a dark canvas the caret was black, and not to be seen, until the host set a brush for it as well; one set for it was
+    // then as hard to see on the white paper. With none of its own it is the colour of the text typed there.
+    [AvaloniaTheory]
+    [InlineData("text", RichEditorViewMode.Continuous)]
+    [InlineData("text", RichEditorViewMode.Page)]
+    [InlineData("before a table", RichEditorViewMode.Continuous)]
+    [InlineData("before a table", RichEditorViewMode.Page)]
+    public void WithNoBrushOfItsOwn_TheCaretIsTheColourOfTheText(string where, RichEditorViewMode mode)
+    {
+        var ed = At(where);
+        ed.ViewMode = mode;
+        ed.PageSize = RichEditorPageSize.A5;
+        using var h = new Shown(ed);
+        Color Caret() { h.Frame(); return ((CompositionSolidColorVisual)Child(ed)!).Color; }
+        Assert.Equal(Colors.Black, Caret());
+        ed.DefaultForeground = Brushes.Lime;
+        Assert.Equal(mode == RichEditorViewMode.Page ? Colors.Black : Colors.Lime, Caret());
+        if (where != "text") return; // beside a block it is that of the text, whatever the brush
+        var style = new Style(x => x.OfType<RichEditor>()) { Setters = { new Setter(RichEditor.CaretBrushProperty, Brushes.Red) } };
+        ed.Styles.Add(style);
+        Assert.Equal(Colors.Red, Caret());
+        ed.CaretBrush = Brushes.Black;
+        Assert.Equal(Colors.Black, Caret());
+        ed.ClearValue(RichEditor.CaretBrushProperty);
+        ed.Styles.Remove(style);
+        Assert.Equal(mode == RichEditorViewMode.Page ? Colors.Black : Colors.Lime, Caret());
+    }
 
     // A brush that is not one colour cannot be the visual's: it is drawn as before, and still blinks.
     [AvaloniaFact]
@@ -432,6 +461,22 @@ public class CaretBlinkRenderTests
         ("InsertHtml", (h, _) => h.Editor.InsertHtml("<p>pasted <b>text</b></p>")),
         ("FindNext", (h, _) => h.Editor.FindNext("a", false)),
     ];
+
+    // The box of a table being drawn is there from the press: nothing asked for the repaint, and the blink that used to bring
+    // it no longer repaints the page.
+    [AvaloniaFact]
+    public void APressInTableDrawMode_ShowsItsBoxAtOnce()
+    {
+        using var h = new Shown(new RichEditor { Document = Text(3) });
+        h.Editor.BeginTableDraw(2, 2);
+        var before = h.Frame();
+        h.Window.MouseDown(new Point(200, 200), MouseButton.Left);
+        var pressed = h.Frame();
+        Assert.NotNull(Changed(before, pressed));
+        h.Editor.InvalidateVisual();
+        Assert.Null(Changed(pressed, h.Frame())); // the whole of it
+        h.Window.MouseUp(new Point(200, 200), MouseButton.Left);
+    }
 
     private static string KeyOrPointer(Shown h, Random rng, ref bool down, ref Point at)
     {

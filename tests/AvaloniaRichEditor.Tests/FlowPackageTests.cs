@@ -94,6 +94,36 @@ public class FlowPackageTests
         Assert.Throws<InvalidDataException>(() => DocumentPackage.Load(ms));
     }
 
+    // It opened without a word, and the next save dropped the pictures for good.
+    [Theory]
+    [InlineData("whole", 0)]
+    [InlineData("no parts", 1)] // the block's and the icon's are one, and each kind of fault is told once
+    [InlineData("another part", 1)]
+    public void APictureThePackageDoesNotHold_IsReported(string package, int faults)
+    {
+        using var ms = SaveToStream(SampleDoc());
+        if (package != "whole")
+            using (var zip = new ZipArchive(ms, ZipArchiveMode.Update, leaveOpen: true))
+            {
+                foreach (var e in zip.Entries.Where(e => e.FullName.StartsWith("images/", StringComparison.Ordinal)).ToList()) e.Delete();
+                if (package == "another part") using (var s = zip.CreateEntry("images/other").Open()) s.Write(FakeJpeg());
+            }
+        ms.Position = 0;
+
+        var seen = new System.Collections.Generic.List<Exception>();
+        void Handler(object? _, RichEditorFaultEventArgs e) { if (e.File == "DocumentSerializer.cs") seen.Add(e.Exception); }
+        RichEditorDiagnostics.Reset();
+        RichEditorDiagnostics.Fault += Handler;
+        try
+        {
+            var doc = DocumentPackage.Load(ms);
+            Assert.Equal((100, 50), (doc.Blocks.OfType<ImageBlock>().Single().Width, doc.Blocks.OfType<ImageBlock>().Single().Height)); // its place stays
+        }
+        finally { RichEditorDiagnostics.Fault -= Handler; RichEditorDiagnostics.Reset(); }
+        Assert.Equal(faults, seen.Count);
+        Assert.All(seen, e => Assert.Contains("picture", Assert.IsType<InvalidDataException>(e).Message));
+    }
+
     [Fact]
     public void Package_IsSmallerThanJson_ForImageDocuments()
     {

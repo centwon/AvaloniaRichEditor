@@ -130,7 +130,7 @@ public partial class RichEditor
                 if (inl is Run r && string.IsNullOrEmpty(r.Text)) continue;
                 if (copy && inl is InlineImage && !AllowImages) continue;
                 if (copy && inl is InlineTable && !AllowTables) continue;
-                if (!TableNesting.Fits(at.Paragraph, inl)) continue;
+                if (!TableNesting.Fits(at.Paragraph, inl)) { if (copy) continue; return false; } // a move would lose it
                 inlines.Add(inl);
             }
             if (inlines.Count == 0) return false;
@@ -171,8 +171,18 @@ public partial class RichEditor
         var range = new TextRange(s, e);
         var blocks = CaptureBlockStructure(range) ?? BuildSelectionDocument()?.Blocks.ToList();
         if (blocks == null || blocks.Count == 0) return false;
+        if (copy)
+        {
+            // Subject to AllowImages/AllowTables, as what is pasted.
+            var copied = new FlowDocument();
+            copied.Blocks.Clear();
+            foreach (var b in blocks) copied.Blocks.Add(b);
+            blocks = AdaptToCapabilities(copied, out bool emptied).Blocks.ToList();
+            if (emptied) return false;
+        }
 
         var targetPara = at.Paragraph!;
+        if (!copy && !blocks.TrueForAll(b => TableNesting.Fits(targetPara, b))) return false; // as above
         int targetOff = Math.Clamp(at.Offset, 0, GetParagraphLength(targetPara));
         var sp = s.Paragraph!;
         var ep = e.Paragraph!;
@@ -183,12 +193,12 @@ public partial class RichEditor
             bool after = at.CompareTo(e) > 0;
             bool joins = !ReferenceEquals(sp, ep) && BlockListOf(sp) is { } list
                 && ReferenceEquals(list, BlockListOf(ep));
+            // What goes from the target's own paragraph before it: with an end in a cell of an inline table there, that
+            // paragraph is neither end's.
+            var own = range.Covered().Find(c => ReferenceEquals(c.Paragraph, targetPara));
             range.Delete();
-            if (after && ReferenceEquals(targetPara, ep))
-            {
-                if (joins) { targetPara = sp; targetOff = s.Offset + targetOff - e.Offset; }
-                else targetOff -= e.Offset; // across a cell boundary: the last paragraph stays, cleared up to e
-            }
+            if (after && joins && ReferenceEquals(targetPara, ep)) { targetPara = sp; targetOff = s.Offset + targetOff - e.Offset; }
+            else if (after && own.Paragraph != null) targetOff -= own.To - own.From; // it stays, cleared of its part
             UpdateParents(Document!);
         }
 

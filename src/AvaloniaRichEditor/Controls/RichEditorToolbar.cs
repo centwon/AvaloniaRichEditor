@@ -216,7 +216,7 @@ public partial class RichEditorToolbar : UserControl
         }
         if (change.Property == TargetProperty)
         {
-            SubscribeTarget(change.NewValue as RichEditor);
+            if (this.IsAttachedToVisualTree()) SubscribeTarget(change.NewValue as RichEditor); // else on attach: the editor kept one never shown
             Build(); // font list comes from the target, so rebuild
             Sync();
         }
@@ -232,6 +232,7 @@ public partial class RichEditorToolbar : UserControl
         else if (e.Property == RichEditor.AllowImagesProperty
               || e.Property == RichEditor.AllowTablesProperty
               || e.Property == RichEditor.AllowFindReplaceProperty) ApplyFlags();
+        else if (e.Property == RichEditor.DefaultFontSizeProperty) Sync(); // text with no size of its own shows it
         else if (e.Property == RichEditor.PageSizeProperty
               || e.Property == RichEditor.PageOrientationProperty
               || e.Property == RichEditor.PageMarginProperty
@@ -732,11 +733,13 @@ public partial class RichEditorToolbar : UserControl
             label.Text = $"{curR + 1} × {curC + 1}";
         }
 
-        void Commit(int r, int c)
+        // With the pointer, arm "draw table" mode: the chosen rows×cols is drawn at the size of the next drag on
+        // the editor (a plain click falls back to the default size). Same as the context menu. With the keyboard it goes
+        // in at the caret: there is no drag to wait for.
+        void Commit(int r, int c, bool draw)
         {
-            // Arm "draw table" mode: the chosen rows×cols is drawn at the size of the next drag on
-            // the editor (a plain click falls back to the default size). Same as the context menu.
-            Target?.BeginTableDraw(r + 1, c + 1);
+            if (draw) Target?.BeginTableDraw(r + 1, c + 1);
+            else Target?.InsertTable(r + 1, c + 1);
             (btn.Flyout as FlyoutBase)?.Hide();
         }
 
@@ -750,7 +753,7 @@ public partial class RichEditorToolbar : UserControl
                     Background = Brushes.White, BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1),
                 };
                 cell.PointerEntered += (_, _) => Highlight(rr, cc);
-                cell.PointerPressed += (_, _) => Commit(rr, cc);
+                cell.PointerPressed += (_, _) => Commit(rr, cc, draw: true);
                 cells[r, c] = cell;
                 grid.Children.Add(cell);
             }
@@ -772,7 +775,7 @@ public partial class RichEditorToolbar : UserControl
                 case Avalonia.Input.Key.Left: Highlight(curR, curC - 1); e.Handled = true; break;
                 case Avalonia.Input.Key.Right: Highlight(curR, curC + 1); e.Handled = true; break;
                 case Avalonia.Input.Key.Enter:
-                case Avalonia.Input.Key.Space: Commit(curR, curC); e.Handled = true; break;
+                case Avalonia.Input.Key.Space: Commit(curR, curC, draw: false); e.Handled = true; break;
                 case Avalonia.Input.Key.Escape: (btn.Flyout as FlyoutBase)?.Hide(); e.Handled = true; break;
             }
         };
@@ -889,6 +892,7 @@ public partial class RichEditorToolbar : UserControl
             CornerRadius = new CornerRadius(3),
             Padding = new Thickness(2, 0),
             MinWidth = 16,
+            MinHeight = BoxInnerHeight,
             VerticalAlignment = VerticalAlignment.Center,
         };
         ToolTip.SetTip(presets, Loc("LineSpacing"));
@@ -963,6 +967,9 @@ public partial class RichEditorToolbar : UserControl
         Target?.SetLineSpacing(pct / 100.0);
     }
 
+    // The ▾ of a box (28 px, its border included) is pressed anywhere down its height: it was as tall as its glyph, 5 px.
+    private const double BoxInnerHeight = 26;
+
     // A combo-style list control: a bordered box of [icon (toggles the list) | current marker | ▾ (style
     // menu)], matching the line-spacing box. Returns the box plus the icon button and preview label so
     // Sync can highlight the active state and show the caret paragraph's current marker.
@@ -990,7 +997,7 @@ public partial class RichEditorToolbar : UserControl
         {
             Content = ToolbarIcons.ChevronDown(),
             Background = Brushes.Transparent, BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(3),
-            Padding = new Thickness(2, 0), MinWidth = 16, VerticalAlignment = VerticalAlignment.Center,
+            Padding = new Thickness(2, 0), MinWidth = 16, MinHeight = BoxInnerHeight, VerticalAlignment = VerticalAlignment.Center,
         };
         ToolTip.SetTip(presets, tip);
         Flyout flyout = null!;
@@ -1153,5 +1160,6 @@ public partial class RichEditorToolbar : UserControl
         foreach (var it in cb.Items)
             if (it is ComboBoxItem ci && ci.Content?.ToString() == content) { cb.SelectedItem = ci; return; }
         cb.SelectedItem = null;
+        cb.PlaceholderText = content; // one the list does not have: shown, as an unlisted font is, not a blank box
     }
 }

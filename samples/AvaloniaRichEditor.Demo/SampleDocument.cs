@@ -92,13 +92,13 @@ internal static class SampleDocument
         b.Add(Body("Justified text spreads to both margins, which is easiest to see over a couple of lines "
                  + "of running text like this one — the layout engine measures every line itself.",
                    p => p.TextAlignment = TextAlignment.Justify));
-        b.Add(Body("Indented, with a wider line spacing.", p => { p.Indent = 36; p.LineSpacing = 1.6; }));
+        b.Add(Body("Indented, with a wider line spacing.", p => { p.Indent = 36; p.LineSpacing = 2; }));
         b.Add(Body("A quote block for pulled-out text.", p => { p.IsQuote = true; p.Foreground(Muted); }));
         b.Add(Body("A paragraph with its own background.", p => p.Background = NoteBg));
 
         // ---- 3. lists ----------------------------------------------------------------------------
         b.Add(Head("3. Lists", 2, 16));
-        b.Add(Item("Bullets nest to any depth", ListKind.Bullet, 0));
+        b.Add(Item("Bullets nest up to nine levels", ListKind.Bullet, 0));
         b.Add(Item("Second level", ListKind.Bullet, 1));
         b.Add(Item("Third level", ListKind.Bullet, 2));
         b.Add(Item("Back to the first", ListKind.Bullet, 0));
@@ -227,7 +227,7 @@ internal static class SampleDocument
         Cell(t, 2, 2, "Tab moves cell to cell");
 
         Cell(t, 3, 0, "Nested table");
-        Cell(t, 3, 1, "To any depth, with its own resize handles");
+        Cell(t, 3, 1, "Up to 32 deep, with its own resize handles");
         // The nested table lives in the last cell, between two paragraphs of its own.
         var nest = t.Cells[3][2];
         nest.Blocks.Clear();

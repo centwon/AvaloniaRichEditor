@@ -1,0 +1,414 @@
+612.5;40,560;l;No.|Kim|Administration;0:0:0 0:4:40 1:8:40
+500;30,480;l;1.|A|Bigword;0:0:0 0:3:30 1:5:30
+612.5;40,580;l;12|Kim Lee|Department;0:0:0 0:3:40 1:11:40
+612.5;200,560;l;2026|Meeting room|Headquarters building;0:0:0 0:5:200 1:18:200
+612.5;200,560;l;Name|Department|Administration;0:0:0 0:5:200 1:16:200
+612.5;200,560;l;Kim|Sales|Seoul Gangnam office;0:0:0 0:4:200 0:10:560 1:16:0
+612.5;100,600;l;Name and more text here|Bigwordhere;0:0:0 1:24:100
+500;460;l;Label|Bigword;0:0:0 1:6:460 2:11:0
+612.5;360,400,500;l;A|Room|Total|Office Name;0:0:0 0:2:360 0:7:400 0:13:500
+612.5;450;l;Department|Meeting Department Headquarters;0:0:0 0:11:450 1:30:0
+612.5;40,80,580;l;Administration International Department|Name Room|Total|Headquarters;0:0:0 1:40:40 1:50:580 2:56:40
+612.5;40,80,440;l;Meeting|Invoice Room|Administration|Room Headquarters;0:0:0 0:8:80 0:21:440 0:36:567 1:41:0
+612.5;40,470;l;Department|Office Meeting|Meeting Sales;0:0:0 0:11:470 1:26:40
+612.5;100,280,560;l;12|Total|Date|Meeting;0:0:0 0:3:100 0:9:280 0:14:560
+612.5;40,200,540;l;12|Name|Schedule Customer|Street;0:0:0 0:3:40 0:8:200 0:26:540
+612.5;280,490;l;12|Meeting|Total Street Room;0:0:0 0:3:280 0:11:490
+612.5;60,100,520;l;A|Room|Department|Room Administration;0:0:0 0:2:60 0:7:100 0:18:520 1:23:0
+612.5;160,440;l;1.|Office|Schedule Sales;0:0:0 0:3:160 0:10:440
+612.5;480;l;A|Headquarters Date Name;0:0:0 0:2:480 1:20:0
+612.5;460;l;International Sales|Schedule Date Sales;0:0:0 0:20:460
+612.5;80,590;l;Street|Total|Name Room;0:0:0 0:7:80 1:13:80
+612.5;470;l;Invoice International|Room Name Headquarters;0:0:0 0:22:470 1:32:0
+612.5;440;l;1.|Headquarters Sales;0:0:0 0:3:440
+612.5;140,540;l;12|Meeting Meeting|Department International;0:0:0 0:3:140 0:19:540 1:30:0
+612.5;120,550;l;Room|Administration Meeting|Total Street;0:0:0 0:5:120 0:28:550 1:34:0
+612.5;480,580;l;Date Administration|Headquarters Name|Sales Total Customer;0:0:0 0:20:480 1:38:480
+612.5;40,520;l;Sales|Schedule|Meeting;0:0:0 0:6:40 0:15:520
+612.5;340,520;l;12|Schedule Office|Department Room;0:0:0 0:3:340 0:19:520 1:30:0
+612.5;120,280,580;l;A|Phone|Meeting|Total;0:0:0 0:2:120 0:8:280 0:16:580
+612.5;540;l;A|Invoice Administration Street;0:0:0 0:2:540 1:10:0
+612.5;460;l;12|Customer Street Room;0:0:0 0:3:460
+612.5;320,530;l;A|Administration|Street Meeting Invoice;0:0:0 0:2:320 0:17:530 1:24:0
+612.5;440;l;1.|Office Room Customer;0:0:0 0:3:440
+612.5;200,280,510;l;Invoice Street|Phone Meeting|Name Administration|Name;0:0:0 0:15:200 0:29:510 1:34:0 1:49:200
+612.5;480;l;12|Street Phone Street;0:0:0 0:3:480
+612.5;600;l;Meeting Invoice|Office Meeting Meeting;0:0:0 1:16:600 2:17:0
+612.5;380,480;l;International|Meeting Meeting|Phone;0:0:0 0:14:380 0:30:480
+612.5;120,460;l;12|Name Phone|Schedule;0:0:0 0:3:120 0:14:460
+612.5;100,600;l;1.|Sales Meeting|Phone;0:0:0 0:3:100 1:17:100
+612.5;140,490;l;1.|International|Customer Invoice;0:0:0 0:3:140 0:17:490
+612.5;160,550;l;Date|Schedule Schedule|Meeting Office;0:0:0 0:5:160 0:23:550 1:31:0
+612.5;440;l;A|Office;0:0:0 0:2:440
+612.5;120,240,550;l;1.|Headquarters Street|Name|Date Department;0:0:0 0:3:120 0:23:550 1:28:120
+612.5;220,540;l;Office Room Total|Meeting Phone|Name Phone;0:0:0 0:18:220 0:32:540 1:37:0
+612.5;510;l;1.|Administration;0:0:0 0:3:510
+612.5;200,600;l;12|Street Office|Date Invoice;0:0:0 0:3:200 1:17:200
+612.5;220,300,560;l;A|Name|Date|Office Invoice Total;0:0:0 0:2:220 0:7:300 0:12:560 1:19:0
+612.5;560;l;International|Street Administration Department;0:0:0 0:14:560 1:21:0
+612.5;470;l;Sales Department|Meeting;0:0:0 0:17:470
+612.5;600;l;Phone|Administration Invoice;0:0:0 1:6:600 2:7:0
+612.5;500,600;l;1.|Schedule Administration|Meeting Administration;0:0:0 0:3:500 1:12:0 1:27:500 2:35:0
+612.5;160,600;l;A|Name Date|Department;0:0:0 0:2:160 1:12:160
+612.5;80,460;l;A|International|Street Sales;0:0:0 0:2:80 0:16:460
+612.5;470;l;12|Sales International;0:0:0 0:3:470
+612.5;380,490;l;International Room|Invoice|Street Customer Headquarters;0:0:0 0:19:380 0:27:490 1:43:0
+612.5;530;l;A|Department;0:0:0 0:2:530
+612.5;460,540;l;Customer Administration Customer|Customer International|Total;0:0:0 0:33:460 1:56:460
+612.5;80,550;l;Total Total Meeting|Total Sales|Office Office Room;0:0:0 0:20:550 1:26:0 1:32:80
+612.5;60,490;l;Headquarters|International|Administration;0:0:0 0:13:490 1:27:60
+612.5;460;l;12|Department Street International;0:0:0 0:3:460 1:21:0
+612.5;240,260,540;l;Street|Name Total|Customer|Name Schedule Name;0:0:0 0:7:240 0:18:540 1:27:240
+612.5;570;l;A|Total;0:0:0 0:2:570
+612.5;200,220,450;l;1.|Name Street|International|Meeting;0:0:0 0:3:200 0:15:450 1:29:200
+612.5;160,510;l;Department Customer|Headquarters|Street Administration Street;0:0:0 0:20:160 0:33:510 1:40:0
+612.5;240,380,460;l;12|Administration Date|Name|Schedule Customer;0:0:0 0:3:240 0:23:380 0:28:460
+612.5;300,490;l;Administration|Administration|Date Sales Office;0:0:0 0:15:300 0:30:490
+612.5;480;l;Room|Customer Room Headquarters;0:0:0 0:5:480 1:19:0
+612.5;500;l;Meeting Date|Street Office;0:0:0 0:13:500
+612.5;220,560;l;1.|Phone|Total Customer Phone;0:0:0 0:3:220 0:9:560 1:15:0
+612.5;40,280,590;l;12|Headquarters|Headquarters International|Room Administration;0:0:0 0:3:40 0:16:280 1:43:40
+612.5;160,470;l;Headquarters Administration|Phone|Phone;0:0:0 0:28:470 0:34:520
+612.5;160,450;l;12|Invoice|Room International;0:0:0 0:3:160 0:11:450
+612.5;120,360,500;l;International Invoice|Total|Department Name|International Meeting;0:0:0 0:22:120 0:28:360 0:44:500 1:58:0
+612.5;220,580;l;A|Office|Headquarters Department;0:0:0 0:2:220 1:9:220
+612.5;360,600;l;1.|Department|Invoice International;0:0:0 0:3:360 1:14:360
+612.5;80,550;l;Sales Department|Administration|International;0:0:0 1:17:80 2:32:80
+612.5;100,440;l;Schedule Office Office|Customer|Total;0:0:0 0:23:440 0:32:520
+612.5;460,560;l;Office|Sales|Total Phone Total;0:0:0 0:7:460 0:13:560 1:19:0
+612.5;240,480;l;12|Street Phone|Schedule Invoice;0:0:0 0:3:240 0:16:480
+612.5;220,340,580;l;Invoice Phone|International|Headquarters|Invoice Total International;0:0:0 0:14:220 0:28:340 1:41:220
+612.5;80,510;l;1.|Phone Department|Headquarters Total Department;0:0:0 0:3:80 0:20:510 1:33:0
+612.5;550;l;1.|Sales Phone Customer;0:0:0 0:3:550 1:9:0
+612.5;510;l;Name International|Total Sales;0:0:0 0:19:510
+612.5;400,510;l;A|International Street|Street;0:0:0 0:2:400 0:23:520
+612.5;160,450;l;12|Department|Date;0:0:0 0:3:160 0:14:450
+612.5;540;l;1.|Department;0:0:0 0:3:540
+612.5;100,500;l;Headquarters Administration Schedule|Department|Office Department;0:0:0 0:37:500 1:48:100
+612.5;120,460;l;Room Date Name|Administration Invoice|Room Office Headquarters;0:0:0 0:15:120 0:38:460 1:50:0
+612.5;140,520;l;Date|Total Name|Date Office;0:0:0 0:5:140 0:16:520
+612.5;550;l;1.|Invoice Department Customer;0:0:0 0:3:550 1:11:0
+612.5;340,510;l;Date|Office International|Name;0:0:0 0:5:340 0:26:510
+612.5;300,360,580;l;Office|Sales|Headquarters|Date International;0:0:0 0:7:300 0:13:360 0:26:580 1:31:0
+612.5;400,590;l;12|Customer Date|Invoice Customer;0:0:0 0:3:400 1:17:400
+612.5;160,450;l;Sales Sales Customer|Name|Invoice;0:0:0 0:21:160 0:26:450
+612.5;80,530;l;A|Phone Department|Customer Room;0:0:0 0:2:80 0:19:530 1:28:0
+612.5;220,540;l;Total|International|Office Customer Total;0:0:0 0:6:220 0:20:540 1:27:0
+612.5;280,450;l;Department Office|Street|Total;0:0:0 0:18:280 0:25:450
+612.5;320,530;l;Office Street Meeting|Invoice Room|Administration;0:0:0 0:22:320 1:35:320
+612.5;200,440;l;1.|Date Sales|Schedule Sales Department;0:0:0 0:3:200 0:14:440
+612.5;540;l;International Administration|Date Headquarters Total;0:0:0 0:29:540 1:34:0
+612.5;60,500;l;A|Invoice Street|Sales Administration International;0:0:0 0:2:60 0:17:500 1:23:0
+612.5;120,280,500;l;Total|Department Phone|Schedule Schedule|Meeting Sales Date;0:0:0 0:6:120 0:23:280 0:41:500 1:55:0
+612.5;590;l;1.|Department Administration;0:0:0 1:3:590 2:5:0
+612.5;570;l;Total|Headquarters Street;0:0:0 1:6:570 2:11:0
+612.5;140,560;l;12|International|Sales Street;0:0:0 0:3:140 0:17:560 1:23:0
+612.5;470;l;Room Total|Headquarters Street International;0:0:0 0:11:470 1:31:0
+612.5;40,450;l;International Schedule|International Schedule|Meeting;0:0:0 0:23:450 1:46:40
+612.5;450;l;Invoice Room|Total Date;0:0:0 0:13:450
+612.5;360,520;l;Name Sales|Administration|Administration;0:0:0 0:11:360 0:26:520
+612.5;180,440;l;A|Phone Name|Meeting Total;0:0:0 0:2:180 0:13:440
+612.5;160,490;l;International|Schedule Street|Department;0:0:0 0:14:160 0:30:490
+612.5;240,490;l;A|Customer|Street Date Office;0:0:0 0:2:240 0:11:490
+612.5;60,340,550;l;A|International|Sales|Invoice Sales Administration;0:0:0 0:2:60 0:16:340 0:22:550 1:30:0
+612.5;120,560;l;Street|Administration|Administration Invoice Administration;0:0:0 0:7:120 1:22:120
+612.5;120,280,450;l;A|Phone Total|Name Street|Schedule;0:0:0 0:2:120 0:14:280 0:26:450
+612.5;580;l;12|Headquarters Sales Customer;0:0:0 1:3:580 2:7:0
+612.5;100,520;l;1.|Sales Administration|Total Administration International;0:0:0 0:3:100 0:24:520 1:30:0
+612.5;80,500;l;1.|Room Name|International;0:0:0 0:3:80 0:13:500
+612.5;120,160,570;l;12|Administration Meeting|Department Customer|Date Office Name;0:0:0 0:3:120 1:26:120 1:46:570 2:51:0
+612.5;100,460;l;1.|Room|Name Administration;0:0:0 0:3:100 0:8:460
+612.5;500,590;l;A|Name|Sales Department International;0:0:0 0:2:500 1:7:500 2:24:0
+612.5;260,360,520;l;A|Administration|Meeting Office|Date;0:0:0 0:2:260 0:17:360 0:32:520
+612.5;220,500;l;12|Schedule Office|Name Name;0:0:0 0:3:220 0:19:500
+612.5;60,280,470;l;1.|International|Street Department|Invoice Office;0:0:0 0:3:60 0:17:280 0:35:470
+612.5;80,560;l;1.|Schedule|Invoice Phone;0:0:0 0:3:80 0:12:560 1:20:0
+612.5;580;l;Department Total|Date Date Customer;0:0:0 0:17:580 1:22:0
+612.5;60,220,450;l;12|Total Date|Street|Department;0:0:0 0:3:60 0:14:220 0:21:450
+612.5;470;l;A|Schedule Customer;0:0:0 0:2:470
+612.5;40,570;l;1.|Street Department|Street;0:0:0 0:3:40 0:21:570
+612.5;460;l;A|Schedule;0:0:0 0:2:460
+612.5;220,470;l;Office Total|Room|Meeting International Meeting;0:0:0 0:13:220 0:18:470 1:40:0
+612.5;40,280,540;l;12|Date Sales|Phone Administration|Schedule Headquarters;0:0:0 0:3:40 0:14:280 0:35:540 1:44:0
+612.5;40,500;l;1.|Invoice Schedule|Invoice Administration Customer;0:0:0 0:3:40 0:20:500 1:28:0
+612.5;100,470;l;1.|Room Customer|Street;0:0:0 0:3:100 0:17:470
+612.5;160,300,510;l;International Headquarters|Administration Headquarters|Department|Invoice;0:0:0 0:27:160 0:55:510 1:66:160
+612.5;120,520;l;Phone Phone|Customer|Room;0:0:0 0:12:120 0:21:520
+612.5;40,440;l;12|International Street|Date Department Name;0:0:0 0:3:40 0:24:440
+612.5;180,300,470;l;Total Meeting|Street|Sales Total|Room;0:0:0 0:14:180 0:21:300 0:33:470
+612.5;520;l;A|Name Phone;0:0:0 0:2:520
+612.5;300,470;l;12|Headquarters|Schedule Department;0:0:0 0:3:300 0:16:470
+612.5;300,580;l;Meeting|Phone|Sales Sales Office;0:0:0 0:8:300 1:14:300
+612.5;40,180,480;l;Headquarters|Total|Street|Date Total;0:0:0 0:13:180 0:19:480 0:26:520
+612.5;80,160,520;l;Street Meeting|Phone|Headquarters Administration|Administration Department Schedule;0:0:0 0:15:160 0:21:520 1:34:0 1:49:160
+612.5;590;l;1.|Date Office;0:0:0 1:3:590 2:6:0
+612.5;240,280,510;l;A|Department Street|Schedule|Phone Name;0:0:0 0:2:240 0:20:510 0:29:567 1:35:0
+612.5;180,550;l;1.|Date Room|Administration;0:0:0 0:3:180 1:13:180
+612.5;300,550;l;12|International Date|Sales Sales;0:0:0 0:3:300 0:22:550 1:28:0
+612.5;220,450;l;1.|Name|Street Invoice International;0:0:0 0:3:220 0:8:450
+612.5;460;l;Sales Total|Room Phone;0:0:0 0:12:460
+612.5;530;l;A|Sales Phone Sales;0:0:0 0:2:530 1:14:0
+612.5;300,450;l;Total Meeting|Phone Office|International Meeting Name;0:0:0 0:14:300 0:27:450 1:49:0
+612.5;140,550;l;Total Customer|International Room|Street Department Administration;0:0:0 0:15:140 0:34:550 1:41:0
+612.5;300,450;l;Room Administration|Office|Customer Total;0:0:0 0:20:300 0:27:450
+612.5;100,140,470;l;A|Sales Customer|Headquarters Phone|Sales;0:0:0 0:2:100 0:17:470 1:36:100
+612.5;160,550;l;A|Schedule Phone|Headquarters Administration Phone;0:0:0 0:2:160 1:17:160
+612.5;40,490;l;Headquarters Headquarters|Administration|Headquarters;0:0:0 0:26:490 1:41:40
+612.5;120,560;l;A|Invoice|Department Street;0:0:0 0:2:120 1:10:120
+612.5;400,550;l;1.|Phone|Schedule;0:0:0 0:3:400 0:9:550
+612.5;260,480;l;Room|Room|Office Room;0:0:0 0:5:260 0:10:480
+612.5;340,500;l;12|Street|Room;0:0:0 0:3:340 0:10:500
+612.5;200,540;l;Administration|Street|International Office Room;0:0:0 0:15:200 1:22:200
+612.5;60,470;l;12|Name|Room Meeting;0:0:0 0:3:60 0:8:470
+612.5;180,300,550;l;A|Schedule|Schedule Customer|Department Invoice Office;0:0:0 0:2:180 0:11:300 1:29:180
+612.5;120,520;l;Office Department|Administration Name|Headquarters;0:0:0 0:18:120 0:38:520
+612.5;80,600;l;1.|Customer|Date;0:0:0 0:3:80 1:12:80
+612.5;120,260,550;l;12|Meeting Total|Room Street|Date;0:0:0 0:3:120 0:17:260 0:29:550
+612.5;60,80,570;l;12|Department International|Sales Sales|International;0:0:0 0:3:60 0:28:570 1:34:0 1:40:60
+612.5;510;l;1.|Sales Room;0:0:0 0:3:510
+500;40,480;l;1.|InternationalAdministration|Bigword;0:0:0 0:3:40 1:31:40
+500;300R;l;Name|the quick brown fox jumps over the lazy dog and runs away from the old red house near the river;0:0:0 0:5:35 1:80:0
+500;500R;l;Name|the quick brown fox jumps over the lazy dog and runs away from the old red house near the river;0:0:0 0:5:53 1:80:0
+500;300C;l;Name|the quick brown fox jumps over the lazy dog and runs away from the old red house near the river;0:0:0 0:5:53 1:80:0
+500;300D;l;Name|the quick brown fox jumps over the lazy dog and runs away from the old red house near the river;0:0:0 0:5:35 1:80:0
+500;560L;l;Name|Value;0:0:0 1:5:0
+500;480C;l;Name|Headquarters;0:0:0 0:5:419
+500;490D;l;Name|12.3456789;0:0:0 0:5:430
+500;300R;l;Name|Verylongtextwithoutanyspaces;0:0:0 0:5:120
+500;100R;l;Name and more|Verylong text;0:0:0 0:14:96
+500;100C;l;Name and more|Verylong text;0:0:0 0:14:96
+500;500R;l;the quick brown fox jumps over the lazy dog and runs away from the old red house|12;0:0:0 1:81:485
+500;500R;l;the quick brown fox jumps over the lazy dog and runs away from the old red|1234;0:0:0 0:75:470
+500;500R;l;the quick brown fox jumps over the lazy dog and runs away from the old red house near the river|12;0:0:0 1:81:0 1:96:485
+500;460L;l;|Bigword;0:1:460 1:6:0
+500;200L,400L;l;A|||B;0:0:0 0:4:425
+500;200L,400L;l;A||||||B;0:0:0 1:7:400
+500;200L,500R;l;A||;0:0:0
+500;100R,300R,500R;l;Coffee and tea|2.50|12.75|1,234.00;0:0:0 0:15:87 0:20:267 0:26:448
+500;100R;l;Coffee and tea|2.50|12.75;0:0:0 0:15:87 0:20:142
+500;300L;j;Name|the quick brown fox jumps over the lazy dog and runs away from the old red house near the river;0:0:0 0:5:300 1:36:0
+500;300L;j;the quick brown fox jumps over the lazy dog and runs away from the old red house near the river|the quick brown fox jumps over the lazy dog and runs away from the old red house near the river;0:0:0 1:81:0 1:96:300 2:127:0
+500;300L;c;Name|Value;0:0:83 0:5:383
+500;300R;r;Name|Value;0:0:200 0:5:466
+500;300L,460L;c;Name|Kim|Department;0:0:88 0:5:389 1:9:365
+500;300D;l;A|(125) kg;0:0:0 0:2:273
+500;300D;l;A|1,234.56;0:0:0 0:2:267
+500;300D;l;A|12 apples 3.5;0:0:0 0:2:285
+500;300D;l;A|-12;0:0:0 0:2:281 0:3:285
+500;300D;l;A|abc;0:0:0 0:2:279
+500;300R;l;A|BBB^CCC|DDD;0:0:0 0:2:273 1:6:0 1:10:271
+500;480L;l;Name| Value and more;0:0:0 1:6:0
+500;480L;l;Name|A bcdefghi more;0:0:0 0:5:480 1:7:0
+500;300L;l;the quick brown fox jumps over the lazy dog and runs away from the old red house near the river|Value;0:0:0 1:81:0 1:96:300
+500;300L;l;the quick brown fox jumps over the lazy dog and runs away fr|Value;0:0:0 0:61:378
+500;300L;l;the quick brown fox jumps over the lazy dog and runs away from the old red hou|Value;0:0:0 1:79:300
+500;300R,480L;l;A|long right text here|Department;0:0:0 0:2:190 1:23:230
+500;300R;l;A|bold-hyphen-ated-and-long-hyphen-chain-that-goes-on-and-on-and-on-to-the-right;0:0:0 0:2:9 0:6:34 0:7:39 0:13:82 0:14:87 0:18:113 0:19:117 0:22:139 0:23:144 0:27:169 0:28:174 0:34:217 0:35:222 0:40:253 0:41:258 0:45:280 0:46:285 0:50:314 0:51:318 0:53:333 0:54:337 0:57:359 0:58:364 0:60:379 0:61:383 0:64:405 0:65:410 0:67:425 0:68:429 0:70:440 0:71:445 0:74:463 0:75:468
+500;480C;l;Name|Headquarters building;0:0:0 0:5:370
+500;495C;l;Name|Headquarters building;0:0:0 0:5:370
+500;700L;l;Name|Value;0:0:0 1:5:0
+500;700L;l;|Value;0:1:0
+500;300D;l;A|abc.def;0:0:0 0:2:279
+500;300D;l;A|.5;0:0:0 0:2:300
+500;300D;l;A|v 1.234.567;0:0:0 0:2:282
+500;300D;l;A|$1,234;0:0:0 0:2:259
+500;300D;l;A|12,5;0:0:0 0:2:274
+500;300D;l;A|3 4.5;0:0:0 0:2:293
+500;520L;l;Signature:|;0:0:0
+500;500L;l;Signature:|;0:0:0
+100;200L;l;Ab|Cd;0:0:0 1:3:0
+100;200L;l;|Cd;0:1:0
+100;95L;l;Ab|Cd;0:0:0 1:3:0
+300;400L;l;Name|Value;0:0:0 1:5:0
+300;300R;l;Name|12;0:0:0 0:5:285
+300;400L;l;Name|Value|More;0:0:0 1:5:0 2:11:0
+500;560L;l;|Value;0:1:0
+500;560L;l;Name|;0:0:0
+500;560L;l;||Value;0:2:0
+500;495L;l;Name|Value;0:0:0 1:5:0
+500;495L;l;|Value;0:1:0
+500;490L;l;Name|iiValue;0:0:0 1:5:490 2:7:0
+500;100L,450L;l;A|B|Cccc|Dd;0:0:0 0:2:100 0:4:450 1:9:100
+500;100L,450L;l;A|B|Cccccccc|Dd;0:0:0 0:2:100 1:4:100 1:13:450
+500;100L,500R;l;A|B|C|D;0:0:0 0:2:100 0:4:490 1:6:100
+500;100L,500R;l;A|B|C|D|E;0:0:0 0:2:100 0:4:490 1:6:100 1:8:491
+500;100L,480R;l;A|B|C|D;0:0:0 0:2:100 0:4:470 1:6:100
+500;100L,470R;l;A|B|C|D;0:0:0 0:2:100 0:4:461 0:6:473
+500;100L,400R;l;A|B|C|D;0:0:0 0:2:100 0:4:390 0:6:425
+500;100L,480C;l;A|B|Cccc|D;0:0:0 0:2:100 0:4:465 1:9:100
+500;100L,500R;l;A|B|Some more words|D;0:0:0 0:2:100 0:4:392 1:20:100
+500;100L,450L;l;A|B|Some more words|D;0:0:0 0:2:100 0:4:450 1:9:0 1:20:100
+500;100L,300L;l;A|B|Some more words that reach nearly the end|D;0:0:0 0:2:100 0:4:300 1:31:0 1:46:100
+500;100L,300L;l;A|B|Some more words that reach nearly th|D;0:0:0 0:2:100 0:4:300 1:31:0 1:41:100
+500;100L;l;|||||||||||||||||Value;0:17:425
+500;100L;l;A||||||||||||||||||||||Value;0:0:0 1:23:236
+500;500R;l;A|B|;0:0:0 0:2:491
+500;500R;l;Coffee|2.50|;0:0:0 0:7:474
+500;250L,500R;l;Name|the quick brown fox jumps over the lazy dog and runs away from the old red house near the river|12;0:0:0 0:5:250 1:45:0 1:101:485
+500;250R,500R;l;Name|the quick brown fox jumps over the lazy dog and runs away from the old red house near the river|12;0:0:0 0:5:35 1:80:0 1:101:235
+500;200L;l;Name |Value;0:0:0 0:6:200
+500;200L,480L;l;Name|Value |Department;0:0:0 0:5:200 1:12:200
+500;200L,480L;l;Name|Value room |Department;0:0:0 0:5:200 1:17:200
+500;300L;l;the quick brown fox jumps over the lazy dog and runs away from the old red house |Value;0:0:0 1:82:300
+500;300R,400L;l;A|the quick brown fox jumps over the lazy dog and runs away fr|Value;0:0:0 0:2:9 0:63:400
+500;480L;l;Name|well-known thing;0:0:0 1:5:480 2:7:0 2:9:6 2:10:10
+500;470L;l;Name|well-known thing;0:0:0 0:5:470 0:9:493 1:10:0
+500;300R;l;A|one^|two;0:0:0 0:2:278 1:7:279
+500;300R,480L;l;A|one|Department^Next line;0:0:0 0:2:278 1:6:230 2:17:0
+500;200D,300D;l;A|1.5|22.75;0:0:0 0:2:193 0:6:285
+500;200L;l;Name|WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW;0:0:0 1:5:200 2:28:0
+500;200L;l;Name|WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW end;0:0:0 1:5:200 2:28:0
+500;200L;l;|WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW;0:1:200 1:24:0
+500;100R,200R;l;Coffee|1234567890 12345|22;0:0:0 0:7:39 0:24:185
+500;60R;l;Coffee tea|1|2;0:0:0 0:11:95 0:13:142
+500;50L,90D;c;Customer Invoice|Street Name|Street Name Phone;0:0:73 0:17:215 0:29:310
+500;200R;c;|No.|Office 12 (125) kg Customer Room (125) 3.50 $9.99 Department the International;0:1:190 0:5:247 1:44:132
+500;430D;l;|1,234.56 Total International Room 12 (125) 3.50 12 Office Date Phone $9.99 Office Name Sales 12 1,234.56 Sales $9.99 International is;0:1:8 1:83:0
+500;100R,240C,410D,520L;j;|Meeting|||of Customer 1,234.56;0:1:53 1:11:0
+500;40L,80L,330R;c;3.50 Invoice Administration|Total $9.99 1,234.56 (125) 1,234.56|12|the No.;0:0:16 0:28:176 0:64:394 0:67:441
+500;450R;l;Phone 12|3.50 Meeting Total;0:0:0 0:9:340
+500;310D,350D;l;Schedule $9.99|Sales Room (125) No. Sales 1,234.56 Phone (125) International Administration Phone of Room Room kg Date|Date a Administration Administration the of Customer 3.50 3.50 Name Meeting $9.99 1,234.56 $9.99 1,234.56 Room 1,234.56 Sales Office Meeting is Date;0:0:0 0:15:121 1:77:0 1:119:270 2:156:0 3:230:0
+500;40L,420L;l;No. Date of|Sales|of a the|is Room Street Schedule International 1,234.56 (125) 12 Date Office Meeting International;0:0:0 0:12:420 0:18:473 1:23:0 1:27:40 2:103:0
+500;410D;r;|a|Administration;0:1:493 1:3:416
+500;410R;j;Phone|Schedule No.|Sales;0:0:0 0:6:330 0:19:425
+500;140L,170L,330R;l;Schedule|$9.99|3.50|Street;0:0:0 0:9:140 0:15:304 0:20:331
+500;330R;c;International Room||the 1,234.56;0:0:47 0:20:378
+500;150L;j;|(125) Sales;0:1:150
+500;290D,440L;l;Customer|the 12 3.50|$9.99 Office 12 Administration Invoice $9.99 Schedule $9.99 Sales Name Schedule kg International the Room is is Total (125) Date No. Customer;0:0:0 0:9:253 0:21:440 1:27:0 2:104:0
+500;110C;l;|Department 12 Room 3.50 a (125) Administration Administration Meeting Meeting 1,234.56 Office;0:1:0 1:79:0
+500;170L,290R,400C,520L;l;a Date|the|is|Street No. Department|(125) Meeting (125);0:0:0 0:7:170 0:11:280 0:14:333 1:36:170
+500;350L,410L;j;|Office 12 Customer Customer kg Meeting Phone (125) Meeting Invoice Name Customer Phone $9.99 Administration|Department Meeting;0:1:350 1:20:0 2:94:0 2:109:350
+500;160R,360L;j;Room Office Customer|Room|Office;0:0:0 0:21:136 0:26:360
+500;50L,300D,360R,480C;l;of is|Date No.||Phone|Sales;0:0:0 0:6:50 0:16:321 0:22:463
+500;60D;j;Name|of Invoice Department Schedule 12 of 1,234.56 Date Schedule No. a the;0:0:0 0:5:35
+500;90R,150D,270C,350R;j;kg|1,234.56 12 $9.99|Department 3.50||Schedule;0:0:0 0:3:14 0:21:122 0:38:294
+500;90L,180L,410R;j;Department|Street|Administration|Phone a;0:0:0 0:11:90 0:18:180 0:33:360
+500;380L;j;Date (125) $9.99|Schedule;0:0:0 0:17:380
+500;320R,380C,520L;l;|Schedule Room No. Department Schedule Office 1,234.56 International Schedule Meeting Name Total of 1,234.56|Meeting Room Office 12 Date No. Date kg Total Room Department|Meeting;0:1:0 1:78:0 1:109:191 2:155:0 2:171:273
+500;240D;c;|Sales of Department Street Sales (125) International No. Administration Phone Schedule;0:1:23 1:79:222
+500;150C;j;the of Administration|12 (125) Invoice;0:0:0 0:22:122
+500;210C;r;|Total Meeting is;0:1:406
+500;120R,250D;j;(125)|International|Street (125) kg a Department Office Name 3.50 Phone a a kg;0:0:0 0:6:47 0:20:138
+500;220R,310D,470L;l;Room Schedule Department|Phone Invoice a Street Meeting Meeting Sales Department Office Street Phone International a|Phone Name|is 3.50 of Total Total 12 1,234.56 Department Total Date 1,234.56 Meeting No. kg the Invoice;0:0:0 0:25:168 1:70:0 1:117:278 1:128:470 2:131:0 3:213:0
+500;150D,240D,330C,360L;j;(125)|Schedule|is|Name|the kg Schedule Room Date $9.99 Room Department Department;0:0:0 0:6:94 0:15:230 0:18:312 0:23:360 1:44:0
+500;100R;j;Schedule|Room Schedule Schedule Street Name kg Sales Invoice 12;0:0:0 0:9:56
+500;210R,240R,370L,500C;c;12 3.50|Office kg International|Schedule|a a 3.50|$9.99 $9.99 Meeting the Total the a Office Date Sales $9.99 Phone Date Administration Street Meeting Office Street;0:0:0 0:8:80 0:32:210 0:41:370 0:50:430 1:62:9 2:143:187
+500;470L;c;|Schedule;0:1:473 1:4:234
+500;510L;l;|Date International is Customer 3.50 1,234.56 Room $9.99 of Room;0:1:0
+500;40L,380D,450R;j;3.50|1,234.56 Office Customer kg 1,234.56 12 Office is Department Street|Administration|Department Invoice Total International International|Phone;0:0:0 0:5:40 1:73:40 1:88:124 1:141:428
+500;410L;l;(125)|kg Schedule|Date Department (125) (125) $9.99 a Room Room a;0:0:0 0:6:410 1:18:410 2:23:0
+500;220D,380L,420D,470R;j;12 No. Sales|Phone|Name|Date|Schedule;0:0:0 0:13:181 0:19:380 0:24:416 0:29:444
+500;50R,170R,250C;l;is a the|Invoice 12|Schedule a of International Name (125) $9.99 Invoice International No.||Department Administration Name Street Name 1,234.56 Phone Date (125) Name Name 12 $9.99 Room is of Total Office;0:0:0 0:9:43 0:20:104 1:87:0 1:92:50 2:161:0
+500;50R,350R;l;|Department|1,234.56;0:1:0 0:12:298
+500;240L;j;(125) International Street|the is (125)|International Invoice;0:0:0 0:27:240 0:40:331
+500;120C;j;Schedule Customer|Schedule Customer (125) 3.50 Customer a a No. Name of is $9.99 Total No. of Invoice Customer Street a;0:0:0 0:18:117 1:75:0
+500;270L,320R,410L;l;Street a Street|is|Sales|Room (125)|12 kg Sales Room of Name 3.50 3.50 Schedule Administration 3.50 a Sales Sales a 12 Schedule is of Name (125) kg;0:0:0 0:16:270 0:19:287 0:25:410 1:36:270 2:71:0
+500;280C;l;International|Customer a is a Meeting Meeting Meeting Total Invoice is the Name Sales;0:0:0 0:14:80 1:80:0
+500;70L;j;Date Schedule|Administration No. $9.99 Department No. Phone Customer Total a No. the $9.99 International;0:0:0 0:14:95 1:77:0
+500;70R;l;$9.99|No. Administration Name Customer is 12;0:0:0 0:6:33
+500;40R,410R;l;the|of a 3.50 Administration International 12 1,234.56 Office the|Department|Name (125) Sales Schedule kg (125) Office Total Department is;0:0:0 0:4:19 0:66:371 1:77:0
+500;280R,360R;j;|Total Total Customer International Street Department Office of $9.99 Meeting a|Administration Street|1,234.56 Name a Department a a International;0:1:0 1:80:156 1:102:280 2:133:0
+500;460L;c;Office|Sales No. of (125) is Customer Office Room Date Administration Sales;0:0:3 0:7:463 1:13:60
+500;430L;l;Name|Phone is|a (125) 1,234.56 Phone Street Customer No. 1,234.56 Date;0:0:0 0:5:430 1:14:430 2:22:0
+500;170R;j;Room Office|International Administration Schedule a Date Sales Room Office 3.50 Name Street;0:0:0 0:12:74 1:80:0
+500;260L;l;|12 Street;0:1:260
+500;130L;l;|12 the Total a Sales Street Administration;0:1:130
+500;270L;j;Name|Meeting 3.50|Total 12 Total Meeting Schedule Customer Office Office 12 Date Office Street Sales Invoice Administration Department 12 1,234.56 Customer Street Total;0:0:0 0:5:270 0:18:378 1:33:0 2:109:0
+500;100R,190C,400D,470L;j;Customer|Street|Meeting Customer is 12 Office 3.50|Name|Room|12 the 1,234.56 Room 12 Street a is Department International kg Department Name International Customer 1,234.56 Street Phone is Invoice;0:0:0 0:9:64 0:16:100 0:51:365 1:56:64 1:61:100 2:125:0
+500;50R,260L,420L;l;Customer Name 1,234.56|Customer|No.|(125) Administration of Schedule $9.99 Schedule is Phone Sales Room Meeting No. International Meeting;0:0:0 0:23:260 0:32:420 1:36:0 2:116:0
+500;410D;j;(125) No. the|of Administration;0:0:0 0:14:311
+500;310R,450D,480R;l;|of kg|Sales|1,234.56;0:1:281 0:7:417 1:13:258
+500;40R,350R,400C;c;|is|Office Customer a|a 1,234.56 Sales|Administration 1,234.56 Office;0:1:55 0:4:267 0:22:375 1:39:161
+500;190D;l;Schedule the|Schedule 3.50 12 12 Schedule Schedule Administration Administration the Invoice Room Date Total Office;0:0:0 0:13:83 1:81:0
+500;70R;l;a $9.99|a kg a Name Department Sales (125) Total Meeting Sales Administration;0:0:0 0:8:44
+500;270D,320R,370R,540L;l;Department (125) Schedule|kg|1,234.56||Total Department No. Phone 3.50 1,234.56 (125) 3.50 12 Room Customer Invoice a Street Date Invoice;0:0:0 0:26:256 0:29:270 1:39:4 2:118:0
+500;50L,190C,360R,470D;l;Date is|1,234.56 1,234.56 a Schedule International $9.99|Customer Name|(125) International $9.99 $9.99 kg Schedule 3.50 (125) 1,234.56 kg 1,234.56 Sales Customer|kg Name;0:0:0 0:8:50 0:57:342 0:71:444 1:77:0 2:153:0 2:162:164
+500;440R;l;the a No.|3.50|(125) kg;0:0:0 0:10:414 1:15:391
+500;220L,320C,460L;c;Street Office Meeting|Room|(125) Invoice Sales|Office Meeting;0:0:3 0:22:223 0:27:266 0:47:463 1:54:226
+500;180C,410C;l;Phone Meeting|Office|Date|International Customer;0:0:0 0:14:163 0:21:396 0:26:425 1:40:0
+500;110C,140L,230L,490L;l;3.50|1,234.56|Sales 1,234.56 Schedule 12 Meeting Phone Date No. kg No. Total Phone 3.50 Customer|Total Administration Phone 1,234.56 Name Name 1,234.56 3.50 12 3.50 Room|Date kg $9.99 of Schedule Phone 12 a Name|kg 12 of Invoice No. Sales is Customer Meeting a Schedule $9.99 3.50 Sales;0:0:0 0:5:84 0:14:140 1:71:0 1:97:230 2:138:0 2:170:230 3:212:0
+500;500R;l;Meeting|of Street;0:0:0 0:8:450
+500;50C;l;kg Sales|Customer kg 1,234.56 Date No. 12|Schedule Invoice;0:0:0 0:9:95 0:42:331
+500;40C,70D,420R,450D;c;12 Department Sales|kg|a|Date kg the Invoice International 12 of Name No. (125) Phone Customer Room|3.50;0:0:25 0:20:431 0:23:468 1:25:1 1:100:473
+500;40D;l;|Customer $9.99 Name;0:1:0
+500;230L;j;Meeting is|International Date of Name Meeting 1,234.56 1,234.56 Office;0:0:0 0:11:230 1:55:0
+500;190C,300L;l;Sales|a|Office;0:0:0 0:6:186 0:8:300
+500;70C,100D;r;(125) Invoice 12|International|Schedule;0:0:255 0:17:351 0:31:444
+500;400R;l;Street No. kg|Invoice Schedule is Date is the kg Administration 1,234.56 Invoice Date 1,234.56 Sales;0:0:0 0:14:78 1:86:0
+500;110R;j;|Department Administration Administration Meeting Date Sales Room Name Department Date kg is Sales Street the of a 12 No. Sales 3.50 Meeting (125);0:1:0 1:71:0
+500;350R;l;Date|1,234.56 Meeting Total (125) International Phone a is Administration a Total 3.50;0:0:0 0:5:28 1:82:0
+500;410R;j;$9.99|Invoice Customer 3.50 No. Invoice Street Department Phone is (125) 1,234.56 kg Room International Customer (125) 12 Office 1,234.56;0:0:0 0:6:33 1:82:0
+500;50L;j;(125)|Invoice Phone Phone kg Department Street of International the Room a;0:0:0 0:6:50
+500;50C,90L;l;Sales|No.|Department|Customer of No. Total Meeting 3.50 No. Schedule 3.50 Phone the International Meeting Invoice kg is Total;0:0:0 0:6:40 0:10:90 0:21:189 1:69:0
+500;320L;j;kg kg a|$9.99 3.50 Administration Total|Street;0:0:0 0:8:320 1:34:0 1:40:320
+500;310D;j;a of 1,234.56|Department a Phone 12 12 kg Total Administration International;0:0:0 0:14:123
+500;260L,510L;j;Name|Department 12|Street Street;0:0:0 0:5:260 1:19:260
+500;350L,410R,440L,510L;l;Street $9.99|No.|Phone Administration|Schedule|1,234.56 Customer Customer Street Meeting Name No. Sales of;0:0:0 0:13:350 0:17:371 1:38:350 1:47:406 2:56:0
+500;50R,160C,350L,460L;l;Customer 3.50 $9.99|is|Invoice Sales 3.50 of a International a Invoice kg Room Customer Office||is|Office Customer Name Department (125) is (125) 1,234.56 Department Sales;0:0:0 0:20:155 0:23:350 1:47:0 1:96:460 2:99:0
+500;300R;c;International the|$9.99;0:0:100 0:18:367
+500;410L,460C;c;Total||Department;0:0:3 0:7:428
+500;360L;l;International Room the|(125) Administration a Invoice Invoice Street Administration Customer Date a Street Meeting 1,234.56 Phone Sales International Sales;0:0:0 0:23:360 1:46:0 2:124:0
+500;70R;l;Meeting|12;0:0:0 0:8:55
+500;350C;l;Name Customer|Invoice a is Room Phone Room;0:0:0 0:14:256
+500;450L,500C;c;|Phone Administration|1,234.56 12 a No. International kg Room $9.99 Total;0:1:456 1:7:208 2:22:453 3:29:117
+500;500C;j;Street Schedule|Customer Date Meeting Room (125) Date Date Meeting Department $9.99 is of Sales;0:0:0 0:16:95 1:78:0
+500;60L;l;a Room|Schedule|International;0:0:0 0:7:60 0:16:142
+500;90C;c;a|Department Total Name Sales Department Office Schedule 3.50 International Street Total 3.50 the 1,234.56 Meeting Office|Sales Total Office Phone Department is kg Street 12 Meeting Date of (125) Total Invoice 12 a 3.50 Room a kg;0:0:18 0:2:25 1:76:35 1:122:318 2:147:1
+500;110L,280L;l;3.50|Total a|$9.99;0:0:0 0:5:110 0:13:280
+500;140R,410L;j;12 is|Schedule is Sales Customer Schedule Room International Phone|Customer $9.99 Customer Room Sales No. the Room 3.50;0:0:0 0:6:28 0:67:425 1:76:0
+500;270R;j;Room Name a|Date;0:0:0 0:12:242
+500;230L;r;|the;0:1:481
+500;60R,90L,180C,490D;l;Meeting|the|No. kg Schedule Invoice|No. International 12|Sales 12 Phone kg (125) Street Total Customer kg 12 is Phone;0:0:0 0:8:47 0:12:90 0:36:384 1:57:0
+500;40L;c;Sales|Date Invoice 12;0:0:184 0:6:224
+500;190L;l;kg Office|12 International 1,234.56 Phone 1,234.56 Schedule Total Invoice Date Total Office of Total Invoice Name Street Administration;0:0:0 0:10:190 1:60:0
+500;490D;l;Administration|Meeting Schedule Room 3.50 Phone International International a Date Meeting International;0:0:0 0:15:85 1:83:0
+500;60D,320R,350R,380L;j;Phone 1,234.56 Sales|Schedule Room No.|of|of Meeting Department|3.50 (125) Invoice;0:0:0 0:21:201 0:39:339 0:42:380 1:53:0 1:64:213
+500;100L;j;Sales No. 1,234.56|(125) 3.50;0:0:0 0:19:142
+500;60L,270L,300D;j;Department||1,234.56|Phone Department Phone Room Date Date;0:0:0 0:12:270 0:21:331 1:44:0
+500;260L;j;Date $9.99||1,234.56;0:0:0 0:12:284
+500;100R;l;No. Customer of|12 Department Office the Phone Name Invoice Name Meeting;0:0:0 0:16:97
+500;360L;l;Street Office 1,234.56|kg Total (125);0:0:0 0:23:360
+500;450L;j;No. Sales Date|a;0:0:0 0:15:450
+500;250R;l;1,234.56|3.50 Street (125) Schedule 1,234.56 Room Phone Invoice Meeting|$9.99 Room;0:0:0 0:9:52 1:72:177
+500;370L;j;Department kg Name|a Street International the Room of;0:0:0 0:19:370 1:42:0
+500;110D,270R,300D,380L;j;Department Street International|12|Customer|3.50|Invoice Date;0:0:0 0:32:255 0:35:270 0:44:380 0:49:425
+500;240L;l;International 3.50|Phone Street;0:0:0 0:19:240
+500;310R;j;Date Office|of No. 3.50 of|is Sales Phone Invoice kg Invoice Invoice International Street Total Customer Phone;0:0:0 0:12:230 0:27:331 1:53:0
+500;260C,300R;l;Date Administration a|International|Schedule Room Phone Name of 3.50 Room Name Phone 3.50 Meeting of Phone of (125) kg 1,234.56 Meeting (125) is;0:0:0 0:22:223 0:36:297 1:64:0 2:142:0
+500;130R,280R,410L;c;is 3.50 Administration|Street Customer Invoice Schedule 12 (125) Sales Office Invoice Name Name Street Sales Date 3.50|Name|Room is Phone Office No. Room Total the 12 1,234.56 $9.99 Invoice Total is;0:0:21 0:23:148 1:78:20 1:119:279 1:124:431 2:132:50
+500;220R,360C,450C,540L;l;Administration|Customer|Name Sales|Meeting is $9.99 Meeting is Room Invoice 12 is|Sales Room International Department Street 1,234.56 No.;0:0:0 0:15:162 0:24:324 0:35:401 1:52:0 1:82:178 2:134:0
+500;370L;l;|(125) kg Department $9.99 Schedule Department 12 Customer 12 12 3.50 No.;0:1:370 1:21:0
+500;120L;l;a|(125) Sales;0:0:0 0:2:120
+500;210R,310C,390L,450R;c;No. a is|Room|Office|of|Invoice 3.50 Office Name of Phone (125) Administration Sales Room the of;0:0:13 0:9:188 0:14:306 0:21:404 0:24:415 1:37:66
+500;230L;l;|a Name;0:1:230
+500;290R;r;Phone|3.50 International of the No. Phone the Sales a International;0:0:107 0:6:146
+500;490D;j;kg Invoice|Department;0:0:0 0:11:421
+500;70R,260L,480L;l;kg|Room 12 Schedule 1,234.56 (125)|Administration|Phone|Room Sales Invoice Administration kg 3.50 No. 12 of No. the Sales Schedule the Meeting Office Customer Date $9.99 Room kg;0:0:0 0:3:14 0:35:260 1:50:31 1:56:260 2:93:0 3:170:0
+500;340L;c;|of 12 Department;0:1:369
+500;60L,350R;l;Administration No.|Name|a the No. is Invoice Date Customer International Administration of No. the Sales a Room Date 1,234.56 $9.99 $9.99 Name Room kg Street;0:0:0 0:19:315 0:24:378 1:45:0 2:126:0
+500;50L,380R,470R;l;|a $9.99 1,234.56|Phone Invoice $9.99 Street (125) Room kg Phone 3.50 Street Department 1,234.56 Phone Department a Street|Total;0:1:50 0:18:150 1:70:0 1:123:350
+500;300R;c;(125) Invoice|Customer is kg 12 Sales 12 Invoice of Office Administration Administration International the is;0:0:36 0:14:113 1:74:151
+500;120C;j;the|Schedule;0:0:0 0:4:92
+500;80R,240C,300R,480R;l;Date 12 No.|Phone Administration Date Schedule Sales Street is Total Date a 12 Office $9.99|Name|No. Office 3.50 is Office|Schedule Office Invoice Schedule Date Sales 1,234.56 a a Sales No. Date Sales Department kg Room Street Room Street is Schedule;0:0:0 0:12:71 1:79:0 1:92:72 1:97:170 1:123:340 2:147:0 3:220:0
+500;270L,450L;c;Room the|of|1,234.56 a 3.50|Meeting of Street;0:0:109 0:9:379 1:12:271 1:28:451 2:36:225
+500;170D,290L;j;3.50|Office Phone the|Total Meeting Room Meeting No. Phone $9.99 Room Meeting Street Total Administration Customer Meeting Administration Phone;0:0:0 0:5:71 0:22:290 1:53:0 2:123:0
+500;60D;r;kg Administration|of;0:0:347 0:18:489
+500;530L;l;3.50 of|No.;0:0:0 1:8:0
+500;140C;l;(125) Office Department|Schedule 12 No. Office Department Department Meeting Invoice $9.99 No. Room of Total 3.50;0:0:0 0:24:189 1:69:0
+500;280L,490C;l;|Street Department 3.50|Administration 1,234.56 Date Customer Meeting Administration 3.50 Phone;0:1:280 1:24:280 2:53:0
+500;140C;l;No. Room Street|(125);0:0:0 0:16:124
+500;130L,170L,200D,300L;j;the International|Name|Total|Total|Invoice Room is Customer a 1,234.56 International Invoice Sales Schedule the Department Room;0:0:0 0:18:130 0:23:170 0:29:200 0:35:300 1:62:0
+500;160R,280R,390L;l;a Invoice|International|is|Room Sales;0:0:0 0:10:87 0:24:270 0:27:390
+500;360L;j;a 12 Department|Administration Office Administration Customer Department Invoice Total Date Date Room;0:0:0 0:16:360 1:38:0
+500;50D,170L,250D;j;of Department Customer|Department|Invoice|Room Department Phone Room Schedule the 12 of Phone International Phone a Administration Customer;0:0:0 0:23:170 0:34:240 0:42:284 1:69:0
+500;380L,470D;l;Room|kg of No.|Street Meeting Customer Invoice Customer Department kg Invoice 3.50 Total is Date the Street|Schedule 12 Name 12 Total Invoice Total Room Department is 12 of Street;0:0:0 0:5:380 0:15:433 1:22:0 2:101:0 2:108:380 3:125:0
+500;70D;l;|Administration Date Schedule kg Room of Invoice Customer 1,234.56 (125) 1,234.56 Invoice (125) of;0:1:0 1:73:0
+500;130R,490C;l;Phone No.|Customer (125)|Date a 12 is (125) a Customer Customer Date the Room 3.50 $9.99 is Schedule 1,234.56 Invoice Sales a;0:0:0 0:10:63 0:25:167 1:78:0
+500;130R,280R;j;Customer 3.50 Name|International Administration|$9.99 (125) Schedule 3.50 Total is Total 1,234.56 Office kg No. Total Total Office No. the Sales 1,234.56;0:0:0 0:19:127 0:48:331 1:74:0
+500;270D;l;3.50 the|International Sales;0:0:0 0:9:160
+500;410L;j;of Street|is Date the (125) Customer Schedule is International Total Total Sales Room 1,234.56 Date Administration Department a $9.99 Total Street 3.50 Street Department;0:0:0 0:10:410 1:22:0 2:100:0
+500;150R;j;Total Department 1,234.56|Name;0:0:0 0:26:189
+500;170R,480R;l;of|3.50|Total kg;0:0:0 0:3:144 0:8:433
+500;70C;j;|1,234.56 Date Invoice Total a No. (125) Meeting 3.50 $9.99 No. Invoice Total Schedule Date Street 12 1,234.56 kg;0:1:0 1:78:0
+500;290D;c;Sales Name|Office a the Date (125) 3.50 Room Office Office Department Schedule;0:0:0 0:11:86
+500;330R;j;|Office;0:1:295

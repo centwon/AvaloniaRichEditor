@@ -12,7 +12,7 @@ using Xunit;
 
 namespace AvaloniaRichEditor.Tests;
 
-/// <summary>The behaviour changes of 1.5.0 (docs/audit-2026-12-23.md, section 7). Each failed before its change; the ones
+/// <summary>The behaviour changes of 1.5.0. Each failed before its change; the ones
 /// marked "Control" hold what was to stay as it was.</summary>
 public class Release15BehaviourTests
 {
@@ -158,6 +158,27 @@ public class Release15BehaviourTests
         using var h = InteractionHost.Create(new RichEditor { Document = Doc(outer, P("below")) });
         Assert.True(h.Editor.InsertTableColumn(inner, 1));
         Assert.Equal(200, inner.ColumnWidths.Sum(), 3);
+    }
+
+    // They narrowed without end: after some fifty columns none could be seen or clicked. 20 px is as far as dragging goes.
+    [AvaloniaFact]
+    public void AddingColumns_NarrowsNoneBelow20()
+    {
+        var tb = Table(1, 2);
+        var thin = Table(1, 2);
+        using var h = InteractionHost.Create(new RichEditor { Document = Doc(tb, P("mid"), thin, P("below")) });
+        double room = h.Editor.ContentLayoutWidth - 20;
+        tb.ColumnWidths[0] = room - 30; tb.ColumnWidths[1] = 30;
+        for (int i = 0; i < 60; i++)
+        {
+            h.Editor.InsertTableColumn(tb, 2);
+            Assert.All(tb.ColumnWidths, w => Assert.InRange(w, 20 - 1e-9, room));
+            Assert.Equal(Math.Max(room, 20 * tb.Columns), tb.ColumnWidths.Sum(), 3); // the wider ones make the room while there is any
+        }
+        // One narrower already, as a file may say, stays as it is.
+        thin.ColumnWidths[0] = room - 5; thin.ColumnWidths[1] = 5;
+        h.Editor.InsertTableColumn(thin, 2);
+        Assert.Equal((5.0, room), (thin.ColumnWidths[1], Math.Round(thin.ColumnWidths.Sum(), 6)));
     }
 
     // Control: a table with room grows by its new column, and one already wider than the text is not pulled in further than

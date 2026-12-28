@@ -21,8 +21,13 @@ public partial class RichEditor
         return CapToPage(w, h);
     }
 
-    private (double w, double h) CapToPage(double w, double h)
-        => IsPaged && PaperContentHeight is var page and > 0 && h > page ? (w * page / h, page) : (w, h);
+    // `line`: the paragraph a picture stands in as a character. Where that begins a cell the page has to have room for the
+    // padding above it too, which cut off the foot of a picture as high as the page.
+    private (double w, double h) CapToPage(double w, double h, Paragraph? line = null)
+    {
+        double page = PaperContentHeight - (line?.Parent is TableCell ? 2 * CellInset : 0);
+        return IsPaged && page > 0 && h > page ? (w * page / h, page) : (w, h);
+    }
 
     // ---- drawing pictures at the size they are drawn -------------------------------------------------
     // The renderer used to draw the model's Image, whose getter decodes at SOURCE size and keeps the bitmap on
@@ -123,8 +128,7 @@ public partial class RichEditor
         if (rawBytes == null) return image()?.Size;
         try
         {
-            using var ms = new System.IO.MemoryStream(rawBytes);
-            using var bmp = new Avalonia.Media.Imaging.Bitmap(ms);
+            using var bmp = ImageInfo.Decode(rawBytes); // bounded: see ImageInfo.MaxDecodePixels
             return bmp.Size;
         }
         catch (Exception ex) { RichEditorDiagnostics.Report(ex); return null; }
@@ -148,8 +152,8 @@ public partial class RichEditor
         // reach neither ResetCaretBlink nor any other re-measuring path (the resize DRAG does — see
         // OnPointerReleased), so the ScrollViewer kept the old extent: a picture reset to natural size
         // could grow past the bottom of the scrollable range.
-        InvalidateMeasure();
         InvalidateVisual();
+        NotifyStatus(); // remeasures, and the toolbar's Undo comes on
     }
 
     // The size a preset scales from: the declared one, a side not declared following the picture's proportions — taken
@@ -171,8 +175,8 @@ public partial class RichEditor
         PushUndo();
         img.Width = Math.Max(1, baseW * factor);
         img.Height = Math.Max(1, baseH * factor);
-        InvalidateMeasure(); // see ResetImageSize
         InvalidateVisual();
+        NotifyStatus(); // see ResetImageSize
     }
 
     // Edits a picture's accessibility description (HTML `alt`). Backported from the WinUI peer, where
@@ -180,7 +184,7 @@ public partial class RichEditor
     // JSON/.flow and HTML, so a document that carries it keeps carrying it.
     //
     // Exactly one of the two is non-null: the caller is a menu built for a block image or for an inline
-    // one. AltText affects neither layout nor rendering, so nothing is invalidated here.
+    // one. AltText affects neither layout nor rendering, so nothing is repainted here.
     private async Task EditImageAltTextAsync(ImageBlock? block, InlineImage? inline)
     {
         if (IsReadOnly || (block == null && inline == null)) return;
@@ -200,12 +204,14 @@ public partial class RichEditor
         PushUndo();
         if (block != null) block.AltText = alt;
         else inline!.AltText = alt;
+        NotifyStatus(); // the toolbar's Undo
     }
 
     // "그림 바꾸기" once the file is read. The new picture goes in at the width of the old one and in its own shape: in a box
     // with the old height too, one of another shape was drawn stretched. A side not declared follows the picture as ever.
     internal void ReplacePicture(ImageBlock? block, InlineImage? inline, byte[] bytes)
     {
+        bytes = ImageInfo.Upright(bytes);
         var (nw, nh) = ImageInfo.GetPixelSize(bytes);
         double Height(double w, double h) => w > 0 && h > 0 && nw > 0 && nh > 0 ? Math.Max(1, w * nh / nw) : h;
         PushUndo();
@@ -219,11 +225,11 @@ public partial class RichEditor
         {
             inline.SetImageData(bytes, ImageMime.Detect(bytes));
             if (inline.Width > 0 && inline.Height > 0)
-                (inline.Width, inline.Height) = CapToPage(inline.Width, Height(inline.Width, inline.Height));
+                (inline.Width, inline.Height) = CapToPage(inline.Width, Height(inline.Width, inline.Height), inline.Parent as Paragraph);
         }
         // A picture shown at its natural size (no Width/Height) takes the new one's: the layout height changes.
-        InvalidateMeasure();
         InvalidateVisual();
+        NotifyStatus(); // see ResetImageSize
     }
 
     private async Task ReplaceImageAsync(ImageBlock img)
@@ -285,7 +291,7 @@ public partial class RichEditor
         double avail = p != null && FindCell(p) is { } loc ? CellContentWidth(loc.tb, loc.r, loc.c) - CellParaLeft(p)
             : Bounds.Width > 60 ? ContentLayoutWidth - 40 : 600; // not laid out yet: the same fallback the table sizing uses
         double maxW = Math.Max(40, Math.Min(avail, 240));
-        return w > maxW ? CapToPage(maxW, h * maxW / w) : CapToPage(w, h);
+        return w > maxW ? CapToPage(maxW, h * maxW / w, p) : CapToPage(w, h, p);
     }
 
     // HWP-style "글자처럼 취급" (treat as character): demote a block image into an InlineImage in the paragraph next to
@@ -349,7 +355,7 @@ public partial class RichEditor
         var ib = new ImageBlock { Width = im.Width, Height = im.Height, AltText = im.AltText };
         if (im.RawBytes != null) ib.SetImageData(im.RawBytes, im.MimeType, im.CachedBitmap);
         else ib.Image = im.Image;
-        RemoveInlineImageCharacter(p, im);
+        RemoveInlineCharacter(p, im);
         list.Insert(idx + 1, ib);
         UpdateParents(Document);
         _selectedInline = null;
@@ -363,7 +369,7 @@ public partial class RichEditor
         if (Document == null) return;
         int off = OffsetOfInline(p, img);
         PushUndo();
-        RemoveInlineImageCharacter(p, img);
+        RemoveInlineCharacter(p, img);
         if (_selectedInline is { } s && ReferenceEquals(s.img, img)) _selectedInline = null;
         UpdateParents(Document);
         _caretPosition = new TextPointer(p, off);
@@ -373,13 +379,13 @@ public partial class RichEditor
         InvalidateVisual();
     }
 
-    // Takes a picture's one character out of its paragraph, pulling back the caret and selection ends that were
-    // past it. They kept their offsets, so the caret after a trailing picture sat one past the paragraph's end and
-    // the next keys went nowhere.
-    internal void RemoveInlineImageCharacter(Paragraph p, InlineImage img)
+    // Takes the one character of a picture or an inline table out of its paragraph, pulling back the caret and selection
+    // ends that were past it. They kept their offsets, so the caret after a trailing picture sat one past the paragraph's
+    // end and the next keys went nowhere, or to the paragraph's start.
+    internal void RemoveInlineCharacter(Paragraph p, Inline obj)
     {
-        int off = OffsetOfInline(p, img);
-        p.Inlines.Remove(img);
+        int off = OffsetOfInline(p, obj);
+        p.Inlines.Remove(obj);
         if (p.Inlines.Count == 0) p.Inlines.Add(new Run { Text = "", Parent = p });
         TextRange.CoalesceRuns(p);
         TextPointer Back(TextPointer t) => ReferenceEquals(t.Paragraph, p) && t.Offset > off ? new TextPointer(p, t.Offset - 1) : t;
@@ -396,8 +402,8 @@ public partial class RichEditor
         PushUndo();
         img.Width = w;
         img.Height = h;
-        InvalidateMeasure(); // see ResetImageSize — a taller inline image grows its line box
         InvalidateVisual();
+        NotifyStatus(); // see ResetImageSize — a taller inline image grows its line box
     }
 
     // Scales the display size by a factor relative to the CURRENT size (so presets compound),
@@ -410,8 +416,8 @@ public partial class RichEditor
         PushUndo();
         img.Width = Math.Max(1, baseW * factor);
         img.Height = Math.Max(1, baseH * factor);
-        InvalidateMeasure(); // see ResetImageSize
         InvalidateVisual();
+        NotifyStatus(); // see ResetImageSize
     }
 
     private async Task ReplaceInlineImageAsync(InlineImage img)

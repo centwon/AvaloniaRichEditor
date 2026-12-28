@@ -117,6 +117,29 @@ public class RtfPageChromeTests
         }
     }
 
+    // The band's text stands on either side of its number. What came after \chpgn was dropped, a company's name with it, where
+    // a PAGE field's was kept; only a separator belongs to the number.
+    [Theory]
+    [InlineData(@"\chpgn  Contoso Ltd", "Contoso Ltd")]
+    [InlineData(@"Report \chpgn  Contoso Ltd", "Report Contoso Ltd")]
+    [InlineData(@"Page \chpgn  of {\field{\*\fldinst NUMPAGES}{\fldrslt 9}}\tab Contoso", "Page Contoso")]
+    [InlineData(@"\chpgn\tab Contoso\tab {\field{\*\fldinst NUMPAGES}{\fldrslt 9}}", "Contoso")]
+    [InlineData(@"\chpgn {\b 2026}", "2026")]
+    [InlineData(@"- \chpgn  -", "-")] // control, and the rest
+    [InlineData(@"Page \chpgn .", "Page")]
+    [InlineData(@"Confidential\tab \chpgn / {\field{\*\fldinst NUMPAGES}{\fldrslt }}", "Confidential")] // this writer's
+    [InlineData(@"\chpgn", null)]
+    public void WhatFollowsThePageNumber_IsTheFootersText(string band, string? footer)
+    {
+        var ps = RtfDocumentFormatter.Parse(@"{\rtf1\ansi{\footer\pard " + band + @"\par}\pard Body\par}").PageSetup!;
+        Assert.Equal((footer, true), (ps.Footer, ps.ShowPageNumbers));
+        Assert.Equal(footer, RtfDocumentFormatter.Parse(RtfDocumentFormatter.Write(Doc(ps))).PageSetup!.Footer);
+    }
+
+    [Fact]
+    public void WhatFollowsThePageNumberInAHeader_IsItsText()
+        => Assert.Equal("Report 2026", RtfDocumentFormatter.Parse(@"{\rtf1\ansi{\header\pard Report \chpgn  2026\par}\pard Body\par}").PageSetup!.Header);
+
     // ---- paper size ----------------------------------------------------------------------------
 
     // Round 6 wrote the header/footer half of the page setup and left the paper out entirely: nothing

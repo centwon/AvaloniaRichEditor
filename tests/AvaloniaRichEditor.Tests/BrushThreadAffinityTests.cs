@@ -14,7 +14,7 @@ namespace AvaloniaRichEditor.Tests;
 // affinity — whichever thread runs the static initializer owns them — so one shared instance throws
 // "the calling thread cannot access this object" the moment a second UI thread paints with it. The
 // immutable forms (ImmutableSolidColorBrush / ImmutablePen) have no affinity, which is why the document
-// model already uses them (CLAUDE.md rule #8).
+// model already uses them.
 //
 // Two shapes qualify as shared, and both had real offenders: `static readonly` fields (three in the
 // toolbar, one in the editor) and STYLED PROPERTY DEFAULTS, which are a single object handed to every

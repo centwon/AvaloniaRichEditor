@@ -132,4 +132,73 @@ public class RtfRoundTripTests
         var img = RoundTrip(doc).Blocks.OfType<ImageBlock>().Single();
         Assert.Equal(bytes, img.RawBytes);
     }
+
+    // A link is drawn underlined whatever its run says, so \ul goes out for the others and came back as the text's own: with the
+    // link taken off, it stayed.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void RoundTrip_ALinksUnderline_IsItsOwnOrNone(bool underline, bool strike)
+    {
+        static Run R(string text, bool ul, bool st, string? link) => new() { Text = text, TextDecorations = RunDecorations.Make(ul, st), NavigateUri = link };
+        var doc = TestHelpers.Doc(TestHelpers.Para(R("a", true, false, null), R("link", underline, strike, "https://a.example/"), R("b", true, false, null),
+            R("other", !underline, false, "https://b.example/")));
+        Assert.Contains(@"{\ul" + (strike ? @"\strike" : "") + @"\fs20 link}", RtfDocumentFormatter.Write(doc)); // to other programs as it was
+        for (int i = 0; i < 2; i++)
+        {
+            doc = RoundTrip(doc);
+            Assert.Equal($"a:True,link:{underline},b:True,other:{!underline}", string.Join(",", ((Paragraph)doc.Blocks[0]).Inlines.OfType<Run>()
+                .Select(r => r.Text + ":" + RunDecorations.Has(r.TextDecorations, TextDecorationLocation.Underline))));
+            Assert.Equal(strike, RunDecorations.Has(((Run)((Paragraph)doc.Blocks[0]).Inlines[1]).TextDecorations, TextDecorationLocation.Strikethrough));
+        }
+    }
+
+    // A twip is a fifteenth of a pixel: a column dragged to 100.7 came back as 100.66666666666667.
+    [Fact]
+    public void RoundTrip_ColumnWidths_AreExact()
+    {
+        static TableBlock Table(params double[] widths)
+        {
+            var t = new TableBlock(2, widths.Length);
+            t.ColumnWidths.Clear();
+            t.ColumnWidths.AddRange(widths);
+            return t;
+        }
+        double[] outer = { 100.7, 33.333333333333336, 250 }, merged = { 80.123456789, 0.5, 70.01 }, inner = { 41.3, 12.9 }, inline = { 60.45 };
+        var top = Table(outer);
+        top.Cells[0][0].Blocks.Add(Table(inner));
+        top.Cells[1][2].Blocks.Clear();
+        top.Cells[1][2].Blocks.Add(Table(inner.Reverse().ToArray()));
+        var second = Table(merged);
+        second.MergeCells(0, 0, 0, 1);
+        second.Indent = 20;
+        var doc = TestHelpers.Doc(top, TestHelpers.Para(new Run { Text = "x" }, new InlineTable { Table = Table(inline) }), second);
+        for (int i = 0; i < 2; i++)
+        {
+            doc = RoundTrip(doc);
+            var tables = doc.Blocks.OfType<TableBlock>().ToList();
+            Assert.Equal(new[] { outer, merged }, tables.Select(t => t.ColumnWidths.ToArray()));
+            Assert.Equal(new[] { inner, inner.Reverse().ToArray() }, new[] { tables[0].Cells[0][0], tables[0].Cells[1][2] }.Select(c => c.Blocks.OfType<TableBlock>().Single().ColumnWidths.ToArray()));
+            Assert.Equal(inline, doc.Blocks.OfType<Paragraph>().SelectMany(p => p.Inlines).OfType<InlineTable>().Single().Table.ColumnWidths.ToArray());
+        }
+        Assert.DoesNotContain(@"\arcw", RtfDocumentFormatter.Write(TestHelpers.Doc(Table(100, 2 / 15.0, 33.4)))); // what twips can say
+    }
+
+    // The grid is what the file is laid out by: exact widths that are not its own (a column added by another program) are not taken.
+    [Theory]
+    [InlineData("100.7 50", 100.66666666666667)] // of two columns
+    [InlineData("180.7", 100.66666666666667)] // of a table drawn wider
+    [InlineData("NaN", 100.66666666666667)]
+    [InlineData("1e999", 100.66666666666667)]
+    [InlineData("", 100.66666666666667)]
+    [InlineData("x", 100.66666666666667)]
+    [InlineData("100.7", 100.7)] // control
+    public void ExactColumnWidths_ThatAreNotTheGrids_AreNotTaken(string widths, double width)
+    {
+        var doc = RtfDocumentFormatter.Parse(@"{\rtf1\ansi\trowd\cellx1510\pard\intbl {\*\arcw " + widths + @"}a\cell\row\pard b\par\trowd\cellx1510\pard\intbl c\cell\row}");
+        Assert.Equal(new[] { width, 100.66666666666667 }, doc.Blocks.OfType<TableBlock>().Select(t => t.ColumnWidths.Single()));
+        Assert.Equal("a", Text(doc.Blocks.OfType<TableBlock>().First().Cells[0][0].Para));
+    }
 }

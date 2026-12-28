@@ -124,7 +124,7 @@ public class Release13AuditTests
 
     // ---- tab-separated text pasted as a table ---------------------------------------------------------------
 
-    // Every other importer bounds the table it builds (TableBlock.ImportColumns, round 35); the clipboard's
+    // Every other importer bounds the table it builds (ImportCellBudget, round 35); the clipboard's
     // tab-separated text made rows x widest-row cells with no bound, so one line of tabs over many short lines
     // multiplied into millions of cells from a few hundred KB of plain text.
     [AvaloniaFact]

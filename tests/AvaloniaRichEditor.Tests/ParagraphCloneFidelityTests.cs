@@ -42,6 +42,7 @@ public class ParagraphCloneFidelityTests
         if (p.PropertyType == typeof(int)) return 4;
         if (p.PropertyType == typeof(bool)) return true;
         if (p.PropertyType == typeof(string)) return "x";
+        if (p.PropertyType == typeof(System.Collections.Generic.IReadOnlyList<TabStop>)) return new[] { new TabStop(17.5, TabAlignment.Right) };
         if (p.PropertyType == typeof(IBrush)) return Brushes.Fuchsia;
         if (typeof(IBrush).IsAssignableFrom(p.PropertyType)) return Brushes.Fuchsia;
         if (p.PropertyType.IsEnum) return Enum.GetValues(p.PropertyType).Cast<object>().Last();

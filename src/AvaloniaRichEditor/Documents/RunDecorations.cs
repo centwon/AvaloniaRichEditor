@@ -4,7 +4,7 @@ namespace AvaloniaRichEditor.Documents;
 
 // A run's underline / strikethrough, read and built in one place. The readers and writers (JSON, HTML, RTF) and
 // TextRange each carried their own copy of both (dedup, 2026-11-02). Model objects: Make runs on the UI thread,
-// where its callers already are (CLAUDE.md rule 8).
+// where its callers already are.
 internal static class RunDecorations
 {
     internal static bool Has(TextDecorationCollection? decos, TextDecorationLocation loc)

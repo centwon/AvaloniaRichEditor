@@ -18,13 +18,27 @@ public partial class RichEditor  // doc comment lives on the primary declaration
 {
     private int _pasteGeneration;
 
-    /// <summary>Pastes from the system clipboard. Priority: internal rich → external HTML → plain text.</summary>
+    // Where a paste goes, whoever asks for it: the menu's and a host's left a picture or inline table held selected, as the
+    // keys do not, and the next Backspace took that instead of the pasted text.
+    private void PrepareToPaste()
+    {
+        DismissBlockCaret();
+        EnsureCaret();
+        if (!HasBlockSelection) return;
+        _selectedBlock = null;
+        _selectedInline = null;
+        _selectedInlineTable = null;
+        InvalidateVisual();
+    }
+
+    /// <summary>Pastes from the system clipboard. Priority: what was copied in this editor → RTF → HTML → a picture →
+    /// text in tab-separated columns, as a table → plain text.</summary>
     public async Task PasteFromClipboardAsync()
     {
         if (Document == null || IsReadOnly) return;
         var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
         if (clipboard == null) return;
-        DismissBlockCaret();
+        PrepareToPaste();
         // Every await below can outlast a change of document, read-only switch, or a newer paste (a pasted
         // page's pictures download for up to 5 s); stale pastes must not mutate the document out of order.
         var pasteInto = Document;
@@ -58,7 +72,15 @@ public partial class RichEditor  // doc comment lives on the primary declaration
             if (_internalClipboardBlocks != null)
                 InsertBlocks(new System.Collections.Generic.List<Block>(incoming.Blocks));
             else
-                InsertInlines(((Paragraph)incoming.Blocks[0]).Inlines);
+            {
+                var pasted = (Paragraph)incoming.Blocks[0];
+                InsertInlines(pasted.Inlines);
+                // Part of a line brings no paragraph format along, but its tabs are nothing without their stops: a line that
+                // was empty takes them, unless it has its own.
+                if (_internalClipboardTabStops is { Count: > 0 } stops && BuildPlain(pasted).Contains('\t')
+                    && _caretPosition.Paragraph is { TabStops.Count: 0 } into && GetParagraphLength(into) == GetParagraphLength(pasted))
+                    into.TabStops = stops;
+            }
             ResetCaretBlink(); // caret sits at the end of the pasted content — scroll it into view
             return;
         }
@@ -157,7 +179,8 @@ public partial class RichEditor  // doc comment lives on the primary declaration
             else if (clipBytes != null)
             {
                 clipImage.Dispose();
-                InsertImageBytes(clipBytes, meta?.W ?? 0, meta?.H ?? 0, pushUndo: false); // keep the original encoding
+                // Our own picture (it has the meta) goes back as it was; one from elsewhere comes in.
+                InsertImageBytes(meta == null ? ImageInfo.Upright(clipBytes) : clipBytes, meta?.W ?? 0, meta?.H ?? 0, pushUndo: false); // keep the original encoding
             }
             else
             {
@@ -239,7 +262,7 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         if (Document == null || IsReadOnly) return;
         var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
         if (clipboard == null) return;
-        DismissBlockCaret();
+        PrepareToPaste();
         var pasteInto = Document;
         int pasteGen = ++_pasteGeneration;
         string? text = null;
@@ -280,15 +303,6 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         // The rows are the lines; another break character inside a field is a line break in that cell.
         for (int i = 0; i < lines.Count; i++) lines[i] = NormalizeLineBreaks(lines[i]);
 
-        // The bounds every other importer applies (round 35), cut as the WinUI control cuts them: columns to
-        // 1,000 first, then rows to what 250,000 cells leave (2026-12-03 — cutting the columns by the row count made a
-        // different shape, and filling cells added rows with no bound).
-        int cols = 1;
-        foreach (var l in lines) cols = Math.Max(cols, l.Split('\t').Length);
-        cols = Math.Min(cols, TableBlock.MaxImportColumns);
-        int rows = Math.Min(lines.Count, TableBlock.MaxImportCells / cols);
-        if (rows < lines.Count) lines.RemoveRange(rows, lines.Count - rows);
-
         // When pasting inside a table (either with a cell block selected or the caret in a cell), fill the
         // existing table's cells starting at the target anchor cell (growing rows at the bottom if needed)
         // rather than nesting a new table inside the cell.
@@ -320,7 +334,8 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         }
 
         // The constructor builds Cells/ColumnWidths/span grids consistently; just fill the cells'
-        // text in place (rebuilding Cells alone would desync the span grids).
+        // text in place (rebuilding Cells alone would desync the span grids). Within the bounds every other importer applies.
+        int cols = new ImportCellBudget().Columns(lines.Count, lines.Max(ValuesIn), lines.Sum(l => (long)ValuesIn(l)));
         var tb = new TableBlock(lines.Count, cols);
         for (int r = 0; r < lines.Count; r++)
         {
@@ -331,16 +346,19 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         InsertBlockAtCaret(tb);
     }
 
+    private static int ValuesIn(string line) => line.Count(c => c == '\t') + 1;
+
     private void FillTableCellsFromTsv(TableBlock tb, int startRow, int startCol, List<string> lines)
     {
         var (r0, c0) = tb.AnchorOf(startRow, startCol);
         Paragraph? lastPara = null;
         int r = r0;
-        // Rows are added within the cell bound only; the lines past it are dropped (as the WinUI control).
-        int maxRows = Math.Max(tb.Rows, TableBlock.MaxImportCells / Math.Max(1, tb.Columns));
-        for (int li = 0; li < lines.Count && r < maxRows; li++)
+        // As many rows as the lines take; short lines to a wide table within the bound of ImportCellBudget, and the lines
+        // past it are dropped (as the WinUI control).
+        long room = (TableBlock.MaxImportCells + 2 * lines.Sum(l => (long)ValuesIn(l))) / Math.Max(1, tb.Columns);
+        tb.AppendRows((int)Math.Min(room, r0 + lines.Count - tb.Rows));
+        for (int li = 0; li < lines.Count && r < tb.Rows; li++)
         {
-            while (r >= tb.Rows) tb.InsertRow(tb.Rows);
             var parts = lines[li].Split('\t');
             int c = c0;
             for (int pi = 0; pi < parts.Length && c < tb.Columns; pi++)
@@ -417,6 +435,7 @@ public partial class RichEditor  // doc comment lives on the primary declaration
             _caretPosition = at;
             CollapseSelectionToCaret();
         }
+        bool first = true; // one drop, one undo step
         foreach (var path in paths)
         {
             if (string.IsNullOrEmpty(path)) continue;
@@ -425,7 +444,7 @@ public partial class RichEditor  // doc comment lives on the primary declaration
                 // Bounded as a package's pictures are: a dropped multi-gigabyte file was read whole before the
                 // decoder could refuse it.
                 if (new System.IO.FileInfo(path).Length > DocumentPackage.MaxPictureBytes) continue;
-                InsertImageBytes(System.IO.File.ReadAllBytes(path));
+                if (InsertImageBytes(ImageInfo.Upright(System.IO.File.ReadAllBytes(path)), 0, 0, pushUndo: first)) first = false;
             }
             catch (Exception ex) { RichEditorDiagnostics.Report(ex); }
         }
@@ -434,23 +453,24 @@ public partial class RichEditor  // doc comment lives on the primary declaration
     /// <summary>Inserts an image from its original encoded bytes (JPEG/PNG/...), keeping them as
     /// the document's data (<see cref="ImageBlock.RawBytes"/>) so saving never re-encodes. Prefer
     /// this over <see cref="InsertImage"/> when the encoded bytes are available. Oversized images
-    /// are downscaled once here (PNG); later drag-handle resizes only change Width/Height.</summary>
-    public void InsertImageBytes(byte[] bytes) => InsertImageBytes(bytes, 0, 0);
+    /// are downscaled once here (PNG); later drag-handle resizes only change Width/Height. A photograph its
+    /// camera says to turn (EXIF) is turned here, and encoded again.</summary>
+    public void InsertImageBytes(byte[] bytes) => InsertImageBytes(ImageInfo.Upright(bytes), 0, 0);
 
     /// <summary>Inserts an image as its own block at the caret, from its encoded bytes; the same as
     /// <see cref="InsertImageBytes(byte[])"/>, with the image's MIME type when the host knows it (else it is read from
     /// the bytes). The name and signature the WinUI control has.</summary>
-    public void InsertImageBlock(byte[] bytes, string? mimeType = null) => InsertImageBytes(bytes, 0, 0, mimeType: mimeType);
+    public void InsertImageBlock(byte[] bytes, string? mimeType = null) => InsertImageBytes(ImageInfo.Upright(bytes), 0, 0, mimeType: mimeType);
 
     // Core insert with an optional display size (used by paste to restore the copied image's size;
     // 0 = natural size). `pushUndo` false: the caller has taken the checkpoint (paste, which deletes the
-    // selection in the same step).
-    private void InsertImageBytes(byte[] bytes, double displayW, double displayH, bool pushUndo = true, string? mimeType = null)
+    // selection in the same step). False when nothing went in, and no checkpoint was taken.
+    private bool InsertImageBytes(byte[] bytes, double displayW, double displayH, bool pushUndo = true, string? mimeType = null)
     {
-        if (Document == null || IsReadOnly || !AllowImages) return;
+        if (Document == null || IsReadOnly || !AllowImages) return false;
         Avalonia.Media.Imaging.Bitmap bmp;
         try { bmp = ImageInfo.Decode(bytes); } // bounded: see ImageInfo.MaxDecodePixels
-        catch (Exception ex) { RichEditorDiagnostics.Report(ex); return; }
+        catch (Exception ex) { RichEditorDiagnostics.Report(ex); return false; }
 
         Avalonia.Media.Imaging.Bitmap? scaled = null;
         ImageBlock ib;
@@ -481,6 +501,7 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         if (pushUndo) PushUndo();
         InsertBlockAtCaret(ib);
         InvalidateVisual();
+        return true;
     }
 
     // Scales an image down to fit within maxW x maxH (keeping aspect ratio).
@@ -840,22 +861,43 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         return InBlocks(d.Blocks);
     }
 
-    // Strips the Windows CF_HTML ("HTML Format") header/fragment markers down to the markup.
-    // (internal for test coverage — CF_HTML stripping is a documented Windows-specific pitfall.)
+    // The copied part of Windows' CF_HTML ("HTML Format"): between its two comments, or where the header says.
+    // (internal for test coverage — CF_HTML stripping is a documented Windows-specific pitfall.) The same as the WinUI control.
     internal static string ExtractHtmlFragment(string raw)
     {
-        const string startTag = "<!--StartFragment-->";
-        const string endTag = "<!--EndFragment-->";
-        int sf = raw.IndexOf(startTag, StringComparison.OrdinalIgnoreCase);
-        int ef = raw.IndexOf(endTag, StringComparison.OrdinalIgnoreCase);
-        if (sf >= 0 && ef > sf)
-            return raw.Substring(sf + startTag.Length, ef - (sf + startTag.Length));
+        const string startMark = "<!--StartFragment-->", endMark = "<!--EndFragment-->";
+        raw = raw.TrimEnd('\0');
+        // The first and the LAST: a page keeps the comments of what was once pasted into it.
+        int from = raw.IndexOf(startMark, StringComparison.OrdinalIgnoreCase), to = raw.LastIndexOf(endMark, StringComparison.OrdinalIgnoreCase);
+        bool marked = from >= 0 && to >= from + startMark.Length;
+        if (marked) from += startMark.Length;
 
-        if (raw.StartsWith("Version:", StringComparison.OrdinalIgnoreCase))
-        {
-            int lt = raw.IndexOf('<');
-            if (lt >= 0) return raw.Substring(lt);
-        }
-        return raw;
+        if (!raw.StartsWith("Version:", StringComparison.OrdinalIgnoreCase)) return marked ? raw[from..to] : raw;
+        int markup = raw.IndexOf('<');
+        if (markup < 0) return ""; // a header and nothing else
+
+        // The header wins when what it states holds the comments (which are then the page's own); the comments when it does not:
+        // programs that count letters for bytes state a place inside or before the text.
+        int start = CharAt(raw, HeaderNumber(raw.AsSpan(0, markup), "StartFragment:")), end = CharAt(raw, HeaderNumber(raw.AsSpan(0, markup), "EndFragment:"));
+        if (start >= markup && end >= start && (!marked || (start <= from && end >= to))) return raw[start..end];
+        return marked ? raw[from..to] : raw[markup..];
+    }
+
+    private static long HeaderNumber(ReadOnlySpan<char> header, string name)
+    {
+        int at = header.IndexOf(name, StringComparison.OrdinalIgnoreCase);
+        if (at < 0) return -1;
+        var rest = header[(at + name.Length)..];
+        int line = rest.IndexOfAny('\r', '\n');
+        return long.TryParse(line < 0 ? rest : rest[..line], System.Globalization.NumberStyles.AllowLeadingWhite | System.Globalization.NumberStyles.AllowTrailingWhite,
+            System.Globalization.CultureInfo.InvariantCulture, out long n) ? n : -1;
+    }
+
+    // Where in the string a place counted in UTF-8 bytes is, or -1 when it is outside or inside a character.
+    private static int CharAt(string s, long bytes)
+    {
+        int i = 0;
+        for (; bytes > 0 && i < s.Length; i++) bytes -= s[i] < 0x80 ? 1 : s[i] < 0x800 || char.IsSurrogate(s[i]) ? 2 : 3;
+        return bytes == 0 ? i : -1;
     }
 }

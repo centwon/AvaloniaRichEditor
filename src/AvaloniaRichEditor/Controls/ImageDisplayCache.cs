@@ -151,7 +151,7 @@ internal sealed class ImageDisplayCache
         try
         {
             var (natW, natH) = ImageInfo.GetPixelSize(rawBytes);
-            if (natW * natH > ImageInfo.MaxDecodePixels) return (null, true, false); // DecodeToWidth decodes whole first
+            if (ImageInfo.TooLargeToDecode(rawBytes)) return (null, true, false); // DecodeToWidth decodes whole first
             bool knownSize = natW > 0 && natH > 0;
             using var ms = new System.IO.MemoryStream(rawBytes);
             double s = knownSize ? Math.Max(boxW / natW, boxH / natH) : 1;

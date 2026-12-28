@@ -50,7 +50,7 @@ public class ReviewFixes20261101bTests
         Assert.Equal("ax\nyc", Para(ed, 0).Text());
     }
 
-    // CLAUDE.md rule 8: a reader's brushes are immutable (no thread affinity), as the JSON and RTF readers' are.
+    // A reader's brushes are immutable (no thread affinity), as the JSON and RTF readers' are.
     [AvaloniaTheory]
     [InlineData("color:#ff0000")]
     [InlineData("color:rgb(255, 0, 0)")]

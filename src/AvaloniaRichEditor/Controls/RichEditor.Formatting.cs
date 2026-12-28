@@ -81,6 +81,7 @@ public partial class RichEditor
     private void ToggleCharacterFormat(Func<Run, bool> has, Action<Run, bool> set, Func<Run, Paragraph, bool>? forced = null)
     {
         if (IsReadOnly || NotForTheHeldObject(text: true)) return;
+        EnsureCaret();
         var targets = ToggleTargets();
         if (forced != null && targets.Count > 0 && targets.All(x => forced(x.Run, x.Para))) return;
         bool allOn = targets.Count > 0 && targets.All(x => has(x.Run) || (forced?.Invoke(x.Run, x.Para) ?? false));
@@ -131,9 +132,7 @@ public partial class RichEditor
     {
         string plain = BuildPlain(p);
         int off = Math.Clamp(_caretPosition.Offset, 0, plain.Length);
-        static bool IsWord(char ch) => char.IsLetterOrDigit(ch) || ch == '_';
-        bool inWord = (off < plain.Length && IsWord(plain[off])) || (off > 0 && IsWord(plain[off - 1]));
-        return inWord ? WordBoundsAt(plain, off) : null;
+        return WordCharAt(plain, off) >= 0 ? WordBoundsAt(plain, off) : null;
     }
     /// <summary>Sets the font size of the current selection (or the caret run).</summary>
     public void SetFontSize(double size) { if (double.IsFinite(size) && size > 0) ApplyStyleToSelection(r => r.FontSize = size); }
@@ -189,9 +188,9 @@ public partial class RichEditor
     // is recorded — outdenting at 0 or re-picking the current alignment left an undo step that undid nothing.
     private void ApplyToSelectedParagraphs(Action<Paragraph> action, Func<Paragraph, bool>? unchanged = null)
     {
-        if (_caretPosition.Paragraph == null || IsReadOnly || NotForTheHeldObject()) return;
+        if (IsReadOnly || NoCaret() || NotForTheHeldObject()) return;
         var targets = SelectedParagraphsInOrder();
-        if (targets.Count == 0) targets = new List<Paragraph> { _caretPosition.Paragraph };
+        if (targets.Count == 0) targets = new List<Paragraph> { _caretPosition.Paragraph! };
         if (unchanged != null && targets.All(unchanged)) return;
         if (Document != null) PushUndo();
         foreach (var p in targets) action(p);
@@ -243,10 +242,10 @@ public partial class RichEditor
     /// kind, so it's discoverable as a "None" list-style pick.</summary>
     public void RemoveList()
     {
-        if (_caretPosition.Paragraph == null || Document == null || IsReadOnly || NotForTheHeldObject()) return;
+        if (Document == null || IsReadOnly || NoCaret() || NotForTheHeldObject()) return;
         // Any depth: clearing a list needs no block splicing, so cell paragraphs are cleared too.
         var targets = SelectedParagraphsInOrder();
-        if (targets.Count == 0) targets = new List<Paragraph> { _caretPosition.Paragraph };
+        if (targets.Count == 0) targets = new List<Paragraph> { _caretPosition.Paragraph! };
         // No list anywhere in it: no undo step that undoes nothing (see ApplyToSelectedParagraphs).
         if (targets.All(p => p.ListType == ListKind.None && p.ListMarker == ListMarkerStyle.Default && p.ListLevel == 0)) return;
         PushUndo();
@@ -277,13 +276,13 @@ public partial class RichEditor
 
     private void SetListType(ListKind kind, ListMarkerStyle? marker = null)
     {
-        if (_caretPosition.Paragraph == null || Document == null || IsReadOnly || NotForTheHeldObject()) return;
+        if (Document == null || IsReadOnly || NoCaret() || NotForTheHeldObject()) return;
         // A style pick on paragraphs that already are that list, with that marker and no hard line to split,
         // changes nothing: no undo step that undoes nothing.
         if (marker is { } m0)
         {
             var sel = SelectedParagraphsInOrder();
-            if (sel.Count == 0) sel = new List<Paragraph> { _caretPosition.Paragraph };
+            if (sel.Count == 0) sel = new List<Paragraph> { _caretPosition.Paragraph! };
             if (sel.All(p => p.ListType == kind && p.ListMarker == m0 && !p.Inlines.Any(i => i is Run r && r.Text?.Contains('\n') == true))) return;
         }
         PushUndo();
@@ -292,7 +291,7 @@ public partial class RichEditor
         // turns it on unless EVERY selected paragraph already has this kind (the caret's paragraph used to decide, so
         // a mixed selection could lose its bullets). Off clears the whole list state (ClearList), not just the kind.
         var selected = SelectedParagraphsInOrder();
-        if (selected.Count == 0) selected.Add(_caretPosition.Paragraph);
+        if (selected.Count == 0) selected.Add(_caretPosition.Paragraph!);
         bool turningOff = marker == null && selected.All(p => p.ListType == kind);
         void ApplyMarker(Paragraph par) { if (marker.HasValue) par.ListMarker = marker.Value; }
 
@@ -533,6 +532,7 @@ public partial class RichEditor
     {
         // A mixed selection is quoted whole; it is cleared only when every paragraph is quoted already — the WinUI
         // control's rule (1.4.0). The caret paragraph decided before, so a mixed selection ending in a quote was cleared.
+        EnsureCaret();
         if (_caretPosition.Paragraph is not { } cp) return;
         var targets = SelectedParagraphsInOrder();
         bool on = targets.Count == 0 ? !cp.IsQuote : !targets.All(p => p.IsQuote);
@@ -566,6 +566,7 @@ public partial class RichEditor
         // Keyboard shortcuts are blocked in OnKeyDown, but the public commands (ToggleBold etc.)
         // must not mutate a ReadOnly document either.
         if (IsReadOnly || NotForTheHeldObject(text: true)) return;
+        EnsureCaret();
         // A cell block styles every run of every selected cell, whole cells at a time — the linear
         // range would style only from the drag's offset in the first cell to its offset in the last.
         // A command that would change no run records nothing (TextRange.WouldChange): "no highlight" on text with
@@ -644,6 +645,7 @@ public partial class RichEditor
     internal void SetHyperlink(string? url, Run? targetRun)
     {
         if (Document == null || IsReadOnly || (targetRun == null && NotForTheHeldObject(text: true))) return;
+        EnsureCaret();
         if (_selectionStart.CompareTo(_selectionEnd) == 0 && SelectedCellsBlock() == null
             && ChangeLink(targetRun ?? CaretLinkRun(), url)) return;
         // The selection — or, with none and no link at the caret, the caret's word (at a word boundary: the text typed next), like every
@@ -717,6 +719,7 @@ public partial class RichEditor
     {
         url = DialogAddress(url);
         if (url.Length == 0) return;
+        EnsureCaret();
         // OK on the unchanged address with nothing selected is not an edit: it re-applied the same link to the caret's
         // word — an undo step that undid nothing, and a modified document.
         if (_selectionStart.CompareTo(_selectionEnd) == 0 && url == (targetRun?.NavigateUri ?? CaretLinkUri())) return;

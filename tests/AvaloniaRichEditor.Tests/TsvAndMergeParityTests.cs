@@ -35,23 +35,23 @@ public class TsvAndMergeParityTests
         return sb.ToString();
     }
 
-    // Columns are cut to 1,000 first, then rows to what 250,000 cells leave — the shape the WinUI control
-    // makes (this control cut the columns by the row count: 600 x 500 became 600 x 416).
-    [AvaloniaFact]
-    public void ANewTable_IsCutColumnsFirst_ThenRows()
+    // Columns are cut to 1,000 and nothing else is, as in the WinUI control (600 x 500 became 600 x 416, then 500 x 500).
+    [AvaloniaTheory]
+    [InlineData(600, 500, 500)]
+    [InlineData(300, 1100, 1000)]
+    public void ANewTable_IsCutToAThousandColumnsOnly(int rows, int columns, int kept)
     {
         var p = new Paragraph { Inlines = { new Run { Text = "" } } };
         var ed = new RichEditor { Document = new FlowDocument { Blocks = { p } } };
         Select(ed, p, 0, p, 0);
 
-        PasteTsv(ed, Grid(600, 500));
+        PasteTsv(ed, Grid(rows, columns));
 
         var tb = Assert.Single(ed.Document!.Blocks.OfType<TableBlock>());
-        Assert.Equal(500, tb.Rows);
-        Assert.Equal(500, tb.Columns);
+        Assert.Equal((rows, kept), (tb.Rows, tb.Columns));
     }
 
-    // Filling a table from inside a cell added a row for every line, with no bound.
+    // Filling a table from inside a cell added a row for every line, with no bound on what the lines do not fill.
     [AvaloniaFact]
     public void FillingCells_AddsRowsOnlyWithinTheCellBound()
     {
@@ -62,7 +62,7 @@ public class TsvAndMergeParityTests
 
         PasteTsv(ed, Grid(300, 2));
 
-        Assert.Equal(250, tb.Rows);
+        Assert.Equal(1 + (TableBlock.MaxImportCells + 2 * 600) / 1000, tb.Rows);
         Assert.Equal(1000, tb.Columns);
     }
 

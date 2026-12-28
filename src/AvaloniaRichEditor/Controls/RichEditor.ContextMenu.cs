@@ -4,6 +4,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Media;
@@ -187,7 +188,41 @@ public partial class RichEditor
                 new Setter(MenuItem.PaddingProperty, new Thickness(10, 2)),
             }
         });
+        // The theme's arrow, check and radio dot are drawn for its own, taller rows: here the arrow filled the row, and the
+        // check was cut at its right end. WinUI's sizes and its paler ink (user request, 2026-12-28). Max sizes, because
+        // the theme's template sets Width and Height, which a style does not override; opacity, to fit a light and a dark theme.
+        menu.Styles.Add(new Style(x => x.OfType<MenuItem>().Template().OfType<Path>().Name("PART_ChevronPath"))
+        {
+            Setters =
+            {
+                new Setter(MaxWidthProperty, 4.5),
+                new Setter(MaxHeightProperty, 9.0),
+                new Setter(OpacityProperty, 0.78),
+            }
+        });
+        menu.Styles.Add(new Style(x => ToggleMark(x).OfType<Path>())
+        {
+            Setters =
+            {
+                new Setter(Shape.StretchProperty, Stretch.Uniform),
+                new Setter(MaxWidthProperty, 9.0),
+                new Setter(MarginProperty, new Thickness(3, 0, 4, 0)), // the 16 of its column, so the text stays in line
+                new Setter(OpacityProperty, 0.62),
+            }
+        });
+        menu.Styles.Add(new Style(x => ToggleMark(x).OfType<Ellipse>())
+        {
+            Setters =
+            {
+                new Setter(MaxWidthProperty, 4.5),
+                new Setter(MaxHeightProperty, 4.5),
+                new Setter(OpacityProperty, 0.62),
+            }
+        });
         return menu;
+
+        static Selector ToggleMark(Selector? x)
+            => x.OfType<MenuItem>().Template().OfType<ContentControl>().Name("PART_ToggleIconPresenter").Descendant();
     }
 
     internal void CollapseSelectionToCaret()
@@ -667,6 +702,7 @@ public partial class RichEditor
                 PushUndo();
                 foreach (var cell in cells) cell.VerticalAlignment = va;
                 InvalidateVisual();
+                NotifyStatus(); // the toolbar's Undo
             });
         return Sub(Loc("CellVerticalAlign"),
             Opt("VAlignTop", CellVerticalAlignment.Top),
@@ -702,6 +738,7 @@ public partial class RichEditor
             PushUndo();
             foreach (var cell in targets) cell.Background = brush;
             InvalidateVisual();
+            NotifyStatus();
         }
         var grid = new Avalonia.Controls.Primitives.UniformGrid { Columns = 8 };
         foreach (var hex in RichEditorToolbar.Palette)
