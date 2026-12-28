@@ -59,6 +59,9 @@ public class TallRowPagesRenderTests
         }
     }
 
+    // The same font everywhere: the default is the system's, and in one with wide blanks a line leaves too little of a fill to count.
+    private static readonly FontFamily Inter = new("avares://Avalonia.Fonts.Inter/Assets#Inter");
+
     // Lines of blanks: nothing but the color is drawn.
     private static Paragraph Line(Colors colors, string what, double size = 14)
         => new() { Inlines = { new Run { Text = new string('\u00A0', 12), FontSize = size, Background = colors.Next(what) } } };
@@ -77,7 +80,7 @@ public class TallRowPagesRenderTests
         var ed = new RichEditor
         {
             ViewMode = RichEditorViewMode.Page, PageSize = RichEditorPageSize.A5,
-            ShowPageBoundaries = surface != Surface.PageViewWithoutPaper,
+            ShowPageBoundaries = surface != Surface.PageViewWithoutPaper, DefaultFontFamily = Inter,
         };
         var doc = new FlowDocument();
         doc.Blocks.Clear();
@@ -140,7 +143,7 @@ public class TallRowPagesRenderTests
         var pages = ColorRows(ed, surface);
         var wrong = new List<string>();
         // How high each line's color is with no pages (less where the next line's covers it).
-        var whole = new RichEditor { Document = ed.Document };
+        var whole = new RichEditor { Document = ed.Document, DefaultFontFamily = Inter };
         whole.Measure(new Size(700, double.PositiveInfinity));
         whole.Arrange(new Rect(0, 0, 700, whole.DesiredSize.Height));
         using var rtb = new RenderTargetBitmap(new PixelSize(700, (int)Math.Ceiling(whole.Bounds.Height)));
