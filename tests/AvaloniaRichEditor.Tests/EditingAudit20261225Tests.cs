@@ -845,6 +845,24 @@ public class EditingAudit20261225Tests
         }
     }
 
+    // Where it begins a cell the page has to have room for the padding above it too: as high as the page, it lost its foot.
+    [AvaloniaFact]
+    public void AnInlinePictureThatBeginsACell_FitsItsPage()
+    {
+        var icon = new InlineImage { Width = 200, Height = 100 }; icon.SetImageData(Png(200, 100), "image/png");
+        var table = new TableBlock(1, 1);
+        table.Cells[0][0].Para!.Inlines.Add(icon);
+        using var h = Host(P("a"), table);
+        h.Editor.ViewMode = RichEditorViewMode.Page;
+        h.Editor.PageSize = RichEditorPageSize.A5;
+        h.Render();
+        h.Editor.ReplacePicture(null, icon, Png(200, 2000));
+        h.Render();
+        double page = h.Editor.PaperContentHeight;
+        Assert.Contains(h.Editor.EnsurePageBreaks(), y => Math.Abs(y - (h.Editor.GetTableRect(table)!.Value.top)) < 0.01); // the row begins a page
+        Assert.InRange(icon.Height, page - 10.01, page - 5); // and the picture under the padding
+    }
+
     // Chrome's "Copy image" is one <img> beside the picture itself: unreadable, it took the selection away, put in nothing,
     // and what came with it was never tried.
     [AvaloniaTheory]

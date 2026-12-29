@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -100,6 +101,7 @@ public static class DocumentSerializer
                 MarginRight = Unless(ps.Margin.Right, PageSetup.DefaultMargin.Right),
                 MarginBottom = Unless(ps.Margin.Bottom, PageSetup.DefaultMargin.Bottom),
             };
+        if (document.DefaultTabStop > 0 && double.IsFinite(document.DefaultTabStop)) dto.DefaultTabStop = document.DefaultTabStop;
         return dto;
     }
 
@@ -205,6 +207,7 @@ public static class DocumentSerializer
                 ShowPageNumbers = psd.ShowPageNumbers,
                 Margin = ReadMargin(psd),
             };
+        if (dto?.DefaultTabStop > 0) doc.DefaultTabStop = dto.DefaultTabStop.Value;
         // Enforce the 32-level nesting cap in JSON/.flow just as HTML and RTF readers do.
         TableNesting.Flatten(doc.Blocks, TableNesting.Max);
         // Equal-format neighbours are joined here too, as the HTML and RTF readers already do: a file may split a
@@ -350,7 +353,13 @@ public static class DocumentSerializer
             Background = BrushToString(p.Background),
             Indent = Unless(p.Indent, 0),
             IsQuote = Unless(p.IsQuote, false),
-            ListLevel = Unless(p.ListLevel, 0)
+            ListLevel = Unless(p.ListLevel, 0),
+            TabStops = p.TabStops.Count == 0 ? null : p.TabStops.Select(t => new TabStopDto
+            {
+                Position = t.Position,
+                Align = t.Alignment == TabAlignment.Left ? null : t.Alignment.ToString(),
+                Leader = t.Leader == TabLeader.None ? null : t.Leader.ToString()
+            }).ToList()
         };
         foreach (var inline in p.Inlines)
         {
@@ -360,7 +369,7 @@ public static class DocumentSerializer
                     Type = null,
                     Text = r.Text,
                     Bold = Unless((int)r.FontWeight >= 600, false),
-                    Italic = Unless(r.FontStyle == FontStyle.Italic, false),
+                    Italic = Unless(r.FontStyle != FontStyle.Normal, false), // oblique too: the format has the one word
                     FontSize = Unless(r.FontSize, 10),
                     Foreground = BrushToString(r.Foreground),
                     Background = BrushToString(r.Background),
@@ -433,10 +442,11 @@ public static class DocumentSerializer
                 tb.RowHeights.Clear();
                 if (d.ColumnWidths != null) tb.ColumnWidths.AddRange(d.ColumnWidths);
                 if (d.RowHeights != null) tb.RowHeights.AddRange(d.RowHeights);
+                long own = 0; // the cells the file holds
                 if (d.Cells != null)
                     foreach (var rowD in d.Cells)
                     {
-                        if (tb.Cells.Count >= TableBlock.MaxImportCells) break;
+                        if (tb.Cells.Count >= TableBlock.ImportRows(int.MaxValue, own)) break; // rows with nothing in them
                         var row = new List<TableCell>();
                         if (rowD == null) { tb.Cells.Add(row); continue; }
                         foreach (var cd in rowD)
@@ -466,6 +476,7 @@ public static class DocumentSerializer
                                 cell.VerticalAlignment = va;
                             row.Add(cell);
                         }
+                        own += row.Count;
                         tb.Cells.Add(row);
                     }
                 tb.Rows = tb.Cells.Count;
@@ -473,11 +484,9 @@ public static class DocumentSerializer
                 // table has a cell — arrowing into an inline one threw out of the key handler (round 35).
                 if (tb.Rows == 0) return null;
                 // The declared width pads short rows, so it is allocated too — cap it. The widest row
-                // that really exists wins below, within the import bounds (TableBlock.ImportColumns).
+                // that really exists wins below, within the import bounds (ImportCellBudget).
                 int maxCols = Math.Clamp(d.Columns ?? 0, 1, MaxTableDimension);
                 foreach (var row in tb.Cells) if (row.Count > maxCols) maxCols = row.Count;
-                long own = 0;
-                foreach (var row in tb.Cells) own += row.Count;
                 tb.Columns = cells.Columns(tb.Rows, maxCols, own);
                 foreach (var row in tb.Cells)
                     if (row.Count > tb.Columns) row.RemoveRange(tb.Columns, row.Count - tb.Columns);
@@ -536,6 +545,10 @@ public static class DocumentSerializer
             ListMarker = TryEnum<ListMarkerStyle>(d.ListMarker, out var lm) ? lm : ListMarkerStyle.Default
         };
         if (TryEnum<TextAlignment>(d.TextAlignment, out var ta)) p.TextAlignment = ta;
+        if (d.TabStops != null)
+            p.TabStops = d.TabStops.Where(t => t != null).Select(t => new TabStop(t.Position, // null: JSON null in the list
+                TryEnum<TabAlignment>(t.Align, out var align) ? align : TabAlignment.Left,
+                TryEnum<TabLeader>(t.Leader, out var leader) ? leader : TabLeader.None)).ToArray();
         if (d.Inlines != null)
             foreach (var id in d.Inlines)
             {
@@ -658,6 +671,9 @@ public static class DocumentSerializer
     {
         if (imageRef != null && pool.TryGetValue(imageRef, out var pooled)) return pooled;
         var bytes = TryFromBase64(inlineBase64);
+        if (bytes == null && imageRef != null)
+            RichEditorDiagnostics.Report(new System.IO.InvalidDataException(
+                $"The document has no picture \"{imageRef}\", which it refers to: its place is left empty; saving drops what it was."));
         return bytes != null ? (bytes, ImageMime.Safe(mimeType ?? "image/png", bytes)) : null;
     }
 
@@ -699,6 +715,7 @@ internal class FlowDocumentDto
     // then writes them onto the runs once when it receives the document (HeadingStyle.Materialize) — the reader
     // leaves the model as it was saved. Older readers ignore it.
     public int? HeadingFormat { get; set; }
+    public double? DefaultTabStop { get; set; } // px between the default tab positions; absent = 48
 }
 
 // Enums are serialized as their names (matching the rest of the format), so unknown future values degrade
@@ -773,6 +790,16 @@ internal class BlockDto
     // single-paragraph DTO form for backward compatibility.
     public List<BlockDto>? Blocks { get; set; }
     public string? VAlign { get; set; } // cell vertical alignment; omitted when Top (the default)
+
+    // Paragraph again. Last because it came last (1.5.0): the fields before it keep their order.
+    public List<TabStopDto>? TabStops { get; set; } // omitted when there are none
+}
+
+internal class TabStopDto
+{
+    public double Position { get; set; } // px from the paragraph's text start
+    public string? Align { get; set; } // omitted when Left
+    public string? Leader { get; set; } // omitted when None
 }
 
 internal class InlineDto

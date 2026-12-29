@@ -59,7 +59,8 @@ public class RichEditorToolbarTests
         // A target makes the strip visible; a read-only target now shows the view toolbar (page/zoom +
         // Export/Print) rather than hiding — the strip stays visible either way (ToolbarLevel port).
         var ed = new RichEditor();
-        var tb = new RichEditorToolbar { Target = ed };
+        var (host, tb) = InteractionHost.CreateWithToolbar(ed);
+        using var _ = host;
         Assert.True(tb.IsVisible);
 
         ed.IsReadOnly = true;
@@ -72,7 +73,8 @@ public class RichEditorToolbarTests
     public void FeatureFlags_HideInsertButtons()
     {
         var ed = new RichEditor();
-        var tb = new RichEditorToolbar { Target = ed };
+        var (host, tb) = InteractionHost.CreateWithToolbar(ed);
+        using var _ = host;
         var tableBtn = ButtonByTip(tb, "InsertTable");
         var imageBtn = ButtonByTip(tb, "InsertImage");
         Assert.True(tableBtn.IsVisible);

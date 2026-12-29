@@ -193,7 +193,7 @@ public class EditingAndTableImprovementsTests
     }
 
     [AvaloniaFact]
-    public void RemoveInlineImageCharacter_CoalescesAdjacentRunsWithSameFormat()
+    public void RemoveInlineCharacter_CoalescesAdjacentRunsWithSameFormat()
     {
         var img = new InlineImage { Width = 10, Height = 10 };
         var p = new Paragraph
@@ -207,7 +207,7 @@ public class EditingAndTableImprovementsTests
         };
         var ed = new RichEditor { Document = new FlowDocument { Blocks = { p } } };
 
-        ed.RemoveInlineImageCharacter(p, img);
+        ed.RemoveInlineCharacter(p, img);
 
         var run = Assert.Single(p.Inlines.OfType<Run>());
         Assert.Equal("hello", run.Text);

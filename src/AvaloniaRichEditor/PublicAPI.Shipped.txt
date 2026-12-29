@@ -692,3 +692,26 @@ AvaloniaRichEditor.Controls.RichEditor.SelectAll() -> void
 AvaloniaRichEditor.Documents.Run.Tag.get -> string?
 AvaloniaRichEditor.Documents.Run.Tag.set -> void
 AvaloniaRichEditor.Controls.RichEditor.SetRunTag(string? tag) -> void
+AvaloniaRichEditor.Documents.FlowDocument.DefaultTabStop.get -> double
+AvaloniaRichEditor.Documents.FlowDocument.DefaultTabStop.set -> void
+AvaloniaRichEditor.Documents.Paragraph.TabStops.get -> System.Collections.Generic.IReadOnlyList<AvaloniaRichEditor.Documents.TabStop>!
+AvaloniaRichEditor.Documents.Paragraph.TabStops.set -> void
+AvaloniaRichEditor.Documents.TabAlignment
+AvaloniaRichEditor.Documents.TabAlignment.Center = 1 -> AvaloniaRichEditor.Documents.TabAlignment
+AvaloniaRichEditor.Documents.TabAlignment.Decimal = 3 -> AvaloniaRichEditor.Documents.TabAlignment
+AvaloniaRichEditor.Documents.TabAlignment.Left = 0 -> AvaloniaRichEditor.Documents.TabAlignment
+AvaloniaRichEditor.Documents.TabAlignment.Right = 2 -> AvaloniaRichEditor.Documents.TabAlignment
+AvaloniaRichEditor.Documents.TabLeader
+AvaloniaRichEditor.Documents.TabLeader.Dot = 1 -> AvaloniaRichEditor.Documents.TabLeader
+AvaloniaRichEditor.Documents.TabLeader.Hyphen = 2 -> AvaloniaRichEditor.Documents.TabLeader
+AvaloniaRichEditor.Documents.TabLeader.None = 0 -> AvaloniaRichEditor.Documents.TabLeader
+AvaloniaRichEditor.Documents.TabLeader.Underline = 3 -> AvaloniaRichEditor.Documents.TabLeader
+AvaloniaRichEditor.Documents.TabStop
+AvaloniaRichEditor.Documents.TabStop.Alignment.get -> AvaloniaRichEditor.Documents.TabAlignment
+AvaloniaRichEditor.Documents.TabStop.Alignment.init -> void
+AvaloniaRichEditor.Documents.TabStop.Leader.get -> AvaloniaRichEditor.Documents.TabLeader
+AvaloniaRichEditor.Documents.TabStop.Leader.init -> void
+AvaloniaRichEditor.Documents.TabStop.Position.get -> double
+AvaloniaRichEditor.Documents.TabStop.Position.init -> void
+AvaloniaRichEditor.Documents.TabStop.TabStop() -> void
+AvaloniaRichEditor.Documents.TabStop.TabStop(double Position, AvaloniaRichEditor.Documents.TabAlignment Alignment = AvaloniaRichEditor.Documents.TabAlignment.Left, AvaloniaRichEditor.Documents.TabLeader Leader = AvaloniaRichEditor.Documents.TabLeader.None) -> void

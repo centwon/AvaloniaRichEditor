@@ -82,13 +82,12 @@ public class AuditP0FixesTests
     }
 
     [Fact]
-    public void TableBlock_ImportRows_CapsRowCountAtMaxImportCells()
+    public void TableBlock_ImportRows_CapsTheRowsWithNothingInThem()
     {
-        int rows = TableBlock.ImportRows(1_000_000);
-        int cols = TableBlock.ImportColumns(rows, 1);
-        Assert.Equal(TableBlock.MaxImportCells, rows);
-        Assert.Equal(1, cols);
-        Assert.True((long)rows * cols <= TableBlock.MaxImportCells);
+        Assert.Equal(TableBlock.MaxImportCells, TableBlock.ImportRows(1_000_000, 0));
+        Assert.Equal(TableBlock.MaxImportCells + 5, TableBlock.ImportRows(1_000_000, 5));
+        Assert.Equal(1_000_000, TableBlock.ImportRows(1_000_000, 1_000_000)); // a cell in every one
+        Assert.Equal(1, new ImportCellBudget().Columns(TableBlock.MaxImportCells, 1, 0));
     }
 
     [Fact]

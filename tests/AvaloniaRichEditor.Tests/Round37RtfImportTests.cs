@@ -43,6 +43,30 @@ public class Round37RtfImportTests
     [InlineData(@"\pard a{\v {\pict\pngblip\picwgoal300\pichgoal300 PNG}}b\par", "ab")]
     public void WhatTheAuthorHidOrDeleted_IsNotText(string body, string shape) => Assert.Equal(shape, Shape(Parse(body.Replace("PNG", Png))));
 
+    // ---- SYMBOL fields ----------------------------------------------------------------------------------------
+
+    // Word's Insert Symbol is a field whose result has only a format: the character is in its instruction. It was lost.
+    [AvaloniaTheory]
+    [InlineData(@"a{\field{\*\fldinst SYMBOL 183 \\f ""Symbol"" \\s 10}{\fldrslt\f1\fs20}}b", "a\uF0B7b", "Symbol", 10)] // as the RTF specification has it
+    [InlineData(@"a{\field{\*\fldinst {SYMBOL 74 \\f ""Wingdings"" \\s 24 \\h}}{\fldrslt {\f2\fs48\b}}}b", "a\uF04Ab", "Wingdings", 24)]
+    [InlineData(@"a{\field{\*\fldinst SYMBOL 0x4A}{\fldrslt\f2\fs28}}b", "a\uF04Ab", "Wingdings", 14)] // the result says the rest
+    [InlineData(@"a{\field{\*\fldinst SYMBOL 8364 \\u \\f Arial}{\fldrslt {}}}b", "a€b", "Arial", 10)]
+    [InlineData(@"a{\field{\*\fldinst SYMBOL 128}{\fldrslt }}b", "a€b", "Arial", 10)] // Windows-1252
+    [InlineData(@"a{\field{\*\fldinst SYMBOL 74 \\f ""Wingdings""}}b", "a\uF04Ab", "Wingdings", 10)] // no result at all
+    [InlineData(@"a{\field{\*\fldinst SYMBOL 74 \\f ""Wingdings""}{\fldrslt {\f2 \u-4022?}}}b", "a\uF04Ab", "Wingdings", 10)] // control: a result that has it
+    [InlineData(@"a{\field{\*\fldinst SYMBOL 74}{\fldrslt x{\b y}}}b", "axyb", null, 10)] // and one of its own text
+    [InlineData(@"a{\v {\field{\*\fldinst SYMBOL 74}{\fldrslt }}}b", "ab", null, 10)] // hidden
+    [InlineData(@"a{\field{\*\fldinst SYMBOL 99999999999 \\u}{\fldrslt }}{\field{\*\fldinst SYMBOL}{\fldrslt }}{\field{\*\fldinst SYMBOL 55357 \\u}{\fldrslt }}b", "ab", null, 10)]
+    public void ASymbolField_IsItsCharacter(string body, string text, string? font, double size)
+    {
+        var doc = RtfDocumentFormatter.Parse(@"{\rtf1\ansi\deff0{\fonttbl{\f0 Arial;}{\f1\fcharset2 Symbol;}{\f2\fcharset2 Wingdings;}}\pard " + body + @"\par}");
+        var all = ((Paragraph)doc.Blocks[0]).Inlines.OfType<Run>().ToList();
+        Assert.Equal(text, string.Concat(all.Select(r => r.Text)));
+        if (font == null) return;
+        var symbol = all.Single(r => r.Text!.Contains(text[1]));
+        Assert.Equal((font, size), (symbol.FontFamily, symbol.FontSize));
+    }
+
     // ---- table columns ----------------------------------------------------------------------------------------
 
     // Rows whose edges are a few twips apart (dragged by hand in Word) make a narrow column between them. It was given

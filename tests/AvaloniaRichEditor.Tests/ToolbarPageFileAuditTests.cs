@@ -9,7 +9,14 @@ namespace AvaloniaRichEditor.Tests;
 // combos; a paper or zoom change that did NOT come from the combo must not be answered as if the user had picked it.
 public class ToolbarPageFileAuditTests
 {
-    private static RichEditorToolbar Toolbar(RichEditor ed) => new() { Target = ed, ToolbarLevel = ToolbarLevel.Maximum };
+    // On screen, as it follows the editor only there.
+    private static InteractionHost Shown(RichEditor ed, out RichEditorToolbar toolbar)
+    {
+        var (host, tb) = InteractionHost.CreateWithToolbar(ed);
+        tb.ToolbarLevel = ToolbarLevel.Maximum;
+        toolbar = tb;
+        return host;
+    }
 
     private static FlowDocument DocWith(PageSetup setup)
     {
@@ -24,7 +31,7 @@ public class ToolbarPageFileAuditTests
     public void OpeningADocument_KeepsItsPageBoundariesOff()
     {
         var ed = new RichEditor();
-        _ = Toolbar(ed);
+        using var host = Shown(ed, out _);
 
         ed.Document = DocWith(new PageSetup { PageSize = RichEditorPageSize.A4, ShowPageBoundaries = false });
 
@@ -39,7 +46,7 @@ public class ToolbarPageFileAuditTests
     public void AHostSettingThePaper_KeepsItsPageBoundariesOff()
     {
         var ed = new RichEditor { ShowPageBoundaries = false };
-        _ = Toolbar(ed);
+        using var host = Shown(ed, out _);
 
         ed.PageSize = RichEditorPageSize.A4;
 
@@ -52,7 +59,7 @@ public class ToolbarPageFileAuditTests
     public void APaperChange_DoesNotSnapAnOffGridZoomToFit()
     {
         var ed = new RichEditor();
-        var tb = Toolbar(ed);
+        using var host = Shown(ed, out var tb);
         int fits = 0;
         tb.ZoomGetter = () => 1.1;
         tb.IsFitWidthGetter = () => false;

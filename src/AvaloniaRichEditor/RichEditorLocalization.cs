@@ -12,6 +12,7 @@ namespace AvaloniaRichEditor;
 /// RichEditorLocalization.Register("ja", new Dictionary&lt;string, string&gt; { ["Copy"] = "コピー", ... });
 /// RichEditorLocalization.Language = "ja";
 /// </code>
+/// A culture's name is fine too: "ko-KR" uses "ko" unless "ko-KR" itself is registered.
 /// Unknown languages and missing keys fall back to English. Plain dictionaries (no .resx /
 /// satellite assemblies) keep this Native-AOT safe.
 /// </summary>
@@ -163,6 +164,7 @@ public static class RichEditorLocalization
             // File actions (RichEditorView)
             ["Export"] = "Export (JSON / .flow / HTML / RTF / PDF)",
             ["Import"] = "Import",
+            ["ImportFailed"] = "The file could not be opened. It may be damaged, empty, or of a kind this editor does not read.",
             ["Print"] = "Print",
             ["PageCountFormat"] = "{0} page(s)",
             ["ImageLimitWarning"] = "⚠ {0} images — exceeds the recommended {1} (may slow down)",
@@ -319,6 +321,7 @@ public static class RichEditorLocalization
             // File actions (RichEditorView)
             ["Export"] = "내보내기 (JSON / .flow / HTML / RTF / PDF)",
             ["Import"] = "가져오기",
+            ["ImportFailed"] = "파일을 열지 못했습니다. 파일이 손상되었거나 비어 있거나, 이 편집기가 읽지 못하는 형식입니다.",
             ["Print"] = "인쇄",
             ["PageCountFormat"] = "{0}페이지",
             ["ImageLimitWarning"] = "⚠ 이미지 {0}개 — 권장 {1}개 초과 (성능 저하 가능)",
@@ -475,6 +478,7 @@ public static class RichEditorLocalization
             // File actions (RichEditorView)
             ["Export"] = "Exportar (JSON / .flow / HTML / RTF / PDF)",
             ["Import"] = "Importar",
+            ["ImportFailed"] = "No se pudo abrir el archivo. Puede que esté dañado o vacío, o que sea de un tipo que este editor no lee.",
             ["Print"] = "Imprimir",
             ["PageCountFormat"] = "{0} página(s)",
             ["ImageLimitWarning"] = "⚠ {0} imágenes: supera las {1} recomendadas y puede volverse lento",
@@ -493,7 +497,8 @@ public static class RichEditorLocalization
     private static string _language = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
 
     /// <summary>
-    /// Active UI language as an ISO 639-1 two-letter code. Defaults to the OS UI culture.
+    /// Active UI language: an ISO 639-1 two-letter code, or a culture's name ("ko-KR", "ko_KR"), whose language is
+    /// used for what is not registered under the name itself. Defaults to the OS UI culture.
     /// Unregistered languages fall back to English per key. Setting this raises
     /// <see cref="LanguageChanged"/> so live chrome (e.g. <see cref="Controls.RichEditorToolbar"/>) rebuilds.
     /// </summary>
@@ -532,11 +537,15 @@ public static class RichEditorLocalization
                 Tables[language] = table = new Dictionary<string, string>();
             foreach (var (key, value) in strings)
                 table[key] = value;
-            notify = string.Equals(language, _language, StringComparison.OrdinalIgnoreCase);
+            notify = string.Equals(language, _language, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(language, WithoutRegion(_language), StringComparison.OrdinalIgnoreCase);
         }
         if (notify)
             LanguageChanged?.Invoke(null, EventArgs.Empty);
     }
+
+    // "ko" of "ko-KR", "ko_KR" or "ko-Kore-KR".
+    private static string WithoutRegion(string language) => language.Split('-', '_')[0];
 
     /// <summary>Returns the string for <paramref name="key"/> in the active language,
     /// falling back to English, then to the key itself.</summary>
@@ -546,6 +555,7 @@ public static class RichEditorLocalization
         lock (SyncRoot)
         {
             if (Tables.TryGetValue(_language, out var table) && table.TryGetValue(key, out var s)) return s;
+            if (Tables.TryGetValue(WithoutRegion(_language), out table) && table.TryGetValue(key, out s)) return s;
             if (Tables["en"].TryGetValue(key, out var en)) return en;
             return key;
         }

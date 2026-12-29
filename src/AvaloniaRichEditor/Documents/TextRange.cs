@@ -477,6 +477,14 @@ public class TextRange
     // Joins `source` into `target` — both siblings of `container` — and drops it from that list.
     private void MergeParagraphs(Paragraph target, Paragraph source, IList<Block> container)
     {
+        // Nothing of the first is left (its whole line was selected, or it was blank): what remains is the second, whose
+        // format it keeps, as when a blank line above is Backspaced away. A heading became plain text. Two that both keep
+        // text take the first one's.
+        if (target.Inlines.Sum(InlineLen) == 0 && source.Inlines.Sum(InlineLen) > 0)
+        {
+            target.CopyFormatFrom(source);
+            target.Inlines.Clear();
+        }
         bool targetHasAnyInline = target.Inlines.Count > 0;
         foreach (var inline in source.Inlines)
         {

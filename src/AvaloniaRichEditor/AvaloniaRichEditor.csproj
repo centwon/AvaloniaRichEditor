@@ -21,7 +21,7 @@
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <!-- Shown on the package page: the dependency floor moved, and a consumer pinned to Avalonia 12.0.x
          will see a restore error rather than a silent problem. Say why in the place they look first. -->
-    <PackageReleaseNotes>Host API: SelectAll, DeleteSelection, the HyperlinkClicked event and Run.Tag. Many fixes from several full audits: undo that could lose text, network addresses in imported HTML pictures, HTML and RTF round trips, tables, the page view, and speed in large documents. Behaviour changes to check: a new RichEditor starts with an empty document (Document was null); photos in a PDF are stored as JPEG; a paper picked in the toolbar marks the document modified; footnotes in RTF are gathered at the end. Full notes: https://github.com/centwon/AvaloniaRichEditor/blob/main/CHANGELOG.md</PackageReleaseNotes>
+    <PackageReleaseNotes>Tab stops (Paragraph.TabStops), read from and written to RTF and JSON and laid out as Word does. Host API: SelectAll, DeleteSelection, the HyperlinkClicked event and Run.Tag. Many fixes from several full audits: undo that could lose text, network addresses in imported HTML pictures, HTML and RTF round trips, tables, the page view, and speed in large documents. Behaviour changes to check: a new RichEditor starts with an empty document (Document was null); photos in a PDF are stored as JPEG; a paper picked in the toolbar marks the document modified; footnotes in RTF are gathered at the end. Full notes: https://github.com/centwon/AvaloniaRichEditor/blob/main/CHANGELOG.md</PackageReleaseNotes>
     <Copyright>Copyright (c) 2026 centwon</Copyright>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>

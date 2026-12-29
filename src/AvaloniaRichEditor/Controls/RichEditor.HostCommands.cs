@@ -38,7 +38,7 @@ public partial class RichEditor
             {
                 var copy = CopyImageToClipboardAsync(xi.img.RawBytes, xi.img.RawBytes == null ? xi.img.Image : null, inline: true, xi.img.Width, xi.img.Height);
                 PushUndo();
-                RemoveInlineImageCharacter(xi.p, xi.img); // pulls back a caret that sat after it
+                RemoveInlineCharacter(xi.p, xi.img); // pulls back a caret that sat after it
                 _selectedInline = null;
                 InvalidateMeasure();
                 ResetCaretBlink(); InvalidateVisual();
@@ -65,8 +65,9 @@ public partial class RichEditor
         _selectedBlock = null;
         _selectedInline = null;
         _selectedInlineTable = null;
+        bool besideBlock = _caretBlock != null; // in no cell, whichever one the text caret was in before
         _caretBlock = null;
-        if (TrySelectAllStage()) return;
+        if (!besideBlock && TrySelectAllStage()) return;
         var allParas = GetAllParagraphsInOrder();
         if (allParas.Count == 0) return;
         _selectionStart = new TextPointer(allParas[0], 0);
@@ -88,7 +89,7 @@ public partial class RichEditor
             if (_selectedInline is { } selInl)
             {
                 PushUndo();
-                RemoveInlineImageCharacter(selInl.p, selInl.img);
+                RemoveInlineCharacter(selInl.p, selInl.img);
                 _selectedInline = null;
                 InvalidateMeasure();
                 ResetCaretBlink();
@@ -161,10 +162,11 @@ public partial class RichEditor
     public void InsertInlineImage(byte[] bytes, string? mimeType = null)
     {
         ArgumentNullException.ThrowIfNull(bytes);
-        if (Document == null || IsReadOnly || !AllowImages || bytes.Length == 0 || _caretPosition.Paragraph == null) return;
+        if (Document == null || IsReadOnly || !AllowImages || bytes.Length == 0 || NoCaret()) return;
         PushUndo();
         MoveCaretToInsertionPoint();
         if (_caretPosition.Paragraph is not { } p) return;
+        bytes = ImageInfo.Upright(bytes);
         var (w, h) = ImageInfo.GetPixelSize(bytes);
         if (w <= 0 || h <= 0) (w, h) = (80, 80);
         InsertInlineImageAtCaret(bytes, w, h, mimeType);

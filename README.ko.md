@@ -15,7 +15,7 @@ XAML 한 줄로 완성된 편집기(툴바·쪽 보기·확대·상태 표시줄
 
 <p align="center">
   <img src="docs/images/screenshot.png"
-       alt="블록 그림, 병합 머리행과 중첩 표, 문장 안에 흐르는 인라인 표가 보이는 데모 화면"
+       alt="A4 쪽 위에 병합 머리행이 있는 표, 중첩 표, 문장 안에 흐르는 인라인 표가 보이는 화면"
        width="620">
 </p>
 
@@ -29,7 +29,7 @@ XAML 한 줄로 완성된 편집기(툴바·쪽 보기·확대·상태 표시줄
 </p>
 
 <p align="center"><em>입력하고, 서식을 넣고, 표 열을 끌어 넓히고, 셀을 채워 행이 늘어나고, 종이로 바꿉니다.
-모든 프레임은 컨트롤이 실제 입력을 받아 그린 것입니다 — <a href="tools/readme-shots">tools/readme-shots</a>.</em></p>
+모든 프레임은 컨트롤이 실제 입력을 받아 그린 것입니다.</em></p>
 
 > 공개 API는 고정되었고 [SemVer](https://semver.org)를 따릅니다. 주 버전을 올리지 않고는 호환성을 깨지 않습니다.
 > 동작이 바뀌는 변경은 [변경 기록](CHANGELOG.md)에 ⚠로 표시합니다.
@@ -165,7 +165,7 @@ Editor.FontFamilyChoices = new[] { "Segoe UI", "Arial", "맑은 고딕" }; // �
 ### 표
 
 - 셀 병합(colspan/rowspan), 열·행 크기 조절, Tab으로 셀 이동
-- 셀은 **완전한 블록 컨테이너**: 여러 문단, 그림, 구분선, 깊이 제한 없는 **중첩 표**
+- 셀은 **완전한 블록 컨테이너**: 여러 문단, 그림, 구분선, **중첩 표**(32단까지)
 - **인라인 표**(한글의 "글자처럼 취급"): 표가 그림처럼 글줄 안에 흐르면서도 그대로 편집됩니다. 블록·인라인 전환은
   오른쪽 클릭 메뉴에서
 - **끌어서 크기 정해 넣기**: 격자에서 행 × 열을 고른 뒤 문서 위를 끌어 크기를 정합니다
@@ -177,6 +177,8 @@ Editor.FontFamilyChoices = new[] { "Segoe UI", "Arial", "맑은 고딕" }; // �
 - 굵게·기울임·밑줄·취소선, 글꼴과 크기, 글자색과 형광펜, 하이퍼링크
 - 정렬, 들여쓰기, 제목, 인용, 수준마다 따로 번호를 세는 중첩 글머리표·번호 목록
 - 줄 간격은 한글처럼 글자 크기에 대한 비율(기본 160%)
+- RTF·JSON·호스트가 준 **탭 위치**(`Paragraph.TabStops`): 왼쪽·가운데·오른쪽·소수점, 점선·붙임표·밑줄 채움선. 워드와 같은
+  규칙으로 배치합니다. 설정 창과 눈금자는 없습니다
 - 한글과 그 밖의 한중일 입력을 위한 **IME** — 조합 중인 글자를 캐럿 자리에 보여 줍니다
 
 ### 그림
@@ -192,8 +194,10 @@ Editor.FontFamilyChoices = new[] { "Segoe UI", "Arial", "맑은 고딕" }; // �
 
 ### 호스팅
 
-- 호스트가 자기 툴바·메뉴에서 부를 명령: 서식 토글, `CopyAsync`/`CutAsync`/`PasteAsync`, 표 행·열 명령,
-  링크 편집, 그림 넣기
+- 호스트가 자기 툴바·메뉴에서 부를 명령: 서식 토글, `CopyAsync`/`CutAsync`/`PasteAsync`,
+  `SelectAll`/`DeleteSelection`, 표 행·열 명령, 링크 편집, 그림 넣기
+- 링크가 열리기 전에 오는 `HyperlinkClicked`: 자체 스킴을 직접 처리하거나 `Handled`로 브라우저가 열리는 것을 막기
+- `Run.Tag` / `SetRunTag`: 글의 한 부분에 다는 호스트의 표식. 편집·실행 취소·에디터 안 복사에서 유지됩니다(저장은 호스트 몫)
 - `IsReadOnly`로 보기 전용, `Allow*` 플래그로 기능(그림, 표 등) 끄기
 - 저장 확인·빈 문서 화면을 위한 `IsModified`, `IsDocumentEmpty`, `TextChanged`
 - `ToolbarLevel`(Auto/Minimal/Normal/Maximum)로 툴바에 보일 양 정하기
@@ -204,13 +208,15 @@ Editor.FontFamilyChoices = new[] { "Segoe UI", "Arial", "맑은 고딕" }; // �
 | 형식 | 읽기 | 쓰기 | 참고 |
 |---|---|---|---|
 | JSON / `.flow` | ✓ | ✓ | 손실 없음. `.flow`는 JSON과 그림을 묶은 zip. [사양서](docs/DOCUMENT_FORMAT.md) |
-| HTML | ✓ | ✓ | 인라인 표까지 손실 없이 왕복. 리치 클립보드 형식이기도 함 |
+| HTML | ✓ | ✓ | 글·서식·목록·그림·표(인라인 표 포함). 쪽 설정·행 높이·탭 위치는 담지 않음. 리치 클립보드 형식이기도 함 |
 | RTF | ✓ | ✓ | Word·한글용. 빈틈: 인라인 표는 블록 표로 가고, 그림 대체 텍스트는 쓰지 않으며, 인용은 그쪽에서 왼쪽 테두리로 보임(그쪽에서 다시 저장하지 않은 파일이면 인용으로 되읽음). 각주는 문서 끝의 글로 읽음 |
 | PDF | | ✓ | 추린 글꼴을 쓰는 벡터 글자 |
 | 일반 텍스트 | ✓ | ✓ | 클립보드 |
 
 - **클립보드**: 에디터 안에서 복사하면 구조를 그대로 지킵니다. 밖으로는 HTML(Windows에선 `CF_HTML`)과 일반
   텍스트를 내보내고, 붙여 넣기는 HTML·RTF·그림·탭으로 나뉜 글자를 받습니다. 워드가 VML로 붙이는 그림은 읽지 못합니다.
+- 붙여 넣거나 연 HTML의 **웹 그림**은 http(s)로 공개 주소에서만 받고 시스템 프록시를 쓰지 않습니다.
+  `AllowRemoteImagesOnPaste = false`로 끕니다.
 - **[WinUIRichEditor](https://github.com/centwon/WinUIRichEditor)**는 같은 편집기의 WinUI 3판입니다. 같은 JSON과
   `.flow` 파일을 읽고 쓰므로, 한쪽에서 저장한 문서를 다른 쪽에서 엽니다.
 
@@ -247,7 +253,6 @@ Editor.FontFamilyChoices = new[] { "Segoe UI", "Arial", "맑은 고딕" }; // �
 |---|---|
 | [문서 형식 사양서](docs/DOCUMENT_FORMAT.md) | JSON 문서 형식과 `.flow` 패키지 |
 | [변경 기록](CHANGELOG.md) | 릴리스 이력 |
-| [로드맵](Project_Roadmap.md) | 현재 상태와 남은 일 |
 
 API 문서는 XML 문서로 패키지에 들어 있어 IntelliSense가 모든 공개 멤버를 보여 줍니다.
 
@@ -263,7 +268,6 @@ dotnet run --project samples/AvaloniaRichEditor.Demo/AvaloniaRichEditor.Demo.csp
 | `src/AvaloniaRichEditor` | 컨트롤 라이브러리(`Controls`, 문서 모델 `Documents`, `Formatters`). NuGet 배포 대상. |
 | `samples/AvaloniaRichEditor.Demo` | 데모 앱: 뷰, 샘플 문서, 개발용 하네스. |
 | `tests/` | xUnit v3: 모델·포매터, 헤드리스 컨트롤 테스트, 실제 Skia 렌더 테스트. |
-| `tools/rtfgen` | 상호 운용 재현 도구: 문서를 만들어 COM으로 Word에서 측정합니다. |
 
 ## 기여 (Contributing)
 

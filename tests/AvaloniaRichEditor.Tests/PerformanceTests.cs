@@ -10,8 +10,8 @@ using Xunit;
 namespace AvaloniaRichEditor.Tests;
 
 // 1.0 gate ③: large-document performance. The real timing numbers (layout/scroll/typing latency) come
-// from the demo's `--bench-text` harness on a real window — see Project_Roadmap.md for the recorded
-// baseline (linear scaling, no blowup, usable to hundreds of pages). Timing assertions are too noisy
+// from the demo's `--bench-text` harness on a real window
+// (baseline: linear scaling, no blowup, usable to hundreds of pages). Timing assertions are too noisy
 // for CI, so the only thing guarded here is the DETERMINISTIC one: managed heap must stay bounded
 // (catches a memory leak or an O(n²) cache regression). The demo measured ~37 MB for 3000 paragraphs;
 // the generous bound below leaves headroom while still failing on a real blowup.
@@ -47,7 +47,7 @@ public class PerformanceTests
 
     // ---- P4: nested/inline tables and the IME composition path --------------
     //
-    // The demo's `--bench-table` harness carries the timings (see Project_Roadmap.md: table-heavy
+    // The demo's `--bench-table` harness carries the timings (table-heavy
     // documents stay at 60 fps with a ~0.0 ms warm re-measure, and a composition update costs
     // ~0.1 ms). Timing can't be asserted in CI, so what is guarded here is the DETERMINISTIC property
     // that keeps that number small: the per-composition eviction stays scoped to the caret's own table

@@ -6,174 +6,342 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.5.0] - 2026-12-25
+## [1.5.0] - 2026-12-29
+
+This release adds tab stops, read from RTF and laid out as Word does, and three things hosts asked for: an event for
+clicked links, public select-all and delete, and a marker of their own on a run. The rest is the outcome of several audits
+of the whole code: undo that could lose text, HTML and RTF that came back different, tables, the page view and PDF. RTF now
+agrees with both Word and Hangul (HWP) on line spacing, margins, quotes and the colour behind text, and long documents undo,
+scroll and export much faster.
+
+**API**: additions only. Code written for 1.4 compiles unchanged.
+
+> ⚠️ **Behaviour changes — check these when you upgrade:**
+> - **A new `RichEditor` starts with an empty document.** `Document` was `null` until the host set one; check a host that
+>   tells "nothing opened yet" by `Document == null`.
+> - **A host that edits the document model itself must call `NotifyDocumentChanged()`** to see it on screen. The caret's
+>   blink used to repaint the whole editor and showed such an edit without the call.
+> - **Pictures in pasted or opened HTML are fetched from public addresses only**, and not through the system proxy. Those on
+>   an intranet, or on a network that reaches the internet only through a proxy, no longer come in.
+> - **A paper, orientation or margin picked in the toolbar marks the document modified.** A paper the margins do not fit sets
+>   them back to the default.
+> - **Photos in a PDF are stored as JPEG** (quality 95).
+> - **HTML**: one `<br>` that ends a block is not a line, and `ToHtml()` marks blank paragraphs, so its output differs.
+> - **RTF from Word and Hangul keeps more of its own look**: paragraph spacing, line spacing, the default font, footnotes.
+> - **A table row taller than a page is split over several**, so a document with one prints on more pages.
+> - **Selection, keys and the right-click menu follow Word more closely**, and `GetCaretFormat()` returns the format of the
+>   selection's first character.
+>
+> The details are under *Changed*.
+
+Verified: build with no warnings, 3,189 unit and 299 render tests, and the same output from a normal and a Native AOT build.
 
 ### Added
 
-- **Public `RichEditor.SelectAll()` and `RichEditor.DeleteSelection()`** ([#114](https://github.com/centwon/AvaloniaRichEditor/issues/114)): host menus and toolbars can invoke the same staged select-all (`Ctrl+A`) and selection/object deletion (`Delete`) commands as the keyboard and built-in context menu.
-- **`RichEditor.HyperlinkClicked` event (`HyperlinkClickedEventArgs`) and `Alt+Click` / `Shift+Click` into links** ([#114](https://github.com/centwon/AvaloniaRichEditor/issues/114)): raised before opening a link (via click, context menu "Open Link", or `OpenLinkAtCaretAsync`), with `Uri` and `Handled` so hosts can route custom URI schemes (such as `entry:...`) or override shell launch; subscribing also enables the context menu's "Open Link" item for non-http(s) links. `Alt+Click` places the caret inside a link for editing and `Shift+Click` extends the selection into it without opening the link.
-- **`Run.Tag` (`string?`) and `RichEditor.SetRunTag(string?)`** ([#114](https://github.com/centwon/AvaloniaRichEditor/issues/114)): an optional host-defined marker carried on a run at run time, preserved across run splits, coalescing (runs with different tags do not merge), typing, undo/redo and in-app copy/paste, and left intact by `ClearFormatting()` and the format painter. `SetRunTag` applies it to the selection (or the word at the caret) like the other formatting commands, in one undo step; `null` or empty clears it. The marker is not written to any document format — JSON, `.flow` and HTML output are unchanged — so persisting it is up to the host; HTML the host writes can carry it as `data-are-tag="…"`, which `LoadHtml`/`ParseHtml` read back into `Run.Tag`.
+- **Tab stops** ([#132](https://github.com/centwon/AvaloniaRichEditor/issues/132)): `Paragraph.TabStops`, a list of `TabStop`
+  (position; left, center, right or decimal; a leader of dots, hyphens or a line), and `FlowDocument.DefaultTabStop`. They are
+  read from RTF and written to it, saved in JSON and `.flow`, and laid out by Word's rules on the screen, in print and in a
+  PDF. Columns, price lists and tables of contents in RTF ran together before: a tab was as wide as four spaces, and still is
+  in a paragraph without stops.
+  - In a paragraph with tab stops the `Tab` key types a tab, and `Shift+Tab` deletes the one before the caret. Elsewhere `Tab`
+    types four spaces, as before.
+  - There is no dialog or ruler: the stops come from the file or the host. HTML does not carry them. A negative first-line
+    indent is still not drawn, and a number in a table cell needs a tab in front of it to line up at a decimal stop (Word
+    lines it up without).
+
+  Requested by @cbnbg, with an implementation that this one was worked out from. It is checked against 414 paragraphs set in
+  Word 16.
+- **`RichEditor.HyperlinkClicked`** (`HyperlinkClickedEventArgs`, [#114](https://github.com/centwon/AvaloniaRichEditor/issues/114)):
+  raised before a link opens, from a click, the menu's "Open Link" or `OpenLinkAtCaretAsync`, with `Uri` and `Handled`. A host
+  can route its own schemes (such as `entry:...`) or keep the shell from opening the link; subscribing also enables "Open Link"
+  for links that are not http(s). `Alt+Click` puts the caret into a link to edit it, and `Shift+Click` extends the selection
+  into it, without opening it.
+- **`RichEditor.SelectAll()` and `DeleteSelection()`** (#114): the commands behind `Ctrl+A` and `Delete`, for a host's own menu.
+- **`Run.Tag` and `RichEditor.SetRunTag(string?)`** (#114): a marker of the host's own on a run. It is kept through typing,
+  undo, splitting, clearing the format and copying inside the editor, and runs with different tags stay apart. `SetRunTag` sets it on the selection,
+  or the word at the caret, in one undo step; `null` or empty clears it. No format writes it, so saving it is up to the host.
+  HTML the host writes can carry it as `data-are-tag="…"`, which `LoadHtml` and `ParseHtml` read back.
 
 ### Changed
 
-- **Changing `PageSize` or `PageOrientation` to a paper the current margins do not fit resets `PageMargin` to the default** (15 mm all round). The property already refused such margins for the paper of the moment, but a later paper change kept them — 80 mm side margins set on A4 left A5 a text column of negative width. A loaded page setup keeps its own margins.
-- **HTML: one `<br>` that ends a block is not a line**, as in a browser, and a paragraph ending in a soft line break is written with `<br/><br/>`. HTML written by 1.4.x whose paragraph ends in a soft line break loses that last empty line when read (JSON and `.flow` are not affected).
-- **HTML: a blank paragraph made in the editor is written with the blank-line marker** (`data-are-empty="1"`), so `ToHtml()` of a document holding one differs from before.
-- **`←`/`→` over a selection go to that end of it**, as in other editors; they moved on from the caret, one character past the end or into the middle. `End` goes past the spaces that end a line (a space a wrap leaves hanging still stays out), so `hello ` + `End` + `world` is no longer `helloworld`.
-- **Larger/Smaller step each size in the selection from its own**, not from the caret's: 20 pt beside 10 pt became 10.5, and 120 pt, past the end of the ladder, became 96.
-- **A read-only editor leaves the keys it has no use for to the host**: it marked every key as handled, so a dialog's Cancel never saw `Esc` and the host's `F1` or `Ctrl+P` did nothing while the focus was in the text.
-- **A new `RichEditor` starts with an empty document**, as WPF's `RichTextBox` does. `Document` was `null` until the host set one: the caret blinked, but every letter was dropped. `IsModified` stays false. **Check a host that tells "nothing opened yet" by `Document == null`.** One whose `Document` a host sets to `null` stays without.
-- **Delete Row and Delete Column in the table menu take every row or column of the selected cells**, in one undo step; with all of them selected, the table goes. The public `DeleteRow()`, `DeleteColumn()`, `DeleteTableRow()` and `DeleteTableColumn()` still delete one.
-- **A column added to a table that fills the text, or its cell, narrows the columns in proportion** instead of running past the edge and off the paper. A table that was wider already keeps its width. `TableBlock.InsertColumn` is as it was.
-- **RTF import: footnotes and endnotes go to the end of the document**, marked `[1]`, `[2]` … in the text and at the note. Their text ran into the sentence they hang from, and that paragraph took the note's alignment.
-- **Picking a paper, orientation or margins in the toolbar marks the document modified**: they are saved with it, and closing without saving lost them in silence. A page property the host sets does not.
-- **Photos in a PDF are stored as JPEG (quality 95)** instead of without loss: six photos of 12 MB made a file of 65 MB. Pictures with transparency are still stored without loss.
-- **RTF import: text that names no font is in the document's default font** (`\deff`), as Word shows it; it was left in the editor's own. A fixed space (`\~`) comes in as one (U+00A0) instead of a plain space. Find, Replace, the match counter and the tint take the two for the same character.
-- **RTF carries a paragraph's top, bottom and right margins, quotes, heading levels, row heights and a table's indent**, written and read. RTF pasted or opened from Word now keeps its spacing before and after, so it may stand further apart than before; the items of a list stand close together, as in Word (`\contextualspace`). A quote is a left border to other applications.
-- **Line spacing agrees with Hangul (HWP)**: 160 % in RTF from Hangul came in as 192 %, and 160 % from here was 133 % there. RTF has one number for it, which Word takes as a multiple of the font's line and Hangul as a percentage of the font size. Hangul's RTF is now recognised and read in its own percentage, and what is written states both, so that Word and Hangul each read theirs. A blank paragraph, and one of a single character or nothing but a link, has no place for the second and is as narrow in Hangul as before.
-- **The colour behind text is itself in Word**: Word has sixteen highlight colours and drew any other from RTF in the nearest, orange as yellow
-  and a light grey as white. Those sixteen are still written as a highlight (`\highlight`), any other as shading (`\chcbpat`), which Word and Hangul draw
-  as it is. It is taken off in Word as shading, not with the pen, and what reads no shading (WordPad, this editor up to 1.4.1) shows no colour there.
-  Word's Character Shading button (15 % grey) and other patterns of shading are read as the colour they look like; they came in as none.
-- **Keys**: `Shift+Delete` cuts, `Ctrl+Insert` copies, `Shift+Insert` pastes, and `Ctrl+Tab` types a tab character in a table cell. `Shift+Delete` deleted the selection without leaving it on the clipboard; with nothing selected it still deletes ahead.
-- **A formatting command with a picture or table held selected no longer changes the text where the caret was left.** Character formats do nothing; a paragraph command goes to the paragraph of a picture or table that stands in a line of text. The formatting and link keys leave it selected.
-- **A paragraph the selection only ends in front of is not a target of paragraph commands**, as in Word: `Shift+↓` from the start of a line, then centre, centred the next paragraph too. A blank last line of the document or of a cell, where Select All ends, still is one.
-- **A right-click off the selection moves the caret there and ends the selection**, as in Word and the WinUI control; on the selection the menu is still the selection's. Paste used to overwrite a word selected in another paragraph, and
-  a right-click in the text opened the menu of a table whose cells were still selected.
-- **The toolbar shows the format of the selection's first character.** It showed the one before the caret: for a word selected right to left, the text in front of it. The public `GetCaretFormat()` returns the same.
-- **Deleting or cutting a picture or a table leaves the caret where it was.** The caret stayed where it had been before the click that selected the picture, pages away at times, and the view and the typing went back there.
-- **A picture in a line of text is no wider than its line** when it is inserted, pasted, or set to its original size: 240 px, or the table cell's width; in page view it is no taller than the page, whose foot cut it off. **Replace Picture** keeps the width and takes the new picture's own shape; it was stretched into the old one's.
-- **Picture files dropped on the text go in where they are dropped**, not at the caret.
-- **A host that edits the document model itself sees it on screen only after `NotifyDocumentChanged()`**, as the README asks. Each caret
-  blink used to paint the whole editor, which showed such an edit within half a second without the call. A bitmap a host renders the
-  editor into has no caret in it.
+**For hosts**
+
+- ⚠ **A new `RichEditor` starts with an empty document**, as WPF's `RichTextBox` does. While `Document` was `null` the caret
+  blinked but every letter was dropped. `IsModified` stays false. One whose `Document` a host sets to `null` stays without.
+- ⚠ **A host's own edit of the document model shows only after `NotifyDocumentChanged()`**, as the README asks. A bitmap a host
+  renders the editor into has no caret in it.
+- ⚠ **Pictures of imported HTML are fetched over http(s) from public addresses only.** Each redirect is checked again, the
+  connection goes to the address that was checked, and the system proxy is not used. Pictures it cannot fetch are left out, as
+  unreachable ones were.
+- ⚠ **A read-only editor leaves the keys it has no use for to the host.** It marked every key as handled, so a dialog's Cancel
+  never saw `Esc`, and the host's `F1` or `Ctrl+P` did nothing while the focus was in the text.
+- ⚠ **The toolbar and `GetCaretFormat()` give the format of the selection's first character**, not of the one before the caret.
+- With no `CaretBrush` set, the caret has the colour of the text (`DefaultForeground`); it was black on a dark canvas.
+
+**Selection and keys**
+
+- ⚠ `←`/`→` over a selection go to that end of it, as in other editors. `End` goes past the spaces that end a line.
+- ⚠ The arrows, `Backspace`, `Delete` and a double click take a character as it is seen: a family or flag emoji, a skin tone, a
+  letter with its accents. They stopped inside one, and deleting left a part of it.
+- ⚠ `Ctrl+Backspace`, `Ctrl+Delete` and `Ctrl+←`/`→` stop at a picture or table in the line; deleting the word beside one took
+  it too.
+- ⚠ With the caret beside a table or picture, `Shift` and an arrow key start a selection there and `Ctrl+A` selects the whole
+  document. The first did not select, and the second took the table's last cell.
+- `Shift+Delete` cuts, `Ctrl+Insert` copies, `Shift+Insert` pastes, and `Ctrl+Tab` types a tab in a table cell. With nothing
+  selected `Shift+Delete` still deletes ahead.
+- ⚠ A right-click off the selection moves the caret there and ends the selection, as in Word.
+- ⚠ A paragraph the selection only ends in front of is not a target of paragraph commands: `Shift+↓` from the start of a line,
+  then centre, centred the next paragraph too.
+- ⚠ With a picture or table held selected, a formatting command no longer changes the text where the caret was left. Character
+  formats do nothing; a paragraph command goes to the paragraph of a picture or table that stands in a line of text.
+- Larger and Smaller step each size in the selection from its own, not from the caret's.
+- Deleting or cutting a picture or table leaves the caret where it was, not where it had been before the click on it.
+
+**Tables and pictures**
+
+- ⚠ Delete Row and Delete Column in the menu take every row or column of the selected cells, in one undo step; with all of them
+  selected, the table goes. The public `DeleteRow()`, `DeleteColumn()`, `DeleteTableRow()` and `DeleteTableColumn()` still
+  delete one.
+- ⚠ A column added to a table that fills the text, or its cell, narrows the columns in proportion instead of running off the
+  paper. A table that was wider already keeps its width. `TableBlock.InsertColumn` is as it was.
+- A picture in a line of text is no wider than its line when it is inserted, pasted or set to its original size, and in the
+  page view no taller than the page. Replace Picture keeps the width and takes the new picture's own shape.
+- Picture files dropped on the text go in where they are dropped, not at the caret.
+- ⚠ A table row taller than the page goes on over the next ones, so a document with such a row has more pages than before.
+  Rows that fit a page still move to the next one whole.
+- ⚠ `Delete` over selected cells empties them and leaves their format: alignment, list and the like went too.
+- ⚠ A large picture with only its width or only its height set is drawn in its own proportions; the other side was 200 px.
+- Adding columns to a table that fills the text makes none narrower than 20 px. After that the table grows past the edge.
+
+**Page setup and PDF**
+
+- ⚠ A paper, orientation or margin picked in the toolbar marks the document modified: they are saved with it, and closing
+  without saving lost them in silence. It is an undo step of its own; `Ctrl+Z` took it back together with the text typed before
+  it. A page property the host sets is neither.
+- ⚠ Changing `PageSize` or `PageOrientation` to a paper the current margins do not fit resets `PageMargin` to the default (15 mm
+  all round). A loaded page setup keeps its own margins.
+- ⚠ Photos in a PDF are stored as JPEG (quality 95) instead of without loss: six photos of 12 MB made a file of 65 MB. Pictures
+  with transparency are still stored without loss.
+
+**HTML**
+
+- ⚠ One `<br>` that ends a block is not a line, as in a browser, and a paragraph ending in a soft line break is written with
+  `<br/><br/>`. HTML written by 1.4.x whose paragraph ends in a soft line break loses that last empty line when read (JSON and
+  `.flow` are not affected).
+- ⚠ A blank paragraph made in the editor is written with the blank-line marker (`data-are-empty="1"`), so `ToHtml()` of a
+  document holding one differs from before.
+- ⚠ Pasted code keeps its indentation: `white-space: pre`, `pre-wrap` and `break-spaces` count for everything in the element that
+  states them. The ends of its source lines are line breaks there, as in a browser.
+- ⚠ A small picture that follows a closed paragraph of a web page is on a line of its own; it was put at the end of that
+  paragraph.
+- Reading HTML takes about as long as in 1.4.1. A table with a style on every cell takes up to half as long again if it comes
+  from Excel, for what is now read, and less than before if it comes from Word or Hangul.
+
+**RTF, with Word and Hangul**
+
+- ⚠ Line spacing agrees with Hangul: 160 % from Hangul came in as 192 %, and 160 % from here was 133 % there. RTF has one number
+  for it, which Word and Hangul read differently; Hangul's files are now recognised, and what is written states both. A blank
+  paragraph, and one of a single character or nothing but a link, is as narrow in Hangul as before.
+- ⚠ A paragraph's top, bottom and right margins, quotes, heading levels, row heights and a table's indent are written and read.
+  RTF from Word keeps its spacing before and after, so it may stand further apart than before.
+- The colour behind text is itself in Word: any but its sixteen highlight colours was drawn in the nearest, orange as yellow.
+  Those sixteen are still written as a highlight, any other as shading. What reads no shading (WordPad, this editor up to
+  1.4.1) shows no colour there. Word's own shading is read as the colour it looks like.
+- ⚠ Footnotes and endnotes go to the end of the document, marked `[1]`, `[2]` … in the text and at the note. Their text ran into
+  the sentence they hang from.
+- ⚠ Text that names no font is in the document's default font, as Word shows it. A fixed space (`\~`) comes in as one (U+00A0);
+  find and replace take it for a plain space.
+- ⚠ A link to a file path is written as Word reads it: `C:\docs\a.docx` opened as another file there. This editor up to 1.4.1
+  reads the new form with its backslashes doubled, which breaks a `\\server\…` address.
 
 ### Fixed
 
-- **Undo could lose text for good**: typing over a selection went into the undo step of the text it replaced — type, `Ctrl+A`, type one letter, `Ctrl+Z`, and the first text was gone, from redo too. It is a step of its own now. The first text typed after another document was opened, or after `Clear`, `Load*` or read-only was turned off, got no step at all and could not be undone. Tests: `Round37AuditTests`.
-- **A picture address in imported HTML could reach another machine**: a network share is never read (a page chooses the address, and Windows offers the user's credentials to it), and one way of writing such an address got past the check. Tests: `LocalImagePathTests`.
-- **The table menu acted on the wrong table**: with cells of a table selected, a right-click on a table nested in one of them took the nested table's row and column — Delete Row removed another row of the outer table, or the menu threw. Tests: `Round37AuditTests`.
-- **Speed** (measured on one machine, before → after; what is drawn is the same pixels — `Round37PerformanceTests`, `Round37DrawingRenderTests`):
-  - Undo and redo shaped every paragraph again: one letter in 8,000 paragraphs, 365 → 14 ms. `NotifyDocumentChanged()` did too: 388 → 7 ms.
-  - A table was drawn whole whenever any of it showed, on each caret blink and scroll step: 32 → 1 ms a frame at 4,000 cells.
-  - With everything selected, each caret blink walked the whole document: 39 → 7 ms and 23 → 0.1 MB at 16,000 paragraphs.
-  - Text of many `<br>` lines took time by the square of their number to open: 1.3 → 0.2 s at 5,000 lines.
-  - HTML pictures were kept decoded whole: twelve 12-megapixel photos, 1.5 → 0.7 s and 726 → 209 MB.
-  - Each caret blink painted the whole editor again. The caret is a visual of its own now, and a blink paints nothing else: 3.1 → 2.2 ms
-    of processor time a blink in a window of text at 100 %, 4.5 → 2.5 ms at 125 %, most of what is left being the window's own.
-    A caret brush that is not one colour is still painted with the text. Tests: `CaretBlinkRenderTests`.
-  - A PDF kept the pictures of every page until it was saved. Those of a page left behind are let go, but for the ones that come again:
-    40 photos on 27 pages took 782 → 134 MB more memory while saving, for a file of the same size. Tests: `PrintedPicturesTests`.
-- **Editing** (tests `Round37EditingTests`, `Round37ViewTests`, `Round37SmallFixTests`):
-  - `↑` did nothing, however often pressed, in a line taller than about 40 px, under a wide space before a paragraph and with large text at a wide spacing; in a table cell `↓` too. `Shift+↑`/`↓` stopped at a table's last row and at a picture.
-  - Replace and Replace All gave the new text the format of the text before it: a bold word came back plain and a link was lost. It takes the format of what it replaces.
-  - Paste, a divider or a table inserted at the caret beside a table went into the table's last cell.
-  - `Esc` cancels a drag of text, a table or a picture; it still moved when the button came up.
-  - A character format on several paragraphs skipped the blank lines between them. Bold over a selection starting after an inline table could not be turned off.
-  - `Shift+Enter`, and a paste of several lines of plain text, dropped a format just picked. The menu's vertical alignment and paragraph margins went on one cell or paragraph of those selected.
-  - After a row or column command on a table held as a whole, `Delete` took the table. The mouse's back, forward and wheel buttons dropped the selection. The find counter counted overlapping matches. "Treat as character" stretched a picture with only one side set.
-  - The caret after a picture that fills its line was drawn at the picture's right edge instead of the next line's start.
-  - A press on a table's boundary, on a resize handle or on a link left the caret beside a table, or the frame of a selected picture, on
-    the screen until the next blink.
-  - During undo and redo `DocumentChanged` is raised with the caret already in the document; a handler's own edit there was lost. A document a handler assigns there is a new one, with its own history.
-  - A `\r\n` in a host's own `Run.Text` is one line break. A `DefaultFontSize` of 0 or less threw in the next layout; it is the usual size.
-- **Pictures and pages**: a picture taller than the page's content was cut off on screen, in print and in the PDF (a 3:4 photo on landscape paper lost 37 %); inserted in the page view, it is fitted to the page. Saving a PDF left the pictures' print-sized bitmaps in memory (21 → 214 MB). Printed from the continuous view, a table that moved whole to the next page left its top line on the page before. Tests: `Round37PictureRenderTests`, `Round37DrawingRenderTests`.
-- **Toolbar and view**: with the focus in the spacing box, anything that rebuilds the toolbar set the paragraph to 100 %, and another document opened then got the first one's value. An export that failed half-way left the file it was to replace at 0 bytes; the document is written out before the file is opened. `Ctrl`+wheel scrolled a long document instead of zooming. The link dialog accepts a pasted `https://…` after the one it opens with, and `www.…`. Tests: `Round37ViewTests`.
-- **What the WinUI control's own file-by-file audit found, looked for here** (tests `EditingAudit20261225Tests`, `FormatAudit20261225Tests`; the same names in both repositories):
-  - Editing: `↑`/`↓` went past a line of small text, and took minutes, or never ended, under a table with a stated margin of 1e8 px or more. `PageDown`/`PageUp` stopped in front of a picture taller than the window. `Backspace` or `Delete` on a blank line above
-    a heading, a list item or a centred line made that line plain. A press on a column, row or picture edge with no drag wrote the drawn size over the stated one, with no undo step. A column could be resized from the middle of a merged cell's text.
-    Cutting cells that were already empty left an undo step that undid nothing. The blank item of a list made from soft line breaks lost its format. `Ctrl+Backspace` could type a control character.
-  - Find: Next and Previous from a match selected right to left found that match again; `F3` without the find bar left the matches tinted; Previous and the tint took in matches that overlap, which Next and the counter do not.
-  - Pasting HTML or RTF with nothing in it removed the selected text and put in nothing; what came with it on the clipboard is pasted. A link over several paragraphs was put on the blank lines too. A document opened by a `DocumentChanged` handler during an undo was marked as edited.
-    The status bar's counts and pages are no longer worked out while it is hidden.
-  - RTF import, tables: a row with no definition of its own kept only its last cell; so did one with more cells than its definition, or with column edges out of order. The text of cells merged into another was dropped. A nested table was lost when `\cell` came before its level was
-    left, and text of a cell that never ended. A vertical merge hid the text of the cell beside a narrower one. A table set in from the margin had a first column too wide.
-  - RTF import, the rest: Word's own A4 and Letter are recognised; a later section's paper no longer changes the whole document's; links whose address Word wrote in pieces, pictures stored as bytes (`\bin`), list markers and headers in a code page such as Korean, and letters that follow
-    a control word directly are read; a `\u` with no fallback character no longer eats the next control word; a contents entry with no page number (`\tcn`) is not text.
-  - RTF export: two tables with nothing between them came back as one; column widths were cut to whole pixels; a picture could lose 1/15 px at each save. A table states its width, so Word does not stretch it to the text column. A merge of 90 × 500 cells takes 14 ms to write instead of 3 s.
-    A table with nothing before it, such as one copied by itself, was lines of text in Hangul, and the paragraph after a table had the line spacing of the one above it there.
-  - RTF export: a translucent colour lost its transparency, so a faint grey behind text, a paragraph or a cell was black. It goes as it looks on white.
-  - RTF import: line spacing given in a group is not the paragraph's when the paragraph goes on past the group, as Word reads it.
-  - HTML import: a small picture at the start of a paragraph joined the paragraph above, and one inside a `<span>` or a link broke the line in two; line ends of the source stayed as spaces at the edge of a line; font sizes in words, below one `em`, or in unknown units; the `background`
-    shorthand, and `transparent`, which came in as black; an SVG made an empty frame; a hidden column moved the cells beside it; a `<br>` between list items began the numbers again.
-  - HTML import, column widths: a table with no `<col>`, as Word and Hangul write them, came in with every column 100 px wide; the widths of its cells are read. A table in a cell is fitted to the cell.
-    A pasted table wider than the text is narrowed to it; what ran past the edge could not be scrolled to. Opening a file, and RTF, keep the widths they state.
-  - The right border of a table a little wider than the text, as older versions of Word make them, was cut off at the margin in the page views, print and PDF (`PageBottomLineRenderTests`).
-- **HTML import** (tests `Round37HtmlImportTests`, `Round37SmallFixTests`): `<pre>` keeps its lines and spaces; a cell's alignment, a row's background and a header cell's bold and centring are read; `<blockquote>` holding paragraphs is a quote; a table in a list item is a table, and text or `<div>`-wrapped items in a list are no longer dropped; text a page does not show (`display:none`, `hidden`, `<svg>`, `<select>`) no longer comes in; `<font>`, `<mark>`, `<ins>`, `font-style: oblique`/`normal`, `!important`, `font-family: inherit`, `width="200px"` and indents in `in`, `cm`, `mm`, `pc` and `em` are read.
-- **RTF import** (tests `Round37RtfImportTests`, `Round37SmallFixTests`): hidden text, text deleted under Track Changes and index entries came in as text; rows with slightly different edges made extra 100 px columns; a footer's `PAGE` field put the first page's number on every page; Korean in a link's address was lost; a picture scaled in Word came in at full size, and one with text wrapping not at all; every kind of underline, double strikethrough and text shading (`\chcbpat`) are read; `\page` ran two words together; accented letters of Mac RTF were wrong; a header's tabs and line breaks ran its parts together, and text before a bookmark in one was lost. A paragraph's formatting ends with the group it was given in, as Word reads it; the first column of a table set in from the margin is as wide as the file says; an inline table that opens its line in a file of the WinUI control stays on that line (`Release15DecisionTests`).
-- **RTF export of a table cell**: text after a table in a line of the cell ran together with the cell's next paragraph, that paragraph took the line's format, and two tables side by side came back as one. Tests: `Release15DecisionTests`, `RandomDocuments_KeepWhatRtfCarries`.
-- **A right-click left an inline picture or table selected**, so the menu's commands went to it. Moving with `Ctrl` and an arrow, `Home` or `End` left the caret in front of a table where it was, and `FocusDocumentEnd()` left a picture selected.
-- **The last line of a page lost the bottom of its text when the line spacing was tight** (under about 133 %; 12 of a 30 pt "gj"'s
-  rows at 100 %), in the page views, print and PDF. The text of such a line reaches below its box, where the page's clip ended;
-  the cut-off part showed at the top of the next page when the paragraph went on there, and a PDF carried that line on both
-  pages. Page breaks and line distances are unchanged. Tests: `PageBottomLineRenderTests`, `ALineAtAPageBreak_IsWrittenOnce`.
-- **HTML import: a line break takes the formatting around it**: `<br>` came in as a plain 10 pt run, so the caret at the start of the
-  line below it read, and typed, at that size, and formatted text or a link holding a break was cut into three runs. A blank line
-  (`<p style="…"><br></p>`) keeps its own size too. Tests: `LineBreakFormatTests`.
-- **Enter goes on in the same format**: at the end of formatted text it opened a plain 10 pt paragraph. The new line now takes the
-  size, weight, font, colours and highlight typing at the caret would have had — a format picked but not typed yet included — and the
-  blank line Enter leaves above the text keeps them too. After a heading comes body text, as before, and a link (with its blue) ends.
-  Tests: `EnterKeepsFormatTests`.
-- **An empty line is as tall as its first character will make it**: its height and caret came from the heading level or the default
-  size, whatever its run said, so a 28 pt blank line stood at 10 pt and jumped at the first keystroke — in a table cell too — and an
-  IME composition on it was drawn at 10 pt. Tests: `EmptyLineSizeTests`.
-- **A document just opened is shown from its top, and the toolbar shows its format**: loading or assigning a document raised no
-  `StatusChanged`, so the toolbar kept the size and spacing of the previous one until the caret moved, and `RichEditorView` stayed
-  scrolled where that one had been. Undo and redo keep the view where it is.
-- **Replacing text with what it already reads leaves it alone**: Replace and Replace All deleted each occurrence and typed it again, so it took the format of the text before it (a bold word lost its bold), and a Replace All that changed nothing still recorded an undo step and marked the document modified. An occurrence that already is the replacement is now counted and left as it is; the comparison is per occurrence, so `foo` → `foo` without match case still turns `Foo` into `foo`. `ReplaceAll` returns the same number as before. Tests: `FindReplaceAuditTests`, red without the fix.
-- **Defects the WinUI port's file-by-file review found and this side shared** (tests `PortReviewEditTests`, `PortReviewFormatTests`, `PortReviewHtmlTests`, `PortReviewRtfTests`; 78 of their 102 cases are red without the fixes, the rest guard what must not change):
-  - Import memory: the 250,000-cell bound was per table, so a small file with several ragged tables could make millions of padding cells (a 4 KB JSON file: 1.25 million). Padding now has one allowance per document, in JSON, `.flow`, HTML and RTF; cells that are really in the file are never cut.
-  - HTML round trip: blank lines and blank list items made in the editor disappeared, in the body and in cells — the marker was written only for a paragraph with no run at all, and the editor's blank paragraph holds an empty one.
-  - HTML import: a table's `<caption>` was dropped; two paragraphs in one `<li>`, `<dl>` entries and other block elements were joined into one line; `<col span>` widened only one column; Word's `mso-bidi-font-size` was read as the font size; the bold and colour of a cell's own style were ignored; `<div><br></div>` became two blank lines.
-  - RTF import: a paragraph that follows without `\pard` lost its alignment, indent and list; Word's list markers came in as text, and lists copied from Hangul (HWP), which names the marker only in the list table, came in without one — both are lists now; a backslash before a line break; two nested tables in one cell became one, and nested tables lost their column widths, merges and shading; blank paragraphs in a cell; a header's alignment leaked into the body; `HYPERLINK \l` gave a link to the address `\l`; the rest of a table cut off in a damaged file moved into the next table; and the last paragraph of a cell was written without its alignment, indent and spacing when a table stands before it in that cell.
-  - Links: removing or changing a link with no selection changed only the caret's word, or only the clicked run of a link split by formatting (`SetHyperlink`, `TrySetHyperlinkAt`, the link dialog and the context menu). They now take the whole link.
-  - Editing: the format painter took its format from the wrong end of a backward selection; aligning a selection that starts after an inline table also aligned that table's cells; `Tab` over a selection in front of a URL linked the wrong text; Replace deleted a picture standing between the letters of the query; a table drawn while a picture was selected landed next to the picture; scaling a picture with only one side set distorted it.
-  - Toolbar: entering and leaving the spacing box turned 90% into 100%; `112.5%` was read as 1125%; `Enter` did not give the shown spacing to a selection that mixes spacings, nor did picking the font or size already shown to one that mixes those; `Esc` applied the typed spacing instead of abandoning it.
-  - Files: an edit made while Export was writing was marked saved. Import reads HTML and text that is not UTF-8 by its declared `charset`, else the system code page — a CP949 page from Word came in as replacement marks — and loads an HTML file's web pictures under the same setting as a paste, without blocking the UI.
-  - Accessibility: the automation peer's `SetValue` collapsed runs of spaces and tabs and cleared the undo history. It is now an undoable edit that marks the document modified.
-- **The toolbar's Undo button turns on after a column, row or picture resize**: the drag recorded its undo step but raised no `StatusChanged`, so the button stayed greyed out until the caret next moved (`Ctrl+Z` worked all along). The first move of a resize now raises it. Tests: `GuiCheckFindingsTests`, red without the fix.
-- **RTF pasted from a .NET application no longer adds an invisible character**: RTF that .NET puts on the clipboard ends in a NUL after the document's closing brace. The parser read it as text, so the paste gained an extra paragraph holding one U+0000. The parser now stops at the end of the root group, which RTF ignores anything after. Tests: `GuiCheckFindingsTests`, red without the fix.
-- **`RichEditorView` no longer scrolls a document shorter than the window**: the editor was stretched to the viewport's height with its own 12 + 12 px margin on top, so the content was always 24 px taller than the window. A short document could be scrolled by that much, and one opened after scrolling down came up with its first line cut off at the top. The stretched height now leaves the margin out. Test: `RichEditorViewTests.ShortDocument_DoesNotScroll_EvenAfterTheLongOneWasScrolledDown`, red without the fix.
-- **`Delete`/`Backspace` over a selection that holds nothing no longer records an undo step**: a block of table cells that are already empty, and the selection `Shift+←` makes from right behind a table (it reaches into the last cell and covers no character), each pushed a snapshot identical to the document and marked it modified. The delete now checks first whether it would remove anything (`TextRange.DeletesNothing`, cells compared as the formats see them); when not, the selection only collapses. `DeleteSelection()` and `Ctrl+Backspace`/`Ctrl+Delete` follow the same rule. Tests: `NoOpDeleteUndoTests`, red without the fix.
-- **Line-break control characters in a loaded document and in a pasted grid become line breaks**: the earlier fix covered typed, pasted and inserted text; a file or fragment read by the JSON, `.flow`, HTML or RTF loader still put U+2028, U+2029, U+0085 (and from JSON a raw `\r`, U+000B or U+000C) into a run, and a tab-separated paste kept one inside a field. The loaders now normalize every run of the document they build, and a break inside a pasted field is a line break in that cell. Tests: `LoaderLineBreakTests`, red without the fix.
-- **Find/Replace no longer matches half of a character**: the search compares UTF-16 units, so a query a host passed that began or ended with half of a surrogate pair matched inside every character having that half; Replace All then tore each of those characters in two and left unpaired surrogates in the document. A match that starts or ends between the halves of a pair is skipped (`IndexOfWhole`, used by Find Next/Previous, Replace, Replace All, the match counter and the highlight). A half that really stands alone in the text is still found. Tests: `AuditLeftovers2Tests`, red without the fix.
-- **The automation peer's `SetValue` breaks a line at every line-break character**: it made one paragraph per `\n` and cleaned `\r` only, so U+2028, U+2029 and U+0085 stayed inside a paragraph and U+000B/U+000C became a space. It now normalizes the value as typed and pasted text is.
-- **A tab character survives an HTML round trip**: HTML collapses a tab with the other whitespace, so `a⇥b` in a run (pasted, inserted by a host, or loaded from JSON or RTF — the `Tab` key itself inserts spaces) came back as `a b`. A tab is now written as `<span style="white-space:pre">&#9;</span>`, which browsers render as a tab, and the reader keeps the text of a span with `white-space: pre`/`pre-wrap`/`break-spaces` as it is; a space next to a tab is written as `&nbsp;`, as next to a soft break. Text without a tab is written exactly as before, and a tab outside such a span is still collapsible whitespace on import. The WinUI port writes the same bytes. Tests: `HtmlTabRoundTripTests` (red without the fix); the round-trip fuzz now generates tabs (green at 3000 seeds).
-- **Assigning `RichEditor.Document` no longer leaves the caret and selection in the document it replaced**: the caret kept pointing at a paragraph of the old document, so typing after `editor.Document = other` went into the old document (the new one showed nothing), and a selection made before the swap still copied the old document's text. A host that swapped the document from a `StatusChanged` or `TextChanged` handler lost the keystroke that raised the event. The caret now moves to the start of the new document and the selection collapses (`LoadDocument` and Undo/Redo already placed the caret themselves and are unchanged). Tests: `DocumentSwapCaretTests`, red without the fix.
-- **A command that changes nothing no longer records an undo step**: removing a highlight, colour, link or tag that is not there, `ClearFormatting()` on unformatted text, setting the size or font the text already has, picking the heading level a paragraph already has, and `Shift+Tab` on a table that is not indented (or `Tab` on one at the maximum indent) each pushed a snapshot identical to the document, so the next `Ctrl+Z` appeared to do nothing and `CanUndo` turned on for no change. These commands now check whether they would change anything first, for a selection, the word at the caret and a block of selected cells. Tests: `NoOpFormatUndoTests`, `NoOpParagraphUndoTests`, red without the fix.
-- **Line-break control characters in typed, pasted and inserted text become line breaks**: U+000B, U+000C, U+0085, U+2028 and U+2029 were stored as they were. The layout broke the line at them, but the model did not treat them as line breaks: HTML export wrote them as plain characters, so the break came back as a space, and with U+2028/U+2029 a click at the end of the line put the caret on the next one. `InsertText`, typing, plain-text paste and Replace now turn them into `\n`, as they already did for `\r\n` and `\r`. Text that arrives through a document loader is not changed. Tests: `LineBreakCharacterTests`, red without the fix.
-- **A key pressed mid-resize no longer leaves the resize running**: a column drag keeps the table selected, so `Delete` with the button still held removed the table while the drag went on — the next move wrote widths into the removed table and pushed an empty undo step, so one Undo no longer brought the table back (top-level and nested tables). A key now ends a picture, inline-picture, column or row resize where it stands, as a release would, before it acts. Tests: `ResizeThenDeleteTableTests` (top-level and nested), red without the fix.
-- **HTML export no longer merges adjacent list items with different number or bullet styles into one list**: two items at the same level and of the same kind whose marker differed (such as `a)` followed by `1.`) were written inside a single `<ol style="list-style-type:lower-alpha">`, so the second item came back with the first one's style. The writer now remembers the `list-style-type` each open list was written with and starts a new list when it changes (markers HTML writes alike, such as `Default`/`Disc`, stay in one list); table cells use the same writer. External renderers now restart the numbering of the second list. Found by the WinUI port's round-trip fuzz (seed 13779 at 20000 seeds), where a blank paragraph between the items hid it on the first trip. Tests: `ListMarkerTests.Html_AdjacentItemsWithDifferentMarkers_KeepEachMarker` (body and cell), red without the fix.
-- **A space right after a soft line break (`Shift+Enter`) no longer disappears on an HTML round trip**: `"\n "` was written as `<br/> `, a space at the start of a line that HTML collapses — and when nothing followed it in the run, a whitespace-only node the reader drops as a separator. A separate `" "` run survived the first trip as `&nbsp;`, was coalesced into `"\n "` on the way back, and was lost on the second. The writer now emits a space directly after a soft break as `&nbsp;`, as it already did for the space before one. Found by the round-trip fuzz at 20000 seeds (seeds 14192 and 19657). Tests: `AuditFix2Tests.HtmlRoundTrip_SpaceAfterSoftBreak_Survives` (one run and split runs), red without the fix.
-- **HTML import no longer drops enclosing inline formatting on separator spaces** ([#114](https://github.com/centwon/AvaloniaRichEditor/issues/114)): a whitespace-only text node between two inline elements (such as `<span style="background-color:..."><b>a</b> <i>b</i></span>` or `<a href="..."><b>a</b> <i>b</i></a>`) now inherits the surrounding span/link formatting and `data-are-tag` instead of emitting an unstyled plain space run.
-- **Security & native safety hardening (full-codebase audit)**:
-  - `PdfFontSubsetter`: specified `CallingConvention.Cdecl` on all HarfBuzz P/Invoke declarations (preventing stack corruption on 32-bit Windows `win-x86`), added native null/bounds checks before `hb_set_add` / `Marshal.Copy`, and restricted PDF stream keyword detection to after the dictionary's closing `>>` so font names containing `"stream"` (such as `BitstreamVeraSans`) no longer abort PDF font subsetting.
-  - `ColorUtil`: eliminated polynomial O(m⁴) regex backtracking (ReDoS) in `rgb()`/`rgba()` parsing, anchored the pattern so gradients no longer match as solid colors, and clamped channel/alpha values in `double` before casting to `byte`.
-  - `DocumentPackage`: counted oversized image entries toward `MaxPictureTotalBytes` and skipped duplicate `images/<key>` entries so crafted `.flow` archives cannot bypass the 1 GB total cap.
-  - Table import bounds: capped imported row count (`TableBlock.ImportRows`) across JSON, HTML and RTF so `rows × columns` cannot bypass `MaxImportCells` (250,000) via >250,000 single-column rows.
-  - `HtmlDocumentFormatter` & `ImageMime`: sanitized `FontFamily` before `AttrEscape` (preserving `&amp;` entities and preventing backslash CSS breakout), applied `TryFinite` to `font-size` (blocking `Infinity` from 400-digit numbers), fixed `SafeHref` relative-URL false positives and expanded dangerous-scheme filtering (`ms-msdt:`, `shell:`, `jscript:`, …), capped local/data/aggregate remote image bytes, and restricted `ImageMime.Safe` to the supported raster MIME types, icons (`image/x-icon`, `image/vnd.microsoft.icon`) included (blocking `image/svg+xml` pass-through).
-- **Editor correctness, lifecycle & interoperability (full-codebase audit)**:
-  - Drag-resizing an `InlineImage` now evicts its host paragraph from `_layoutCache`/`_heightCache` so subsequent moves re-render live instead of freezing on move #1.
-  - `InlineTable.Clone()` and `InsertInlines` now wire `Table.Parent`, coalesce runs, and enforce `TableNesting.Max`.
-  - Read-only arrow navigation no longer enters `_caretBlock` (preventing the caret from trapping next to tables/images).
-  - Single-paragraph block pastes in `InsertBlocksAtCaret` now splice cleanly at the caret instead of jumping the caret to the start of the document.
-  - Disposed transient `Bitmap` instances in clipboard/image paste, closed `_openContextMenu` on close/reset/read-only/detach, and cancelled active drags/format painter/table-draw when switching to read-only.
-  - Marshalled `RichEditorView.OnLanguageChanged` onto `Dispatcher.UIThread`, synchronized `RichEditorLocalization` tables with null guards, stopped `RichEditorView.OnKeyDown` from swallowing European `AltGr` chords (`Ctrl+Alt+0/+/-`), unsubscribed `RichEditorToolbar` from `Target` on visual-tree detach, subscribed `RichEditorToolbar` to `PageMarginProperty`, and wrapped `Sync()`'s `_suppress` flag in `try/finally`.
-  - `RtfDocumentFormatter`: prevented `\pict`/`\shppict`/`\shptxt`/`\pard`/`\sl` inside skipped/header/footer destinations from leaking into the document body, and projected `CellProps` onto union-grid columns in `ApplyMerges` so combined horizontal + vertical merges round-trip intact.
-- **Performance, model hygiene, UX, dark-theme contrast & accessibility (full-codebase audit P1)**:
-  - Populated the `_blockStarts` block map during `PagedChrome` (`ComputePageBreaks`), replaced `ParagraphTextSource.GetTextRun`'s linear scan with an O(1) cursor + binary search, rewrote `ReplaceAll` as a single pass across paragraphs, trimmed `_layoutCache` after `RenderPrintPage`/`SavePdf`, and stopped `RtfDocumentFormatter.Write` from eagerly decoding byte-backed images.
-  - Made `TextPointer.CompareTo` strictly antisymmetric for detached/cross-document pointers, prevented `TextRange.MergeParagraphs` from appending zombie empty runs onto non-empty paragraphs, added null/negative-offset guards to `TextRange`, round-tripped `DividerBlock.Indent` in JSON, rejected overflowing JSON `Version` majors, enforced `TableNesting.Max` in `DocumentSerializer.FromDto`, clamped `MapViewToDoc` slice lengths against `< 0.01` breaks, and guarded formatting/print APIs (`SetFontSize`, `Indent`, `SetLineHeight`, `SetLineSpacing`, `SetHeading`, `RenderPrintPage`, `SavePdf`, `ParseImageMeta`) against `NaN`/`Infinity`/out-of-range inputs.
-  - Set explicit dark ink on the light toolbar strip (fixing white-on-light contrast under Dark theme), stopped unfocused `_spacingBox` from recording spurious edits when unchanged, cleared `_sizeCombo` on off-list font sizes, added `AutomationProperties.Name` to toolbar, find bar and `InputDialog` controls, guarded `RichEditorAutomationPeer.SetValue` on `IsEnabled`, made `InputDialog` placeholder contextual (no `"https://..."` in Alt Text), updated `RichEditorView` `MinHeight` on `ZoomFactor` changes, synced `ApplyFitWidth` to `PageMargin`/`ContentLayoutWidth`, and re-localized/synced the FindBar on language and read-only changes.
-  - Fixed Demo `PrintPreviewWindow` unregistered `"Demo.*"` localization keys, hardcoded A4 portrait dimensions, and undisposed `RenderTargetBitmap`/`PrintDocument` handles; completed missing `<summary>` XML tags on `TableBlock` and refreshed `docs/ARCHITECTURE.md`.
-- **Remaining audit security, formatter, performance & accessibility hardening**:
-  - `HtmlDocumentFormatter`: disabled auto-redirect on remote image prefetch and validated every hop against SSRF (blocking loopback, RFC 1918, CGNAT, link-local/metadata, ULA, multicast, userinfo, and non-http(s) URIs) — so with the default `AllowRemoteImagesOnPaste = true`, pictures on private-network hosts (an intranet wiki, for example) are no longer fetched on paste, and because the connection does not use the system proxy, neither is any remote picture on a network that reaches the internet only through a proxy; such pictures come in as failed fetches, as before for unreachable ones; hardened `IsTempPath` to reject symlinks/reparse points escaping `%TEMP%`; inherited own inline text styles on `<p>`/`<h1>`–`<h6>`/`<li>` (without duplicating `Paragraph.Background`), preserved heading typography on media-containing headings, and called `EnsureSpanConsistency()` on malformed overlapping table spans.
-  - `ImageInfo` & `PdfFontSubsetter`: added OS/2 BMP (`BITMAPCOREHEADER`), JPEG DNL (`height == 0` + `0xFFDC`), and `.ico`/`.cur` embedded PNG/DIB dimension parsing so oversized images inside `.ico` cannot bypass `MaxDecodePixels`; scoped PDF `/Font` resource lookup per page/Form XObject to avoid cross-page `/F1` collisions.
-  - `RtfDocumentFormatter` & `TextRange`: guarded DIB palette size calculation against `int` overflow, emitted paragraph `Background` (`\cbpat`) and black cell backgrounds (`#FF000000`), reset `\pard\intbl` on subsequent cell paragraphs, and compared `Brush.Opacity` and `Overline`/`Baseline` in `TextRange.CoalesceRuns`.
-  - Rendering, editing, caching & localization: used `_blockStarts` binary search in `DrawDocumentBlocks` (with list-numbering hard-line rewind and off-screen caret preservation), made `SetListType` O(B + N log N) with in-place updates for single-line paragraphs, added `NotifyStatus()` to `SetListType`/`TryAutoList`/table row·column commands, added generation/snapshot guards for async document loads, clipboard paste, and `InsertImageFromFileAsync`, unified `UndoManager` Undo+Redo budget with `ImageDisplayCache` display-bitmap accounting, clamped `ImageDisplayCache` target dimensions with large-bitmap downgrade, localized `RichEditorAutomationPeer` default name and file picker filters (`en`/`ko`/`es`), added keyboard navigation to the toolbar table-size picker and `Alt+C` match-case toggle in the FindBar.
-- **Second-pass audit regressions, security, dark-theme & lifecycle fixes**:
-  - Paged off-screen caret & `ImageDisplayCache`: restored `_lastCaretPoint` / `BringIntoView` for off-screen carets in paged view via clipped single-block resolution (including nested and inline tables via `IsWithin`); made `ImageDisplayCache` downgrade frame-aware (`BeginFrame()`, `CanDownscale`, 2 consecutive small-only frames) so shared `byte[]` multi-size draws and headerless images never thrash, and clamped `PictureToDraw` pixel dimensions in `double` before casting to `int`.
-  - Security, `ImageInfo`, HTML, RTF & `.flow`: pinned SSRF remote-image connections to the validated non-private IP via `SocketsHttpHandler.ConnectCallback` (closing DNS rebinding TOCTOU) with the system proxy bypassed (through a proxy the callback saw the proxy's address, so a host resolving to a private IP went out unchecked and a proxy on a private address blocked every remote picture), blocked trailing-dot local hostnames, IPv6 zone IDs (`%`), IPv4-compatible/translated, NAT64, discard, 6to4, and Teredo prefixes; canonicalized both `%TEMP%` and target paths component-by-component in `IsTempPath` (fixing macOS `/var -> /private/var` and multi-hop symlinks); anchored `text-decoration` regexes with timeout (preventing ReDoS); guarded HTML writer CSS margins/dimensions with `double.IsFinite`; handled JPEG byte-stuffing/SOS scanning before DNL and removed `.ico` `> 256` entry fallthrough; gated RTF `\par`/`\sect`/`\itap`/`\pn` on `Dest.Normal`, capped `_pictHex` and ran `ImageInfo.TooLargeToDecode` unconditionally, made `ApplyMerges` O(R×C) with fixed negative `\cellx` bounds, and ensured `DocumentPackage.Load` runs `EnsureDocumentShape`.
-  - Editor, dark theme, accessibility & Demo AOT: prevented `Alt+Click` inside a selected hyperlink from firing `HyperlinkClicked`, included trailing text after an `InlineTable` in `LastDocumentParagraph()` (`SelectAll` / `FocusDocumentEnd` / `Ctrl+End`), cleared block/table selection in `FindNext`/`ReplaceAll`, cleared `_preeditText` in `CancelAllInteractiveModes`, included `PastePlainTextAsync` in `_pasteGeneration` and direct `Document` swaps in `_documentLoadGeneration`, preserved `AltText` across block↔inline image conversion, added `NotifyStatus()` to `RemoveList`/`SetHyperlink`/`TrySetHyperlinkAt`; wrapped light toolbar and Demo `PrintPreviewWindow` chrome in `ThemeVariantScope(Light)` for Dark theme readability, rebuilt `RichEditorToolbar` on visual-tree attach only when its language, target, read-only state, view mode or font list changed while detached (an unconditional rebuild built the first strip twice and rebuilt it on every tab switch), added `AutomationProperties.Name` to color swatches/hex/spacing/margin controls, darkened `_limitInfo` to WCAG AA `#9A4A00`, wired `Alt+C`/`Ctrl+F`/`Ctrl+H` across both FindBar boxes, and removed private reflection in Demo `BenchHarness`.
+**Undo and lost text**
+
+- Typing over a selection went into the undo step of the text it replaced: type, `Ctrl+A`, type one letter, `Ctrl+Z`, and the
+  first text was gone, from redo too. The first text typed after a document was opened, or after `Clear`, `Load*` or read-only
+  was turned off, could not be undone at all.
+- Assigning `RichEditor.Document` left the caret and selection in the document it replaced, so typing went into the old one.
+  During undo and redo `DocumentChanged` is raised with the caret already in the document; a handler's own edit was lost.
+- Commands that change nothing no longer record an undo step or mark the document modified: clearing a format that is not
+  there, a size, font or heading the text already has, deleting cells that are already empty.
+- A key pressed in the middle of a resize left it running; after `Delete` one undo no longer brought the table back.
+- An edit made while Export was writing was marked saved. An export that failed half-way left the file it was to replace at 0
+  bytes.
+
+**Editing**
+
+- `Enter` goes on in the same format; at the end of formatted text it opened a plain 10 pt paragraph. After a heading comes
+  body text, as before, and a link ends. An empty line is as tall as its first character will make it.
+- `Backspace`, `Delete`, cutting or typing over the line above a heading, a list item or a centred line made that line plain.
+- A host's commands work before the first click in the editor, at the start of the document: `InsertText`, `ToggleBold`,
+  `SetHeading`, `SetHyperlink` and their like did nothing.
+- `↑` and `↓` did nothing in a line taller than about 40 px, went past a line of small text, stopped at pictures, and could
+  take minutes under a table with an enormous margin. `PageUp`/`PageDown` stopped at a picture taller than the window. In the
+  page view `↓` could stop below pictures taller than the paper.
+- A click on the right half of the last letter of a line that `Shift+Enter` ends, centred or right-aligned, put the caret on
+  the line below.
+- Paste, a divider or a table inserted beside a table went into its last cell. Pasting from the menu over a selected picture
+  left it selected, and the next `Backspace` deleted it. Pasting HTML or RTF with nothing in it removed the selected text.
+- A character format on several paragraphs skipped the blank lines between them, and bold over a selection starting after an
+  inline table could not be turned off. The format painter took its format from the wrong end of a backward selection.
+- Removing or changing a link with nothing selected changed only the caret's word; it takes the whole link.
+- `Shift+Enter`, and a paste of several lines of plain text, dropped a format just picked. Paragraph margins set from the menu
+  went on one paragraph of those selected.
+- `Esc` cancels a drag of text, a table or a picture. The mouse's back, forward and wheel buttons no longer drop the selection.
+- Selected text dragged with one end in a table that stands in its line was dropped in the wrong place. A table dragged to where
+  it would nest too deep was deleted; it stays where it was. A copy by `Ctrl`+drag over several paragraphs keeps to
+  `AllowImages` and `AllowTables`. Picture files dropped together are one undo step.
+- With the caret beside a table or picture, or one held selected, `InsertHtml`, `Ctrl+Enter` and text that comes without a key
+  press (the emoji panel) worked on the table's last cell. `InsertHtml` with nothing in it is not an edit.
+- Input methods: the candidate window opens at the caret, not where it was before the last key; text being composed is drawn in
+  the format it will have; and a click beside a wrapped line while composing stays on that line.
+- Line-break characters other than `\n` (U+000B, U+000C, U+0085, U+2028, U+2029) become line breaks, whether typed, pasted or
+  loaded. A `DefaultFontSize` of 0 or less threw in the next layout; it is the usual size.
+
+**Find and replace**
+
+- Replaced text takes the format of what it replaces: a bold word came back plain and a link was lost. Replacing text with
+  what it already reads leaves it alone.
+- Next and Previous from a match selected right to left found that match again; the counter counted overlapping matches; a
+  query could match half of a character; Replace deleted a picture standing between the letters of the query.
+
+**Tables**
+
+- With cells of a table selected, a right-click on a table nested in one of them acted on the wrong table. Merge Cells was
+  offered for a single cell that is merged already.
+- Copying a table as a whole put each cell on a line of its own in the plain text; it is tabs and lines now.
+- Vertical alignment set from the menu went on one cell of those selected. With "Treat as character" turned off for a table at
+  the end of a line, the next letter went to the start of the line.
+- A press on a column, row or picture edge with no drag wrote the drawn size over the stated one. A column could be resized
+  from the middle of a merged cell's text. After a row or column command on a table held as a whole, `Delete` took the table.
+- A table of more than 250,000 cells lost its last columns or rows without a word when a file was opened (JSON, `.flow`, HTML,
+  RTF) or a grid of text pasted: 10,000 rows of 26 columns came in as 25. All the cells that are there are read, up to 1,000
+  columns.
+
+**Pictures, pages and PDF**
+
+- What did not fit the page of a table row taller than it was nowhere: 52 of the 100 paragraphs in a table of one cell were not
+  in the page view, the print or the PDF. The row goes on at a line, picture or inner row of its cells, and each page's part
+  is closed by a border.
+- A picture taller than the page's content was cut off on screen, in print and in the PDF.
+- A photo taken with the phone upright came in on its side: JPEG files say how to turn them (EXIF), and that was not read. It is
+  turned as it comes in. A document that already holds such a picture shows it as before.
+- The last line of a page lost the bottom of its text when the line spacing was tight (under about 133 %).
+- The edge of a table at the top or foot of a page was half a line thick. A long header ran off the paper, and a long footer over
+  the page number; they end in "…". The caret after a table over several pages stood on the page the table begins on.
+- In the page view, text being composed (Hangul) that needed a new line at a page's foot was drawn in the margin until it was
+  finished.
+- When the caret came to the first lines of a page, by typing or with the arrow keys, the page view scrolled to the foot of the
+  page before, and the caret could stay below the window.
+- In the page view, a press on the margin above or below a page took hold of what stood beside it there: a drag made a row of
+  a table higher or a column wider, or moved the picture or table the page began with, and a click opened a link. It puts the
+  caret on the nearest line.
+- The right border of a table a little wider than the text was cut off at the margin. Printed from the continuous view, a table
+  that moved whole to the next page left its top line on the page before.
+- Turning a picture into an inline one, or back, keeps its description. Resizing an inline picture shows while it is dragged.
+- PDF fonts whose name contains "stream" are subset like any other, and fonts of the same name on different pages are told
+  apart. Exporting could crash a 32-bit Windows process.
+
+**Toolbar and view**
+
+- A document just opened is shown from its top, and the toolbar shows its format; both stayed with the previous one. A document
+  shorter than the window no longer scrolls.
+- Undo in the toolbar stayed grey after a resize, or after a picture or cell was changed from the menu. After a selection was
+  dragged out with the mouse, the toolbar showed the format of where the button went down.
+- The spacing box: anything that rebuilt the toolbar set the paragraph to 100 %, entering and leaving it turned 90 % into 100 %,
+  `112.5%` was read as 1125 %, and `Esc` applied the typed value.
+- `Ctrl`+wheel scrolled a long document instead of zooming. The link dialog accepts a pasted `https://…` and `www.…`.
+- The toolbar strip, find bar and dialogs are readable in a dark theme, reachable by keyboard and named for screen readers.
+  `RichEditorView` no longer takes `Ctrl+Alt` chords that type a character on European keyboards.
+- The arrows, checks and radio dots of the right-click menu are the size of its text. They were made for taller rows, and a
+  check was cut off at its right end.
+- The zoom, paper and orientation boxes fit their longest entry in any language: English lost the end of "Portrait" and
+  "Continuous".
+- `Alt+C` in the find bar turns match case on and off. The bar works without a mouse: `Tab` reaches its buttons, Replace All among
+  them, and `F3` and `Esc` work on each. It fits a narrow window (at 400 px its close button was cut off), its counter follows
+  `F3` pressed in the text, and `ShowBuiltInFindBar = false` closes one that is open.
+- An import that fails says so under the Import button; a damaged or empty file did nothing at all.
+- Zooming, or another window width, keeps your place in the text: the caret's line if it shows, else the top of the window.
+- A table size picked in the toolbar waited past other edits, and a click much later made the table. Picked with the keyboard,
+  the table goes in at the caret.
+- The zoom and font size boxes were blank for a value their lists do not have; the ▾ of a box could be pressed on 5 of its 28 px.
+  A changed `DefaultFontSize` or `MaxRecommendedImages` shows at once, and a toolbar that was never shown no longer keeps its
+  editor alive.
+- `RichEditorLocalization.Language` takes a culture's name: `ko-KR` gave English without a word.
+- Import reads HTML and text that is not UTF-8 by its declared `charset`, else the system code page, and an HTML file's web
+  pictures under the same setting as a paste (`AllowRemoteImagesOnPaste`).
+
+**HTML**
+
+- A page that says `<tr` somewhere but has no table lost its text: all of it when the `<tr` is in a comment, a script or an
+  attribute, and what stands before and after them when the rows were copied without their table, as Excel does. The rows get a
+  table where they are, and the rest stays. A `<table` in a comment no longer turns Excel's cells into one line of text.
+- A paste ended early when the copied text held the clipboard's own marks, which stay in a page from an earlier paste. Text
+  around the copied part came in from a program that says only in the clipboard's header where that part is.
+- A picture's description of several lines, as Hangul writes it, is read as one line. A drawing written into the page as text
+  (`data:image/svg+xml,…`) is left out, as before, but no longer reported to `RichEditorDiagnostics.Fault`.
+- Import reads more of a page: `<pre>`, `<blockquote>` around paragraphs, `<caption>`, tables and nested lists inside a list
+  item, a cell's alignment, bold and colour, a row's background, `<font>`, `<mark>`, font sizes in words, widths without a
+  `<col>`, lengths in `in`, `cm`, `mm`, `pc` and `em`, a fixed-width font for `<pre>` and `<code>`, and the `type` of a list. Text
+  a page does not show no longer comes in. Of two values for one CSS property the last counts, not the first, or the last marked
+  `!important`.
+- Several paragraphs in one `<li>`, `<dl>` entries and other blocks were joined into one line; `<br>` and the space between two
+  formatted words lost the format around them; a small picture broke or joined paragraphs. In a list item, the words after a
+  nested list, a rule or an empty block were joined to those before it, and a block in a block made a blank line. Text copied
+  from Chrome or Safari no longer ends in a blank line.
+- A pasted table wider than the text is narrowed to it; what ran past the edge could not be scrolled to. Opening a file keeps
+  the widths it states.
+- Round trip: blank lines and blank list items, a tab character, a space after a soft line break or a table in a cell, and the
+  number style of neighbouring lists no longer change, two spaces either side of a change of format stay two, and a paragraph that begins with
+  an inline table keeps its format. (In JSON, a divider's indent.) A `data-are-tag` around a picture tags the text beside it too.
+
+**RTF**
+
+- Round trip: a link without an underline and column widths come back as they were; both go into marks only this editor reads.
+  Oblique text is saved as italic, in JSON, `.flow` and HTML too; it came back upright.
+- Import, text: hidden text, text deleted under Track Changes and index entries came in as text; lists copied from Hangul came
+  in without markers, and Word's markers as text; a paragraph that follows without `\pard` lost its alignment, indent and
+  list; list markers, headers and link addresses in Korean were lost. The words after a footer's page number were dropped.
+- Import, tables: the text of merged cells was dropped, rows with slightly different edges made extra columns, a row with no
+  definition of its own kept only its last cell, and nested tables lost their widths, merges and shading. A text box that holds
+  a table broke the table it was anchored in.
+- Import, the rest: Word's own A4 and Letter are recognised, a later section's paper no longer changes the whole document's,
+  pictures stored as bytes and scaled ones are read right, and text a .NET application puts on the clipboard adds no invisible
+  character. Characters put in with Word's Insert Symbol are kept, a link address is read in the character set of its font and
+  a file path as Word writes it, and a font name keeps `\`, `{` and `}`.
+- Export: a font with a Korean name was unknown to Word (`맑은 고딕` was `맑? 고?`); two tables with nothing between them came
+  back as one; a translucent colour was written as black; text after a table in a cell ran together with the next paragraph.
+
+**Safety of imported files**
+
+- A picture address in imported HTML could reach another machine: a network share is never read, and one way of writing such an
+  address got past the check. More schemes that run something are refused in links.
+- Small files can no longer make millions of table cells. A table is read up to 1,000 columns, as before, and the cells added to
+  fill out short rows are limited for the whole document. The size limits on pictures and on a `.flow` package hold for every
+  format, and pictures left out of one are reported to `RichEditorDiagnostics.Fault`. Some small HTML and RTF files took far
+  longer to read than their size warrants.
+
+**Accessibility**
+
+- A screen reader's `SetValue` keeps runs of spaces and every line break. It is an edit that can be undone; it used to clear
+  the undo history.
+
+**Speed** (measured on one machine, before → after; what is drawn is the same)
+
+| | Before | After |
+|---|---|---|
+| Undo of one letter in 8,000 paragraphs | 365 ms | 14 ms |
+| `NotifyDocumentChanged()` in 8,000 paragraphs | 388 ms | 7 ms |
+| A frame showing part of a table of 4,000 cells | 32 ms | 1 ms |
+| A caret blink with 16,000 paragraphs selected | 39 ms | 7 ms |
+| Opening text of 5,000 `<br>` lines | 1.3 s | 0.2 s |
+| Opening HTML with twelve 12-megapixel photos | 1.5 s, 726 MB | 0.7 s, 209 MB |
+| Memory while saving a PDF of 40 photos | 782 MB | 134 MB |
+| Writing a merge of 90 × 500 cells to RTF | 3 s | 14 ms |
+| Pasting 5,000 rows of 26 cells into a table | 3.9 s | 0.6 s |
+
+A caret blink paints only the caret now.
 
 ## [1.4.1] - 2026-12-05
 
@@ -498,7 +666,7 @@ fails without it.
 - The hit-tests walked the document from its first block on every call: a hover twice per mouse move, a click or
   drag once, an arrow key several times. Measured at 16,000 paragraphs (`InteractionCostProbeTests`): a mouse move
   10.8 ms, a click 12.2 ms, an arrow key 23.6 ms plus its re-measure. They now find the point's block in a map of
-  block starts the measure walk records anyway, and visit it and its neighbours (the WinUI port keeps the same map).
+  block starts the measure walk records anyway, and visit it and its neighbours (WinUIRichEditor keeps the same map).
   The map is used only while that measure stands — any edit or invalidated measure falls back to the walk from the top.
 - Test: `BlockMapTests` asks every hit-test the same questions with the map and without it, over a document of every
   block kind.
@@ -507,14 +675,14 @@ fails without it.
 
 - A run's underline/strikethrough is read and built in one place (`RunDecorations`): the JSON, HTML and RTF formatters
   and `TextRange` each had their own copy. The HTML writer's top-level list nesting is the `ListNesting` its table
-  cells already used, instead of a hand-kept copy (the WinUI port already shared it). No output changes.
+  cells already used, instead of a hand-kept copy (WinUIRichEditor already shared it). No output changes.
 - Test: `HtmlFormatterTests.TopLevelLists_OpenAndCloseInOrder_OnePerLine` pins the nesting the copy produced.
 
 ### Performance — an unchanged frame no longer allocates with the document (2026-11-02)
 
 - The render walk built every paragraph's text before its cull check: a string per paragraph of the whole document on
   every frame — caret blink, scroll, hover — about 6 MB a frame at 4,000 paragraphs, 2 GB over one scroll to the end
-  (found by the scroll probe while measuring P7). It is now built only for a drawn list paragraph, as the WinUI port
+  (found by the scroll probe while measuring P7). It is now built only for a drawn list paragraph, as WinUIRichEditor
   already does; emptiness and the culled numbering read the runs.
 - Test: `PerFrameAllocationTests` (render project) — four times the document, about the same allocation per frame.
 
@@ -524,7 +692,7 @@ fails without it.
   press (the blue border) and deleted by the second, as in Word and HWP. One press used to delete a whole table at
   once. The select step is not an edit (no undo step, not modified). A divider is still deleted at once (it has no
   selection chrome); inline pictures and inline tables still behave as characters.
-- Links keep opening on a plain click (the WinUI port now does the same).
+- Links keep opening on a plain click (WinUIRichEditor now does the same).
 - Tests: `BlockSelectBeforeDeleteTests`; `TableCellBehaviorTests` updated to the two-press behaviour.
 
 ### Fixed — RTF paragraph format and fonts, picture kind through HTML/RTF, CSS alpha, readers, undo, performance (file-by-file audit 2026-11-01)
@@ -537,7 +705,7 @@ fails without it.
 - **Picture kind**: a large inline picture came back a block and a small block picture came back inline from HTML and
   RTF (the size rule decided). Each writer now marks the kind (`data-are-inline`/`data-are-block`,
   `{\*\arpicinl}`/`{\*\arpicblk}`); unmarked input keeps the size rule.
-- **CSS colours** go through one parser (`ColorUtil`, from the WinUI port): `#RGBA`/`#RRGGBBAA` and `rgba()` alpha are
+- **CSS colours** go through one parser (`ColorUtil`, from WinUIRichEditor): `#RGBA`/`#RRGGBBAA` and `rgba()` alpha are
   read; a fully transparent colour is no colour.
 - **HTML**: `<h4>`–`<h6>` inside a paragraph were not bold or sized (only h1–h3 were).
 - **JSON reader**: an enum written as a number (`"ListType":"7"`) or a comma list was taken as a value no code
@@ -562,12 +730,12 @@ fails without it.
   `max-width`); `font-size` in `em`/`rem`/`%` was read as px (1.2em → 0.9pt); `text-decoration-color`/`border-color`
   were taken as the text colour.
 - Paste: when the RTF had pictures this reader cannot decode (WMF/EMF from HWP/Word) and none came through, the HTML
-  flavour is used if it has them (from the WinUI port).
+  flavour is used if it has them (from WinUIRichEditor).
 - `RichEditorView`: the page count is computed only in page view (in continuous view every keystroke paginated at the
   paper's width and thrashed the height cache), follows paper/orientation/margin changes, and the status bar
   follows a language change.
-- HTML: an inline table on a list item's line came back flattened to its cells' text (the WinUI port's widened
-  fuzz, seed 1488); a list item's fill, indent, alignment and spacing were not read back (the port fixed this in 1.1); a quoted list
+- HTML: an inline table on a list item's line came back flattened to its cells' text (WinUIRichEditor's widened
+  fuzz, seed 1488); a list item's fill, indent, alignment and spacing were not read back (WinUIRichEditor fixed this in 1.1); a quoted list
   item lost its quote and a quote that was a heading its level (`data-are-q`, `data-are-h` now on `<blockquote>` too).
 - Tests: `ReviewFixes20261101cTests` (the paste fallback and the status bar have no automated test).
 
@@ -581,7 +749,7 @@ fails without it.
 - **Re-checked after an await**: Ctrl+Shift+V, the alt-text and link dialogs, and replacing a picture no longer edit a
   document that was swapped, or went read-only, meanwhile. Replacing a picture is now refused on a read-only editor.
 - `ReplaceNext`/`ReplaceAll` normalize the replacement's line endings like typing does (a raw `\r` reached the run).
-- The HTML reader's colours are `ImmutableSolidColorBrush`, like the other readers' (CLAUDE.md rule 8).
+- The HTML reader's colours are `ImmutableSolidColorBrush`, like the other readers'.
 - RTF: a line break between `\uN` and its fallback character no longer counts as the fallback.
 - Tests: `ReviewFixes20261101bTests` (the remeasure and await re-checks have no automated test).
 
@@ -599,7 +767,7 @@ fails without it.
   `\_` (Word's non-breaking hyphen) is now read as U+2011 instead of being dropped.
 - **Paste re-checks the editor after each await**: a document swap or a switch to read-only while the clipboard was
   read or a pasted page's pictures downloaded (up to 5 s) no longer lets the paste land in the new or read-only document.
-- **RTF keeps a run's highlight and a link's address** (backported from the WinUI port): the writer emits `\highlightN`
+- **RTF keeps a run's highlight and a link's address** (taken over from WinUIRichEditor): the writer emits `\highlightN`
   and a real `{\field{\*\fldinst{HYPERLINK "url"}}{\fldrslt …}}`, and the reader takes both — so a Word/HWP link pasted
   through RTF now arrives as a link. Before, highlights were dropped and a link left as plain underlined text.
 - **Remote pictures on paste are read up to 256 MB** (`DocumentPackage.MaxPictureBytes`, the bound every other picture
@@ -628,7 +796,7 @@ Found reviewing how a host application round-trips tables through `LoadHtml`/`To
 
 ### Fixed — ⚠ a selection into an inline table deleted the table's other cells (data loss)
 
-Found by the WinUI port's audit before publishing its 1.3.0 (2026-10-18); the same model here, measured here too.
+Found by WinUIRichEditor's audit before publishing its 1.3.0 (2026-10-18); the same model here, measured here too.
 
 - **One Shift+Left from just after an inline table, then Delete, emptied every other cell of the table.** In
   `ab[table]cd` the caret right after the table steps into the end of its last cell — nothing is selected yet — and
@@ -649,7 +817,7 @@ Found by the WinUI port's audit before publishing its 1.3.0 (2026-10-18); the sa
 - A selection covering an inline table whole now formats the table's text too, and its plain text includes it — as
   selecting the table would.
 - An empty paragraph inside the range stays a line of the selection (the first draft kept only paragraphs with a
-  covered character, and a blank line between two selected lines vanished from the copied text — the port's AOT
+  covered character, and a blank line between two selected lines vanished from the copied text — WinUIRichEditor's AOT
   sweep caught it; the letter-comparing fuzz cannot).
 - Tests: `SelectionPositionOrderTests` — the reported cases, the order itself, and a random-selection fuzz (documents
   with inline tables three deep, four ranges per seed: the letters the copy holds are the letters Delete removes).
@@ -782,7 +950,7 @@ Text without its own colour was drawn black, whatever the host's theme, so a dar
 dark page. `DefaultForeground` (default black, so nothing changes unless a host sets it) now colours unstyled runs,
 the list markers that follow them, an empty heading's caret line and IME composition text. ClearFormatting now
 leaves the colour unset instead of writing black, so cleared text follows the host's brush too.
-Named after its siblings `DefaultFontFamily`/`DefaultFontSize`; the WinUI port's `TextForeground` is renamed to
+Named after its siblings `DefaultFontFamily`/`DefaultFontSize`; WinUIRichEditor's `TextForeground` is renamed to
 match. Contributed in the fork [olivierjc/AvaloniaRichEditor](https://github.com/olivierjc/AvaloniaRichEditor) and ported here.
 
 ### Fixed — host buttons in `RichEditorToolbar.TrailingItems` took focus (2026-10-11)
@@ -794,19 +962,19 @@ both slots. Found in the same fork.
 
 The picker had no way back to the default colour short of ClearFormatting (only the highlight picker had a "none"
 button). It now clears the run's colour, so the text follows `DefaultForeground`; `SetForeground` accepts `null` for
-that (`IBrush?`, source- and binary-compatible). Same button and API shape as the WinUI port.
+that (`IBrush?`, source- and binary-compatible). Same button and API shape as WinUIRichEditor.
 
 - Tests: `ToolbarFocusTests`, `ToolbarClickInteractionTests` (focus, the automatic colour), `CaretFormatReportTests` (ClearFormatting), and a pixel
   test in `RenderPixelTests` (marker and text in the brush, an explicit colour still wins).
 
-### Changed — a heading's bold and size are on its text, as in the WinUI port (2026-10-01)
+### Changed — a heading's bold and size are on its text, as in WinUIRichEditor (2026-10-01)
 
 ⚠ **Behaviour change.** A heading was drawn bold and at its level's size whatever its runs said, so its bold could
 not be turned off and 10 pt could not be shown in one. Now applying a heading writes bold and the level's size onto
 its text — each time, re-applying the same level included — and in between they are ordinary character formats.
-The port has worked this way since 2026-09-13, and the two editors disagreed on the same file: a port document whose
-heading text the user had un-bolded showed bold here, and saving it dropped the port's `"HeadingFormat": 1` marker,
-so the port then re-bolded it for real.
+WinUIRichEditor has worked this way since 2026-09-13, and the two editors disagreed on the same file: a WinUIRichEditor document whose
+heading text the user had un-bolded showed bold here, and saving it dropped WinUIRichEditor's `"HeadingFormat": 1` marker,
+so WinUIRichEditor then re-bolded it for real.
 - Files without the marker (everything written before) look as before: the editor writes the old look onto the
   runs once when it receives the document. The marker then travels with it (saved files, undo), so text the user
   un-bolded stays un-bolded. The readers themselves load a file as it was saved.
@@ -816,17 +984,17 @@ so the port then re-bolded it for real.
 - HTML: un-bolded heading text is written `font-weight:normal`, and the reader now honours `font-weight:normal`
   (Google Docs wraps a paste in `<b style="font-weight:normal">`, and everything came in bold). A 10 pt run inside a
   heading is written with its size. RTF: heading runs are written as they are (no forced `\b`).
-- Tests: `HeadingStyleTests` (the port's 12 plus the mid-heading insert), three older tests changed to the new rule.
+- Tests: `HeadingStyleTests` (WinUIRichEditor's 12 plus the mid-heading insert), three older tests changed to the new rule.
   Each of 15 changes undone on its own turns its test red.
 
 ### Changed — one document is the same bytes in both editors (2026-10-01)
 
-- JSON and `.flow` loads join equal-format neighbouring runs, as the HTML and RTF readers already did and as the port
+- JSON and `.flow` loads join equal-format neighbouring runs, as the HTML and RTF readers already did and as WinUIRichEditor
   does: a file split one line into any number of runs, and the same content now loads as the same model.
-- Colours are written `#AARRGGBB` in upper case, as the format states and the port writes. `Color.ToString()` wrote a
+- Colours are written `#AARRGGBB` in upper case, as the format states and WinUIRichEditor writes. `Color.ToString()` wrote a
   known colour's NAME (`"Red"`) and anything else in lower case. Every reader takes either.
-- `Alt` and `VAlign` are written where the port writes them (field order is the written order).
-- `tests/…/Fixtures/format-1.0-interchange.json` uses every field in the canonical form. The port holds the same file
+- `Alt` and `VAlign` are written where WinUIRichEditor writes them (field order is the written order).
+- `tests/…/Fixtures/format-1.0-interchange.json` uses every field in the canonical form. WinUIRichEditor holds the same file
   and the same test — read it, write it back, byte for byte — so a change to what either editor writes fails in the
   repository that made it.
 
@@ -958,16 +1126,16 @@ the layout's picture callback any inline picture's bytes — until then. Measure
 
 Every content edit now schedules a prune one second after the last one. The walk costs ~1–2 ms at 2,000
 paragraphs and ~3–5 ms at 8,000 — too much per keystroke, nothing once per pause — and it only drops entries
-for paragraphs no longer in the document, so nothing reshapes. Found by measuring what the WinUI port asked
+for paragraphs no longer in the document, so nothing reshapes. Found by measuring what WinUIRichEditor asked
 about after bounding its own caches.
 
 Not changed here: the cache still held a layout for EVERY paragraph of the document (Measure, Render and
 hit-testing shared it) — ~20–40 KB each, 6–9× the document model; 8,000 paragraphs ≈ 240–300 MB. Bounded by
 the entry above (2026-09-30).
 
-### Fixed — found by the WinUIRichEditor port's audit (2026-09-24)
+### Fixed — found by WinUIRichEditor's audit (2026-09-24)
 
-The port audited what it had taken in since its last release (these files among it); each defect below
+WinUIRichEditor audited what it had taken in since its last release (these files among it); each defect below
 was reproduced here with a failing test before it was fixed.
 
 - **The public row/column commands left an object selected after removing it.** A nested table or a
@@ -987,7 +1155,7 @@ was reproduced here with a failing test before it was fixed.
 - **An empty list item came back as an item holding a line break.** The writer marks an empty item
   `data-are-empty` and gives it a `<br>` for outside renderers, as it does a blank paragraph, but the list
   reader honoured neither: the `<br>` was read as content. It now reads an empty item the way it reads a
-  blank paragraph; an unmarked empty item in foreign HTML is still dropped. (The port's reader dropped the
+  blank paragraph; an unmarked empty item in foreign HTML is still dropped. (WinUIRichEditor's reader dropped the
   item outright, which let the items either side merge into one list and lose a marker — its fuzz found it.)
 
 ### Fixed — audit of the files no test reached (2026-09-23)
@@ -1140,13 +1308,13 @@ wiring and the layout invalidation the editor's own commands do.
 
 ### Added — a Find button on the toolbar (2026-09-19)
 
-From the WinUI port. It opens whatever answers Ctrl+F (`RichEditorView`'s find bar, or a host's own find UI via
+From WinUIRichEditor. It opens whatever answers Ctrl+F (`RichEditorView`'s find bar, or a host's own find UI via
 `FindRequested`), and shows only while something does — on a bare editor with a toolbar there is nothing to open.
 A viewer's toolbar has it too (find only reads). New icon slot `RichEditorIcon.Find`.
 
 ### Added — the find bar, Ctrl+F / Ctrl+H / F3 (2026-09-19)
 
-From the WinUI port. The search engine was there (`FindNext`, `FindPrev`, `ReplaceNext`, `ReplaceAll`, highlight-all)
+From WinUIRichEditor. The search engine was there (`FindNext`, `FindPrev`, `ReplaceNext`, `ReplaceAll`, highlight-all)
 but nothing reached it.
 
 - `RichEditor.FindRequested` is raised by Ctrl+F (find) and Ctrl+H (find and replace); find works read-only, replace
@@ -1158,17 +1326,17 @@ but nothing reached it.
 
 ### Fixed — AltGr characters were taken by Ctrl+Alt shortcuts (2026-09-19)
 
-From the WinUI port. AltGr arrives as Ctrl+Alt, so on a layout with AltGr characters the heading shortcuts
+From WinUIRichEditor. AltGr arrives as Ctrl+Alt, so on a layout with AltGr characters the heading shortcuts
 Ctrl+Alt+1..6 swallowed German AltGr+2 (²) and AltGr+3 (³). A Ctrl+Alt key that produces a character is now typed.
 
 ### Added — Ctrl+K opens the link dialog (2026-09-19)
 
-From the WinUI port. On a link, the dialog opens with its address; elsewhere it inserts one on the selection or the
+From WinUIRichEditor. On a link, the dialog opens with its address; elsewhere it inserts one on the selection or the
 caret's word, as the context menu's Insert Link does. The menu item shows the shortcut.
 
 ### Fixed — Import, and "draw table" mode (2026-09-19)
 
-From the WinUI port's audit, measured here first.
+From WinUIRichEditor's audit, measured here first.
 
 - **Files with a byte-order mark did not import.** Notepad (before Windows 10 1903), Visual Studio and PowerShell 5 write
   one; the format check did not skip it, so HTML, JSON and RTF with a UTF-8 mark and HTML and JSON in UTF-16 all went to
@@ -1181,7 +1349,7 @@ From the WinUI port's audit, measured here first.
 
 ### Added — handles to stretch a picture's width or height alone (2026-09-19)
 
-From the WinUI port.
+From WinUIRichEditor.
 
 - A selected picture has three handles: the **bottom-right corner** keeps its proportions (as before), the **middle of
   the right edge** changes only the width, the **middle of the bottom edge** only the height (Word's arrangement). The
@@ -1199,7 +1367,7 @@ From the WinUI port.
 
 ### Changed — copying a picture allocates a third as much (2026-09-17)
 
-From the WinUI port, which measured it.
+From WinUIRichEditor, which measured it.
 
 - Copy puts the selection on the clipboard as CF_HTML, with each picture as base64. The HTML writer built every
   picture as strings of the whole payload several times over (the base64, the tag, the paragraph around it, the
@@ -1212,7 +1380,7 @@ From the WinUI port, which measured it.
 
 ### Changed — pictures are drawn from a bitmap decoded at the size they are drawn (2026-09-16)
 
-From the WinUI port, which measured the cost: six 4000×3000 photos shown 240 px wide held ~280 MB of decoded pixels.
+From WinUIRichEditor, which measured the cost: six 4000×3000 photos shown 240 px wide held ~280 MB of decoded pixels.
 
 - The editor drew the model's `Image`, whose getter decodes at **source** size and keeps the bitmap on the element —
   and on every undo snapshot, which shares it. A 12 MP photo shown as a thumbnail held 46 MB for as long as the
@@ -1227,12 +1395,12 @@ From the WinUI port, which measured the cost: six 4000×3000 photos shown 240 px
 
 ### Fixed — the undo history kept deleted pictures outside its memory budget (2026-09-16)
 
-From the WinUI port, which measured it.
+From WinUIRichEditor, which measured it.
 
 - The 64 MB undo budget left pictures out entirely, on the grounds that snapshots share them with the live document.
   That holds only while a picture is in the document: once an edit removes it, the snapshots are its sole owners — and
   here they share the **decoded bitmap** as well as the encoded bytes (4 bytes a pixel: 46 MB for a 12 MP photo).
-  Inserting and deleting photos grew the history without bound; the port measured 133 MB of bytes alone behind the
+  Inserting and deleting photos grew the history without bound; WinUIRichEditor measured 133 MB of bytes alone behind the
   64 MB budget.
 - Encoded bytes and decoded bitmaps that the current document doesn't reference now count against the budget, each
   once however many steps share it; past the budget the oldest steps go (the three-step floor stays). Pictures still in
@@ -1242,7 +1410,7 @@ From the WinUI port, which measured it.
 
 ### Added — line spacing survives HTML and RTF (2026-09-16)
 
-From the WinUI port, which already carried it; both formatters used to drop line spacing on the way out and in.
+From WinUIRichEditor, which already carried it; both formatters used to drop line spacing on the way out and in.
 
 - HTML: CSS `line-height`. A percentage or a unitless number is a multiple of the font size — exactly
   `LineSpacing`'s HWP ratio — so 160% goes out and comes back as 1.6; `LineHeight` goes out in px; `normal` reads as
@@ -1270,7 +1438,7 @@ From the WinUI port, which already carried it; both formatters used to drop line
 
 ### Added — drag a table or a picture to move it, hold Ctrl to copy (2026-09-15)
 
-From the WinUI port, where it shipped first; the gesture is the same in both.
+From WinUIRichEditor, where it shipped first; the gesture is the same in both.
 
 - Press a table's left or top border (where the move cursor already showed) or a picture, and drag: a grey caret
   shows where it will land, and the release moves it there. With Ctrl down at the release it is copied instead,
@@ -1284,7 +1452,7 @@ From the WinUI port, where it shipped first; the gesture is the same in both.
 
 ### Fixed — table drags: a crash between narrow columns, tables growing out of their cell, a drag that outlived the button (2026-09-15)
 
-Backported from the WinUI port's table-resize audit; every item was measured here first (6 tests red).
+Taken over from WinUIRichEditor's table-resize audit; every item was measured here first (6 tests red).
 
 - Dragging the edge between two columns that together are narrower than 40px **crashed** the editor
   (`ArgumentException` from `Math.Clamp` — its bounds inverted). Such widths are ordinary: HTML keeps any positive
@@ -1312,9 +1480,9 @@ A character no installed font covers is drawn with the font's `.notdef` glyph �
 
 ### Fixed — a file's table spans, empty picture-pool entries, a chosen Continuous page (2026-09-14)
 
-Measured in the WinUI port first; the loader and the page-setup capture here were the same code.
+Measured in WinUIRichEditor first; the loader and the page-setup capture here were the same code.
 
-- A JSON/`.flow` table's spans were trusted as they came. In the port a negative span crashed the editor on load, and
+- A JSON/`.flow` table's spans were trusted as they came. In WinUIRichEditor a negative span crashed the editor on load, and
   a slot marked covered that no merge covered (`0,0`, or a `0,1` pair) hid that cell's text from the editor and every
   export; overflowing or overlapping merges drew over their neighbours. Loading, and assigning `Document` (tables in
   cells and inline tables included), now makes the grid consistent — merges inside it, a merge that collides with
@@ -1332,7 +1500,7 @@ Measured in the WinUI port first; the loader and the page-setup capture here wer
 
 ### Fixed — the events a host listens to: selection changes and "modified" (2026-09-14)
 
-`SelectionChanged` and `IsModifiedChanged` had no tests. Measured in the WinUI port first, whose code here was the
+`SelectionChanged` and `IsModifiedChanged` had no tests. Measured in WinUIRichEditor first, whose code here was the
 same, then here:
 
 - Selecting a **picture**, holding a **table by its border**, **F5 in an empty cell**, and F5 with the cell's text
@@ -1345,7 +1513,7 @@ same, then here:
   over a modified document raises it once).
 - Unchanged: assigning `Document` directly is an edit (`IsModified` is true); `Load*` and `Clear` start clean.
 
-### Changed — the table menu, item for item the WinUI port's (2026-09-14)
+### Changed — the table menu, item for item WinUIRichEditor's (2026-09-14)
 
 The right-click menu fits what was clicked — text, table or image (user decision) — and the table menu is now the
 same in both editors.
@@ -1368,7 +1536,7 @@ same in both editors.
 
 With text selected, a right-click in a table cell moved the caret to the clicked cell while the selection stayed
 where it was (measured): the caret was drawn in another cell and Shift+arrow extended from there. The caret now
-stays with the selection, as a right-click in plain text already did (and the WinUI port does). The menu's
+stays with the selection, as a right-click in plain text already did (and WinUIRichEditor does). The menu's
 "Table" submenu acts on the caret's table accordingly — built for the table under the pointer, it would have
 addressed that table by the caret table's row/column.
 
@@ -1376,14 +1544,14 @@ addressed that table by the caret table's row/column.
 
 - **Copying a cell block copies the block**: F5's one cell pasted back as the cell's *text*, and a block of
   several cells copied the *whole table* around it. Copy now takes the rectangle the block paints, as a table of
-  its own (merges inside it kept) — a one-cell block pastes back as a cell, as in the WinUI port. The plain text
+  its own (merges inside it kept) — a one-cell block pastes back as a cell, as in WinUIRichEditor. The plain text
   on the clipboard is the block's cells, tab-separated.
 - **The link dialog opens ready to type**: focus in the box with the caret after `https://` (it opened unfocused),
   and closing it returns to the caret.
 - **Insert Link on a blank spot inserts the address as the link** (as Word does) — with no selection and no word
   at the caret, OK showed nothing: the link waited for the next typed text. One undo step takes it back.
 
-### Changed — context-menu items converged with the WinUI port (2026-09-13)
+### Changed — context-menu items converged with WinUIRichEditor (2026-09-13)
 
 - **Bold / Italic / Underline / Strikethrough, Clear Formatting and Insert Link are enabled without a
   selection** — they act on the caret's word, or on the text typed next, exactly as their shortcuts do.
@@ -1393,7 +1561,7 @@ addressed that table by the caret table's row/column.
   nothing for the rest (mailto:, file:, …).
 - The List menu gains **Remove List**, and **Ctrl+Shift+7** toggles a numbered list (shown in the menu).
 
-### Changed — one cell block model, shared with the WinUI port (2026-09-13)
+### Changed — one cell block model, shared with WinUIRichEditor (2026-09-13)
 
 The two repos selected table cells differently; they now follow one rule (user decision).
 
@@ -1443,7 +1611,7 @@ is empty after a right-click — and nothing else took a table out of a viewer. 
   and RTF alike — the same as inserting a table there. It landed after the whole outer table: the paste kept a
   fallback from before nested tables rendered.
 
-Ported from the WinUI peer. No public surface change.
+Taken over from WinUIRichEditor. No public surface change.
 
 ### Changed — SavePdf writes a vector PDF: text stays text (2026-09-12)
 
@@ -1469,7 +1637,7 @@ and a ToUnicode map.
 ### Changed — the caret format report says what the next keystroke writes, and what is on screen (2026-09-12)
 
 The toolbar's caret format (`GetCaretFormat`) disagreed with the typed text and with the screen. Found by
-measuring after the WinUI peer fixed the same root.
+measuring after WinUIRichEditor fixed the same root.
 
 - **Typing beside an image** — insertion and report had separate rules and disagreed at 6 caret positions: the
   report fell back to the paragraph's first run, typing wrote a plain new run or joined the run after the image.
@@ -1490,13 +1658,13 @@ A heading's unstyled runs are stored at the 10 pt body default and drawn at the 
 was sized from the stored size — every heading got the same short caret. Measured: 19.0 in an H1 whose text
 gets 29.1 at the same size in body text, 19.0 in an H2 (23.3). Body text never showed it because the caret is
 clamped to its line box. The caret now uses the renderer's rule (`DrawnRunSize`); explicitly sized runs were
-already right and are pinned. Found by measuring after the WinUI peer fixed the mirror-image defect.
+already right and are pinned. Found by measuring after WinUIRichEditor fixed the mirror-image defect.
 `CaretHeadingSizeTests` (6), two falsifications. Suite 915 → 921.
 
-### Fixed / Changed — backported from the WinUI peer's four verification rounds (2026-09-12)
+### Fixed / Changed — taken over from WinUIRichEditor's four verification rounds (2026-09-12)
 
-Each item was first checked against this code and found identical — a shared defect, or a shared design the
-peer changed by user decision. `PortBackportBundleTests` (26) pins them; 18 falsification runs each failed
+Each item was first checked against this code and found identical — a shared defect, or a shared design
+WinUIRichEditor changed by user decision. `PortBackportBundleTests` (26) pins them; 18 falsification runs each failed
 only the intended test. Suite 889 → 915.
 
 - **Security-adjacent — rich content pasted into an editor with `AllowImages` / `AllowTables` off kept its
@@ -1541,7 +1709,7 @@ only the intended test. Suite 889 → 915.
   inserted at anchor+1 — inside a vertical merge, which grew over the new row, so only the neighbouring
   columns seemed to get a row.
 
-### Fixed — the caret jumped to the next line when a line wrapped mid-word (affinity, from the peer)
+### Fixed — the caret jumped to the next line when a line wrapped mid-word (affinity, from WinUIRichEditor)
 
 At a soft wrap, "end of line k" and "start of line k+1" are the SAME offset, and a text layout always
 answers with the leading one. Where a line wraps at a SPACE that stayed invisible: End trims the space,
@@ -1554,9 +1722,9 @@ line they were on. After the fix it lands at **y=116.3, x=570**, the right edge 
 
 - `TextPointer.AtLineEnd` carries the affinity. It is **display-only**: `Equals` and `CompareTo` ignore
   it, so selection, ordering and every comparison behave exactly as before, and a pointer built anywhere
-  else defaults to false. (Same property, same name and same semantics as the WinUI peer's.)
+  else defaults to false. (Same property, same name and same semantics as WinUIRichEditor's.)
 - The caret rectangle is taken from the TRAILING edge of the previous glyph when the affinity is set —
-  the equivalent of the trailing-side caret DirectWrite gives the peer.
+  the equivalent of the trailing-side caret DirectWrite gives WinUIRichEditor.
 - End sets it, and only when the line really wraps on that offset (a trimmed space needs no affinity).
 - ⚠️ **Vertical movement needed a fix of its own, and the test found it.** Hit-testing at the right edge
   of a wrapped line answers with the NEXT line's first offset — the same ambiguity, arriving from the
@@ -1571,7 +1739,7 @@ the next line's first offset — measured, a click there landed at offset 379 wh
 one character INTO the line below. `HitTestIndex` now clamps into the line that was actually clicked and
 marks the affinity there, so the caret is drawn at that line's end (x=570, not x=23 on the row below).
 
-> **The affinity is set by the CLAMP, not by every trailing-half click** — which is where the peer sets
+> **The affinity is set by the CLAMP, not by every trailing-half click** — which is where WinUIRichEditor sets
 > it. Measured: zeroing a trailing-click flag changed no test, because the only click that reaches a wrap
 > boundary is one the clamp handles. A flag nothing can observe is a liability rather than a feature; it
 > is exactly what makes a caret placed after a hard break need a guard at all. Falsification confirms the
@@ -1582,11 +1750,11 @@ marks the affinity there, so the caret is drawn at that line's end (x=570, not x
 > push past a newline. The guard in the caret rectangle stays as a defence for `AtLineEnd` being a
 > PUBLIC property — a host can set it anywhere, including right after a break.
 
-### Added — cell vertical alignment (backported from the WinUI peer)
+### Added — cell vertical alignment (taken over from WinUIRichEditor)
 
 `TableCell.VerticalAlignment` (Top/Center/Bottom): content sat at the top of every cell and nothing
 could move it. Right-click a cell ▸ **Cell Vertical Alignment**, and it round-trips through JSON/`.flow`
-(`VAlign`), HTML (`valign`) and RTF (`\clvertalc`/`\clvertalb`) — the same wire spellings the peer uses.
+(`VAlign`), HTML (`valign`) and RTF (`\clvertalc`/`\clvertalb`) — the same wire spellings WinUIRichEditor uses.
 
 The property is the small part. **Eight walks place cell content** — the render walk, the two hit-test
 walks and the link lookups, at top level and inside nested and inline tables — and each used a hardcoded
@@ -1609,21 +1777,21 @@ place and clicked in another.
 > moves to. Same family as the caret round's `AdjacentTopLevelParagraph` trap: the fallback answers
 > correctly for the wrong reason.
 
-### Added — pictures can carry an accessibility description (backported from the WinUI peer)
+### Added — pictures can carry an accessibility description (taken over from WinUIRichEditor)
 
 `ImageBlock.AltText` / `InlineImage.AltText`: the description a screen reader would announce, and what
 HTML calls `alt`. This editor had no way to hold one — a document arriving with `<img alt="…">` **lost
-it on import**, and nothing it wrote had one — while the WinUI peer has had it since 1.0. It is the half
+it on import**, and nothing it wrote had one — while WinUIRichEditor has had it since 1.0. It is the half
 of image accessibility a document format can actually keep, so it now survives everything that is meant
 to be lossless.
 
-- **JSON / `.flow`**: written as `Alt`, the **same wire name the peer uses** — the two write the same
+- **JSON / `.flow`**: written as `Alt`, the **same wire name WinUIRichEditor uses** — the two write the same
   `.flow` package, so a document with descriptions moves between them unchanged. Omitted when null, so
   existing files are byte-identical.
 - **HTML**: written as a standard `alt` attribute (so it also survives a paste into anything else that
   understands one) and read back on import, entity-decoded. An empty `alt=""` is HTML for *decorative*,
   and that comes in as no description rather than as an empty one.
-- **RTF**: unchanged — the format has no place for it, same as in the peer.
+- **RTF**: unchanged — the format has no place for it, same as in WinUIRichEditor.
 - **Editing**: an "Alt Text..." item on both image context menus (block and inline), localized in en/ko,
   read-only editors excluded. One undo checkpoint per edit.
 - `ImageAltTextTests` (10). Falsification: dropping the description from the clone, the JSON write, the
@@ -1645,7 +1813,7 @@ GitHub. They are plain `![alt](url)` images now — no centring, no width, but v
 travels inside the `.nupkg`, so this could only be fixed by a release.
 
 It had been that way since 1.1.0. Nobody had opened the package page after publishing; **doing so is now
-part of the release routine** (`Project_Roadmap.md`, 작업 규칙).
+part of the release routine**.
 
 No code changed: the library in 1.2.1 is byte-for-byte the library in 1.2.0.
 
@@ -1654,8 +1822,7 @@ No code changed: the library in 1.2.1 is byte-for-byte the library in 1.2.0.
 An external tool audited the whole of `src/` and reported 25 defects. Each was checked against the code
 before anything was touched: **17 held, 8 did not** — one quoted a "before" block that is not in the file,
 two missed that `ResetCaretBlink` already routes through `InvalidateMeasure`, and one would have broken a
-re-entrancy guard if applied. The report is not kept in the repo; what it claimed and how each claim was
-judged is in `Project_Roadmap.md` (round 10). No API was added, removed or changed.
+re-entrancy guard if applied. The report is not kept in the repo. No API was added, removed or changed.
 
 > ⚠️ **The bytes this writes have changed** in HTML: a soft line break now goes out as `<br/>` instead of
 > being dropped, and an `<img>` with only one of width/height declared now imports at the aspect ratio
@@ -1775,14 +1942,14 @@ edit.
 > Chasing this is what found the engine bug below: a run holding **nothing but** a line break — the shape
 > RTF's cell flattening produced — was what actually killed the test host.
 
-### Fixed — undo history is bounded by memory now, and the peer's way of measuring it was wrong
+### Fixed — undo history is bounded by memory now, and WinUIRichEditor's way of measuring it was wrong
 
 The history was bounded by a step count (50) and nothing else, and every step is a full deep clone of
 the document. Measured: a 20000-paragraph document retains **12.1 MB per checkpoint**, so fifty steps
 is **592 MB** of history sitting behind an editor showing one document. There is a byte budget now
-(64 MB, never fewer than 3 steps), matching the WinUI peer.
+(64 MB, never fewer than 3 steps), matching WinUIRichEditor.
 
-**Backporting it is what found the peer's mistake.** Its budget charged 2 bytes per character of text —
+**Taking it over is what found WinUIRichEditor's mistake.** Its budget charged 2 bytes per character of text —
 and text costs a checkpoint *nothing*, because `Clone` shares the strings. A snapshot only adds the
 elements that point at them. The measurement is unambiguous:
 
@@ -1800,7 +1967,7 @@ documents, overcharged ~13x) and keeping history that cost a lot (ordinary ones,
 
 - The estimate counts **elements** (blocks + inlines at any depth, cells included) at a measured
   **310 bytes each**. It now lands within a few percent of real retention; the inline-heavy case is 13%
-  conservative, which is the safe direction. The peer measures ~155 on its own model — same law,
+  conservative, which is the safe direction. WinUIRichEditor measures ~155 on its own model — same law,
   different platform.
 - `UndoManager(long maxBytes)` is a test seam: filling the real budget needs a ~200,000-element
   document, so without it the trimming policy could not be tested at all.
@@ -1812,10 +1979,10 @@ documents, overcharged ~13x) and keeping history that cost a lot (ordinary ones,
 
 > ⚠️ **The floor needs SIX pushes to be tested, not four.** `Trim` returns early while the stack is at
 > or below `MinSteps`, so a four-push run lands on three steps whether or not the budget loop honours
-> the floor — the peer's first version of this test passed with the floor deleted. Six pushes make the
+> the floor — WinUIRichEditor's first version of this test passed with the floor deleted. Six pushes make the
 > loop the only thing that can keep the third step.
 
-### Refactor — one list for a paragraph's format fields (backported from the WinUI peer)
+### Refactor — one list for a paragraph's format fields (taken over from WinUIRichEditor)
 
 `Paragraph.Clone` kept a **second hand-written copy** of `CopyFormatFrom`'s thirteen fields — the two
 lists were identical, character for character, and `CopyFormatFrom`'s own note said it "mirrors the field
@@ -1836,10 +2003,10 @@ does not know how to vary.
 > **Measured, not assumed: this list had no coverage here at all.** Removing one field (`Background`)
 > from the shared list left **all 764 existing tests green**. The fuzz calls `Undo`/`Redo` but only
 > checks structural invariants, and the round-trip suites go through the formatters, which never touch
-> `Clone`. The peer found the same hole on its side and reported the same measurement (there the guard is
+> `Clone`. WinUIRichEditor found the same hole on its side and reported the same measurement (there the guard is
 > a fuzz axis that undoes a random edit sequence step by step and compares each restored document).
 
-### Fixed — two defects backported from the WinUI peer's audit round
+### Fixed — two defects taken over from WinUIRichEditor's audit round
 
 Both were **confirmed by running them here**, not by reading the source — which matters, because a third
 candidate did not survive that check (see below).
@@ -1856,7 +2023,7 @@ candidate did not survive that check (see below).
 > **The candidate that did not hold: surrogate pairs.** It was reported here as missing on the strength of
 > a grep for `IsSurrogatePair`, which finds nothing in this project. Backspace, Delete, ← and → have all
 > handled surrogate pairs all along, through `PrevCharBoundary`/`NextCharBoundary`, which spell it
-> `IsHighSurrogate`/`IsLowSurrogate`. Nothing to port. One token in one grep is not a source comparison.
+> `IsHighSurrogate`/`IsLowSurrogate`. Nothing to take over. One token in one grep is not a source comparison.
 
 ### Changed — two allocation hot spots, with no change to what is written or read
 
@@ -1964,7 +2131,7 @@ the thread affinity of whoever runs the static initializer — and as a **proper
 shared by every editor in the process. A second UI thread painting a selection threw "the calling thread
 cannot access this object". `FindMatchBrush` had the same shape. Both are immutable now.
 
-The engine rule that documents this (`CLAUDE.md` #8) was written for the document model, where the
+The rule that documents this was written for the document model, where the
 serializer has always used `ImmutableSolidColorBrush`; the control's own property defaults were outside its
 scope. Found as a 1-in-4 flake across seven interaction tests, not by reading.
 
@@ -2001,7 +2168,7 @@ fails against the previous behaviour. The README screenshots were retaken after 
 
 Interoperability. Everything below is a document that survived a round trip through this project and was
 still wrong for Word, HWP or a browser — the reader is lenient about exactly what the writer emits, so a
-self round trip agrees with itself and sees nothing. Rounds 4-6 and 8 came from the WinUI peer's audits,
+self round trip agrees with itself and sees nothing. Rounds 4-6 and 8 came from WinUIRichEditor's audits,
 each confirmed present here before being changed; round 9 came from running the OUTPUT through the other
 programs and **measuring** it there. If you export to `.rtf` or `.html`, or paste into Word or HWP, this
 release is worth taking.
@@ -2097,7 +2264,7 @@ pin what must NOT change: a foreign empty `<p>` is still dropped, a foreign `<p>
 line, a plain one-paragraph cell still keeps its bare form, and the promoted cell still reads back as two
 blocks.
 
-### Fixed — RTF lost headers and footers in BOTH directions (round 6, from the WinUI port)
+### Fixed — RTF lost headers and footers in BOTH directions (round 6, from WinUIRichEditor)
 
 The model has carried `PageSetup.Header`/`Footer`/`ShowPageNumbers` since page setup existed, and
 JSON/`.flow` persist them. RTF had neither half, and that was two defects — the second worse than the first:
@@ -2114,7 +2281,7 @@ reader happens to have. The paper-size table moved to `Documents.PageSetup` so t
 writer's tab stop use the very same numbers — and it cannot live on the control, because a formatter
 reaching for a control's statics is how a headless formatter stops being headless.
 
-> ⚠️ Three traps, all of them this codebase's recurring shapes, and all found on the peer first:
+> ⚠️ Three traps, all of them this codebase's recurring shapes, and all found on WinUIRichEditor first:
 > ① `FlushRun()` DISCARDS text when the destination is not Normal, and it is called from every group close
 >    and every font change — a footer's page-number field closing threw the footer text away. Exactly one
 >    place was taught about the chrome; no second copy.
@@ -2128,7 +2295,7 @@ reaching for a control's statics is how a headless formatter stops being headles
 `RtfPageChromeTests` has 10 tests. Falsification: disabling only the writer fails 5, only the reader fails 8.
 
 
-### Fixed — interop defects backported from the WinUI port (round 5)
+### Fixed — interop defects taken over from WinUIRichEditor (round 5)
 
 Six defects found in **WinUIRichEditor**'s 2026-08-07 audit, each confirmed present in **this** source by
 direct comparison before being changed here. `BackportRound5Tests` has 19 tests; reverting the six fixes
@@ -2175,7 +2342,7 @@ assertions read the WRITTEN BYTES. A symmetry check cannot see a value that was 
   of what the user typed. Perfectly idempotent, so no round-trip test could see it.
   The marker stays literal text (that is what every other reader renders, and the standard
   `{\pntext}{\*\pn}` pair is NOT a substitute — HWP skips both and shows no marker at all, measured on
-  the peer against a real HWP paste). An ignorable `{\*rmkb|armkn}` tag in front of it says "the text
+  WinUIRichEditor against a real HWP paste). An ignorable `{\*rmkb|armkn}` tag in front of it says "the text
   up to the next `	ab` is the marker, not content", which only this reader acts on; its parameter carries
   the exact marker style and `{\*rlvl}` carries the nesting level, so **`ListLevel` now survives RTF**.
   A list item also gets a real hanging indent (`i-360\li<gutter>	x<gutter>`) — without one the tab
@@ -2192,7 +2359,7 @@ it was really for: the paragraph is still a list, the marker is still literal in
 text is only its text.
 
 
-### Fixed — round-trip defects backported from the WinUI port (round 4)
+### Fixed — round-trip defects taken over from WinUIRichEditor (round 4)
 
 Eleven defects found in **WinUIRichEditor** by widening its model-level round-trip fuzz (24 seeds → 400 →
 20000) and by teaching that fuzz to generate images and dividers at all. Each was confirmed present in
@@ -2278,7 +2445,7 @@ against the previous source — none of these is a porting artefact.
 
 - **Right-clicking an image in a read-only editor gave no way to copy the image.** The read-only branch
   came before any object menu and offered a generic Copy, which acts on the TEXT SELECTION — empty, in
-  the usual case where the reader has just right-clicked a picture. Matched to the WinUI peer, where the
+  the usual case where the reader has just right-clicked a picture. Matched to WinUIRichEditor, where the
   object menu wins and gates its own editing verbs.
   - Two halves, and the second is what keeps the first from being a regression: the image hit-test now
     runs BEFORE the read-only branch, and `BuildImageMenu`/`BuildInlineImageMenu` return right after
@@ -2353,8 +2520,8 @@ worse than none: a host that subscribes and sees nothing would conclude nothing 
 only the exception; the location comes from the compiler (`CallerFilePath`/`CallerLineNumber`), which is
 what made uniform wiring affordable — no per-site naming decisions, and no runtime cost when unsubscribed.
 
-> Ported from the WinUI 3 peer (WinUIRichEditor), where these two defects were found. Both existed here
-> in identical form — they are shared-design defects, not port artifacts. Names are kept identical across
+> Taken over from WinUIRichEditor, where these two defects were found. Both existed here
+> in identical form — they are shared-design defects, not artifacts of moving code between frameworks. Names are kept identical across
 > the two projects so the surfaces stay converged.
 
 ## [1.0.0] - 2026-07-31
@@ -2364,8 +2531,8 @@ major bump. What made this 1.0 was not new features — the editor has been feat
 but verification depth: interaction and render-pixel test infrastructure, a full-source audit, real
 Word/HWP/browser checks of the exported formats, and measured performance.
 
-Round-2 backport of platform-agnostic features the WinUI 3 port (WinUIRichEditor) pulled ahead on after
-0.9.0, the defects a full read-through of every source file turned up, and the 1.0 verification work
+Platform-agnostic features taken over from WinUIRichEditor, which had pulled ahead since
+0.9.0; the defects a full read-through of every source file turned up, and the 1.0 verification work
 (interaction and render-pixel test infrastructure, interoperability gaps, performance measurement, API
 freeze review). New public API is additive apart from the two removals noted below;
 355 → 528 unit + 9 → 17 render tests, build 0 warn / 0 err.
@@ -2758,7 +2925,7 @@ malformed output our writer produced.
 
 ## [0.9.0] - 2026-07-07
 
-Backported the features the WinUI 3 port (WinUIRichEditor) had pulled ahead on. Includes a breaking
+Features taken over from WinUIRichEditor, which had pulled ahead. Includes a breaking
 API removal (`EditorMode`) and a default-behavior change (`PageSize` now `Continuous`), so the minor
 version is bumped (pre-1.0).
 
@@ -2781,7 +2948,7 @@ version is bumped (pre-1.0).
   toolbar carries them; `RichEditorView` delegates to these instead of injecting its own chrome.
 
 ### Changed
-- **Default `PageSize` is now `Continuous`** (was `A4`), unified with the WinUI port — the editor reflows to
+- **Default `PageSize` is now `Continuous`** (was `A4`), unified with WinUIRichEditor — the editor reflows to
   width out of the box; choose a concrete paper size for page view.
 - **Right-click menu reorganized HWP-style**: character/paragraph/list/heading groups, alignment as a radio
   group, list/heading promoted to the top level with current-state radios/checks, shortcut hints on items;
@@ -3301,7 +3468,8 @@ editing on Windows; the public API may still change before `1.0`.
 - Word images exported as VML (not standard `<img>`) are not imported.
 - Precise pagination / PDF printing is not implemented (browser print fallback only).
 
-[Unreleased]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.4.1...HEAD
+[Unreleased]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/centwon/AvaloniaRichEditor/compare/v1.2.1...v1.3.0

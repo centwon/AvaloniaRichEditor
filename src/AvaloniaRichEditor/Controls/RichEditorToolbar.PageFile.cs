@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using AvaloniaRichEditor.Documents;
 using AvaloniaRichEditor.Formatters;
 
@@ -90,6 +91,8 @@ public partial class RichEditorToolbar
         set => SetValue(ShowPageControlsProperty, value);
     }
 
+    // `width` is the least the box gets. A longer entry, in another language or the host's own font, widens it once the font is
+    // known. With no Width at all the box would take that of the chosen entry, and every pick would move what stands after it.
     private ComboBox PageCombo(double width, string tip)
     {
         var cb = new ComboBox
@@ -100,6 +103,16 @@ public partial class RichEditorToolbar
         };
         ToolTip.SetTip(cb, tip);
         cb.DropDownClosed += (_, _) => Target?.Focus(); // see the Combo factory — give the caret back
+        cb.AttachedToVisualTree += (_, _) =>
+        {
+            foreach (var item in cb.Items)
+            {
+                var text = new TextBlock { Text = (item as ComboBoxItem)?.Content as string, FontFamily = cb.FontFamily, FontSize = cb.FontSize };
+                text.Measure(Size.Infinity);
+                // 44 is the Fluent theme's padding and arrow, 2 is for rounding to whole pixels.
+                cb.Width = Math.Max(cb.Width, Math.Ceiling(text.DesiredSize.Width) + 44 + 2);
+            }
+        };
         return cb;
     }
 
@@ -178,6 +191,7 @@ public partial class RichEditorToolbar
             CornerRadius = new CornerRadius(3),
             Padding = new Thickness(2, 0),
             MinWidth = 16,
+            MinHeight = BoxInnerHeight,
             VerticalAlignment = VerticalAlignment.Center,
         };
         ToolTip.SetTip(presets, Loc("MarginTip"));
@@ -305,10 +319,7 @@ public partial class RichEditorToolbar
             else
             {
                 int pct = (int)Math.Round((ZoomGetter?.Invoke() ?? 1.0) * 100);
-                ComboBoxItem? match = null;
-                for (int i = 1; i < _zoomCombo.Items.Count; i++)
-                    if (_zoomCombo.Items[i] is ComboBoxItem ci && ci.Content?.ToString() == pct + "%") { match = ci; break; }
-                _zoomCombo.SelectedItem = match; // null = an off-grid zoom (fit %, Ctrl+wheel step)
+                SelectByContent(_zoomCombo, pct + "%"); // an off-grid zoom (a Ctrl+wheel step) as the placeholder
             }
         }
     }
@@ -465,39 +476,59 @@ public partial class RichEditorToolbar
         new(Loc("FileFilterDocuments")) { Patterns = new[] { "*.flow", "*.json", "*.html", "*.htm", "*.rtf" } },
     };
 
-    private async Task ImportAsync()
+    private Task ImportAsync() => ImportAsync(ImportCoreAsync);
+
+    // `import` answers whether the file was read. One that was not went to the diagnostics only, which nobody using the
+    // editor sees: the picker closed and nothing happened.
+    internal async Task ImportAsync(Func<Task<bool>> import)
     {
-        try { await ImportCoreAsync(); }
+        try { if (!await import()) ShowImportFailed(); }
         catch (Exception ex)
         {
             RichEditorDiagnostics.Report(ex);
             System.Diagnostics.Debug.WriteLine($"Import failed: {ex.Message}");
+            ShowImportFailed();
         }
     }
 
-    private async Task ImportCoreAsync()
+    internal Flyout? _importFailed;
+
+    // Under the button that was pressed, as the pickers open. Not a dialog: that needs a window of its own, which there
+    // is none of in a browser or on a phone.
+    private void ShowImportFailed()
+    {
+        if (!this.IsAttachedToVisualTree()) return;
+        _importFailed = PickerFlyout(new Flyout
+        {
+            Content = new TextBlock { Text = Loc("ImportFailed"), TextWrapping = TextWrapping.Wrap, MaxWidth = 300 },
+        });
+        _importFailed.ShowAt(_importBtn is { IsEffectivelyVisible: true } button ? button : this);
+    }
+
+    // False when the file could not be read; one that was not picked is no failure.
+    private async Task<bool> ImportCoreAsync()
     {
         var top = TopLevel.GetTopLevel(this);
-        if (top == null || Target == null) return;
+        if (top == null || Target == null) return true;
         var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = Loc("Import"),
             AllowMultiple = false,
             FileTypeFilter = BuildImportFileTypes(), // only what Import can read (it listed every file), as the WinUI view
         });
-        if (files == null || files.Count == 0) return;
+        if (files == null || files.Count == 0) return true;
 
         using var stream = await files[0].OpenReadAsync();
         using var ms = new MemoryStream();
         await stream.CopyToAsync(ms);
-        await ImportStreamAsync(ms);
+        return await ImportStreamAsync(ms);
     }
 
     /// <summary>Loads an imported file into the target, whatever format it is — Import minus its picker, so a
-    /// test can hand it the bytes of any file.</summary>
-    internal async Task ImportStreamAsync(MemoryStream ms)
+    /// test can hand it the bytes of any file. False when there is nothing in it to load.</summary>
+    internal async Task<bool> ImportStreamAsync(MemoryStream ms)
     {
-        if (Target == null) return;
+        if (Target == null) return true;
         ms.Position = 0;
         // Sniff the content: ZIP magic ("PK") = .flow package, "{\rtf" = RTF, "<" = HTML, else JSON.
         // Faults land in ImportAsync's guard; the RTF branch reports through TryParse before that.
@@ -506,11 +537,11 @@ public partial class RichEditorToolbar
         // and threw one away. The format is known from the first few bytes.
         byte[] buf = ms.GetBuffer();
         int len = (int)ms.Length;
-        if (len == 0) return; // an empty file is nothing to import (it reached the JSON reader and was reported as a fault)
+        if (len == 0) return false; // an empty file is nothing to import (it reached the JSON reader and was reported as a fault)
         if (len >= 2 && buf[0] == (byte)'P' && buf[1] == (byte)'K')
         {
             await Target.LoadPackageAsync(ms);
-            return;
+            return true;
         }
 
         // A byte-order mark goes before the sniff. Windows tools write one (Notepad before 1903, Visual Studio,
@@ -529,12 +560,16 @@ public partial class RichEditorToolbar
             string text = encoding.GetString(buf, bom, len - bom);
             if (RtfDocumentFormatter.LooksLikeRtf(text))
             {
-                if (RtfDocumentFormatter.TryParse(text, out var d16, out var e16)) Target.LoadDocument(d16);
-                else System.Diagnostics.Debug.WriteLine($"Import failed: {e16}");
+                if (!RtfDocumentFormatter.TryParse(text, out var d16, out var e16))
+                {
+                    System.Diagnostics.Debug.WriteLine($"Import failed: {e16}");
+                    return false;
+                }
+                Target.LoadDocument(d16);
             }
             else if (text.TrimStart().StartsWith("<", StringComparison.Ordinal)) await Target.LoadHtmlAsync(text); // its web pictures too, as a paste (AllowRemoteImagesOnPaste)
             else await Target.LoadJsonAsync(text);
-            return;
+            return true;
         }
 
         // RTF is parsed here rather than through LoadRtf so a damaged file reports on the same channel
@@ -544,15 +579,18 @@ public partial class RichEditorToolbar
         {
             string latin1 = System.Text.Encoding.Latin1.GetString(buf, bom, len - bom);
             if (RtfDocumentFormatter.TryParse(latin1, out var rtfDoc, out var rtfError))
+            {
                 Target.LoadDocument(rtfDoc);
-            else
-                System.Diagnostics.Debug.WriteLine($"Import failed: {rtfError}");
-            return;
+                return true;
+            }
+            System.Diagnostics.Debug.WriteLine($"Import failed: {rtfError}");
+            return false;
         }
 
         string plain = (bom > 0 ? encoding : UnmarkedEncodingOf(buf.AsSpan(0, len))).GetString(buf, bom, len - bom);
         if (plain.TrimStart().StartsWith("<", StringComparison.Ordinal)) await Target.LoadHtmlAsync(plain);
         else await Target.LoadJsonAsync(plain);
+        return true;
     }
 
     // The encoding of a file with no byte-order mark: UTF-8 (what every exporter here writes) when the bytes are that,

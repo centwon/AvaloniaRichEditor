@@ -54,7 +54,7 @@ public partial class RichEditor
     /// </summary>
     public string? GetHyperlinkAt(Point point)
     {
-        var uri = GetLinkRunAtPoint(MapViewToDoc(point))?.NavigateUri;
+        var uri = OffPages(point) ? null : GetLinkRunAtPoint(MapViewToDoc(point))?.NavigateUri;
         return string.IsNullOrEmpty(uri) ? null : uri;
     }
 
@@ -73,7 +73,7 @@ public partial class RichEditor
     /// <returns><see langword="false" /> when there is no link at that point or the editor is read-only.</returns>
     public bool TrySetHyperlinkAt(Point point, string? url)
     {
-        if (Document == null || IsReadOnly) return false;
+        if (Document == null || IsReadOnly || OffPages(point)) return false;
         if (GetLinkRunAtPoint(MapViewToDoc(point)) is not { NavigateUri.Length: > 0 } run) return false;
         return ChangeLink(run, NormalizeLinkUrl(url));
     }

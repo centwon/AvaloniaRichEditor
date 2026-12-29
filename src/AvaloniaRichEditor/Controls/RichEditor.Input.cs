@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -204,6 +205,7 @@ public partial class RichEditor
             _tableDrawStart = TableDrawAnchor(e.GetPosition(this));
             _tableDrawCurrent = _tableDrawStart;
             e.Pointer.Capture(this);
+            InvalidateVisual(); // the band's first corner, before the pointer moves
             e.Handled = true;
             return;
         }
@@ -213,7 +215,9 @@ public partial class RichEditor
         // else, and the old one stayed until the next blink.
         InvalidateVisual();
 
-        if (!IsReadOnly)
+        bool offPages = OffPages(surface); // then the press puts the caret there, and takes hold of nothing
+        bool handles = !IsReadOnly && !OffPages(surface, HandleReach);
+        if (handles)
             foreach (var h in _imageHandles)
             {
                 if (h.rect.Contains(point))
@@ -233,7 +237,7 @@ public partial class RichEditor
                 }
             }
 
-        if (!IsReadOnly)
+        if (handles)
             foreach (var h in _inlineHandles)
             {
                 if (h.rect.Contains(point))
@@ -254,7 +258,7 @@ public partial class RichEditor
         _selectedInline = null; // any other press clears the inline-image selection (may re-set below)
         _selectedInlineTable = null;
 
-        if (!IsReadOnly)
+        if (!IsReadOnly && !offPages)
             foreach (var b in _columnBoundaries)
             {
                 if (b.rect.Contains(point))
@@ -270,7 +274,7 @@ public partial class RichEditor
                 }
             }
 
-        if (!IsReadOnly)
+        if (!IsReadOnly && !offPages)
             foreach (var b in _rowBoundaries)
             {
                 if (b.rect.Contains(point))
@@ -287,7 +291,7 @@ public partial class RichEditor
         // Clicking a block image inside a table cell (P4-2b) selects it (blue border + resize handle),
         // mirroring top-level block images — which GetBlockAtPoint can't reach inside a cell.
         foreach (var ci in _cellImageRects)
-            if (ci.rect.Contains(point))
+            if (!offPages && ci.rect.Contains(point))
             {
                 _selectedBlock = ci.img;
                 _caretBlock = null;
@@ -302,7 +306,7 @@ public partial class RichEditor
         // object (SelectTableObject), as a click selects a picture: Delete removes it, Ctrl+C copies it. A top-level
         // table's border places the block caret instead; a nested table has none (the block caret is top-level only).
         // The move cursor over the border announces it (OnPointerMoved).
-        if (NestedTableBorderAtPoint(point) is { } inlineEdge && SelectTableObject(inlineEdge))
+        if (!offPages && NestedTableBorderAtPoint(point) is { } inlineEdge && SelectTableObject(inlineEdge))
         {
             // The border also grabs it: an inline table moves as the inline it is, a nested one as a block.
             ArmObjectDrag(inlineEdge.Parent as InlineTable ?? (object)inlineEdge, point, e);
@@ -312,7 +316,7 @@ public partial class RichEditor
         // Click on a hyperlink opens it instead of placing the caret — unless Shift (extend selection)
         // or Alt (place caret inside the link text to edit it) is held, or the scheme cannot be activated.
         bool bypassLink = e.KeyModifiers.HasFlag(KeyModifiers.Shift) || e.KeyModifiers.HasFlag(KeyModifiers.Alt);
-        var linkRun = bypassLink ? null : GetLinkRunAtPoint(point);
+        var linkRun = bypassLink || offPages ? null : GetLinkRunAtPoint(point);
         if (linkRun != null && CanActivateLink(linkRun.NavigateUri))
         {
             ActivateLink(linkRun.NavigateUri!);
@@ -322,7 +326,7 @@ public partial class RichEditor
         // Clicking a block image/table selects it (so it can be deleted with Delete/Backspace).
         // Images: single click selects. Tables: single click selects, double-click (or a click
         // while already editing that table) enters cell editing.
-        var clickedBlock = GetBlockAtPoint(point);
+        var clickedBlock = offPages ? null : GetBlockAtPoint(point);
         if (clickedBlock is ImageBlock clickedImage)
         {
             // Select the image (blue border), mirroring right-click and inline-image selection, so it
@@ -360,7 +364,7 @@ public partial class RichEditor
         }
         _selectedBlock = null;
 
-        if (CanArmTextDragAt(point, e.ClickCount, bypassLink))
+        if (!offPages && CanArmTextDragAt(point, e.ClickCount, bypassLink))
         {
             _selectedInline = null;
             _selectedInlineTable = null;
@@ -377,7 +381,7 @@ public partial class RichEditor
 
         // A single click on an inline image selects it (border + corner resize handle), mirroring
         // block images. The caret was already placed at the image edge above.
-        if (e.ClickCount == 1)
+        if (e.ClickCount == 1 && !offPages)
             foreach (var ir in _inlineImageRects)
                 if (ir.rect.Contains(point))
                 {
@@ -421,30 +425,40 @@ public partial class RichEditor
     private static (int start, int end) WordBoundsAt(string text, int offset)
     {
         if (text.Length == 0) return (0, 0);
-        static bool IsWord(char ch) => char.IsLetterOrDigit(ch) || ch == '_';
         int i = Math.Clamp(offset, 0, text.Length);
-        // Prefer the word the caret sits inside; if on a boundary, look one char left.
-        int probe = (i < text.Length && IsWord(text[i])) ? i : (i > 0 && IsWord(text[i - 1]) ? i - 1 : -1);
+        int probe = WordCharAt(text, i);
         if (probe < 0)
-            return i < text.Length ? (i, i + 1) : (Math.Max(0, i - 1), i);
+            return i < text.Length ? (i, NextCharBoundary(text, i)) : (PrevCharBoundary(text, i), i);
         int start = probe, end = probe;
-        while (start > 0 && IsWord(text[start - 1])) start--;
-        while (end < text.Length && IsWord(text[end])) end++;
+        while (start > 0 && PrevCharBoundary(text, start) is var before && IsWordChar(text, before)) start = before;
+        while (end < text.Length && IsWordChar(text, end)) end = NextCharBoundary(text, end);
         return (start, end);
     }
 
-    // Word boundaries on plain text: a word is a run of non-whitespace (so Korean eojeol = one word).
+    // The word character the caret is at: the one after it, or on a boundary the one before; -1 for neither.
+    private static int WordCharAt(string text, int i)
+        => i < text.Length && IsWordChar(text, i) ? i
+            : i > 0 && PrevCharBoundary(text, i) is var before && IsWordChar(text, before) ? before : -1;
+
+    // By the character's own letter: the marks on it are part of it.
+    private static bool IsWordChar(string text, int i)
+        => text[i] == '_' || Rune.TryGetRuneAt(text, i, out var letter) && Rune.IsLetterOrDigit(letter);
+
+    // Word boundaries on plain text: a word is a run of non-whitespace (so Korean eojeol = one word). An object in the line
+    // is none of it, but a stop of its own: Ctrl+Backspace after a word took the table before it too.
     private static int PrevWord(string text, int offset)
     {
         int i = Math.Clamp(offset, 0, text.Length);
+        if (i > 0 && text[i - 1] == ObjChar) return i - 1;
         while (i > 0 && char.IsWhiteSpace(text[i - 1])) i--;
-        while (i > 0 && !char.IsWhiteSpace(text[i - 1])) i--;
+        while (i > 0 && !char.IsWhiteSpace(text[i - 1]) && text[i - 1] != ObjChar) i--;
         return i;
     }
     private static int NextWord(string text, int offset)
     {
         int i = Math.Clamp(offset, 0, text.Length);
-        while (i < text.Length && !char.IsWhiteSpace(text[i])) i++;
+        if (i < text.Length && text[i] == ObjChar) return i + 1;
+        while (i < text.Length && !char.IsWhiteSpace(text[i]) && text[i] != ObjChar) i++;
         while (i < text.Length && char.IsWhiteSpace(text[i])) i++;
         return i;
     }
@@ -747,6 +761,9 @@ public partial class RichEditor
             return;
         }
 
+        // Nothing on a margin to take hold of (OnPointerPressed).
+        if (OffPages(surface, HandleReach)) { Cursor = IbeamCursor; return; }
+
         foreach (var h in _imageHandles)
         {
             if (h.rect.Contains(point))
@@ -764,6 +781,8 @@ public partial class RichEditor
                 return;
             }
         }
+
+        if (OffPages(surface)) { Cursor = IbeamCursor; return; }
 
         foreach (var b in _columnBoundaries)
         {
@@ -900,6 +919,8 @@ public partial class RichEditor
             e.Pointer.Capture(null);
             // Format painter: a just-completed selection receives the captured formatting, then disarms.
             ApplyFormatPainterToSelection();
+            // The toolbar showed the format where the button went down.
+            if (_selectionStart != _selectionEnd) NotifyStatus();
         }
     }
 
@@ -912,20 +933,28 @@ public partial class RichEditor
         if (e.Text is [var one] && char.IsControl(one) && one != '\t') return; // Ctrl+Backspace is U+007F: a key's, not a letter
         EnsureCaret();
         if (Document == null) return; // nothing to type into, and nothing modified
-        _selectedBlock = null;
-        _caretBlock = null;
+        // The key has done this already, where there was one: the emoji panel and some input methods send only the text.
+        DismissBlockCaret();
+        LetGoOfHeldObject();
         PushUndoTyping(); // coalesce consecutive keystrokes into one undo checkpoint
         TypeText(e.Text);
         e.Handled = true;
     }
 
-    // What is typed needs a caret. An editor focused with Tab and never clicked dropped every letter and called itself
-    // modified (round 37).
+    // What is typed needs a caret, and so does a command. An editor focused with Tab and never clicked dropped every letter
+    // and called itself modified (round 37); a host's InsertText or SetHeading before the first click did nothing.
     private void EnsureCaret()
     {
         if (IsReadOnly) return;
         if (Document != null && _caretPosition.Paragraph == null && GetAllParagraphsInOrder().FirstOrDefault() is { } first)
             SetCaretCollapsed(first, 0);
+    }
+
+    // For a command that has nowhere to go without one.
+    private bool NoCaret()
+    {
+        EnsureCaret();
+        return _caretPosition.Paragraph == null;
     }
 
     // Runs a matched command shortcut from the central table. Copy/Cut/Paste/SelectAll/Undo are
@@ -1119,7 +1148,7 @@ public partial class RichEditor
                 CollapseSelectionToCaret();
                 ResetCaretBlink(); InvalidateVisual(); e.Handled = true; return;
             }
-            if (e.Key is Key.Left or Key.Up or Key.Right or Key.Down)
+            if (!shift && e.Key is Key.Left or Key.Up or Key.Right or Key.Down)
             {
                 HandleBlockCaretArrow(forward: e.Key is Key.Right or Key.Down,
                                       vertical: e.Key is Key.Up or Key.Down);
@@ -1133,29 +1162,10 @@ public partial class RichEditor
             DismissBlockCaret();
         }
 
-        // Any key other than the deletion keys cancels a block-image selection — except Ctrl
-        // combos: Ctrl+C/X must still see the selection to copy/cut the image.
-        if (_selectedBlock != null && e.Key != Key.Back && e.Key != Key.Delete && !ctrl)
-        {
-            _selectedBlock = null;
-            InvalidateVisual();
-        }
-        // Same for an inline-image selection.
-        if (_selectedInline != null && e.Key != Key.Back && e.Key != Key.Delete && !ctrl)
-        {
-            _selectedInline = null;
-            InvalidateVisual();
-        }
-        // And an inline table selected as an object, as on the WinUI control: the key then works right after the table
-        // (a letter is typed after it). An edit may have taken it out of the document meanwhile; then it is only let go.
-        if (_selectedInlineTable != null) DropDetachedObjectSelection();
-        if (_selectedInlineTable is { } heldTable && e.Key != Key.Back && e.Key != Key.Delete && !ctrl)
-        {
-            _selectedInlineTable = null;
-            _caretPosition = new TextPointer(heldTable.host, OffsetOfInline(heldTable.host, heldTable.it) + 1);
-            CollapseSelectionToCaret();
-            InvalidateVisual();
-        }
+        // Any key other than the deletion keys lets go of a picture or table held selected — except Ctrl
+        // combos: Ctrl+C/X must still see the selection to copy/cut it.
+        if (_selectedInlineTable != null) DropDetachedObjectSelection(); // an edit may have taken it out of the document
+        if (e.Key != Key.Back && e.Key != Key.Delete && !ctrl) LetGoOfHeldObject();
 
         if (TryCellBlockKey(e.Key, shift, ctrl, alt)) { e.Handled = true; return; }
 
@@ -1221,7 +1231,7 @@ public partial class RichEditor
         // The keys below go from where the block caret stands, as the plain ones above do. Still set after the caret had moved
         // on, it took the text just selected for the object: no formatting command did anything to it.
         if (ctrl && e.Key is Key.Home or Key.End or Key.Left or Key.Right or Key.Up or Key.Down or Key.PageUp or Key.PageDown
-            or Key.Back or Key.Delete or Key.Tab) DismissBlockCaret();
+            or Key.Back or Key.Delete or Key.Tab or Key.Enter) DismissBlockCaret();
 
         // Word-level navigation/deletion and document start/end (Ctrl + arrows/Home/End/Back/Delete).
         if (ctrl && e.Key == Key.Home) { GoToDocEdge(start: true, shift); e.Handled = true; return; }
@@ -1357,7 +1367,7 @@ public partial class RichEditor
         else if ((e.Key == Key.Back || e.Key == Key.Delete) && _selectedInline is { } selInl && Document != null)
         {
             // A selected inline image deletes as a unit (state was pushed above), pulling back a caret after it.
-            RemoveInlineImageCharacter(selInl.p, selInl.img);
+            RemoveInlineCharacter(selInl.p, selInl.img);
             _selectedInline = null;
             InvalidateMeasure();
             ResetCaretBlink(); e.Handled = true;
@@ -1570,8 +1580,18 @@ public partial class RichEditor
     // _lastCaretPoint is document-space; the IME needs view (control) coordinates, so map here.
     private Rect GetCaretRectangle()
     {
-        var p = MapDocToView(_lastCaretPoint);
+        var p = MapCaretToView(_lastCaretPoint);
         return new Rect(p.X, p.Y, 1, _lastCaretHeight);
+    }
+
+    private Rect _toldCaret;
+
+    // After each frame, which is what finds the caret's place: told as the caret moved, the input method read the place before.
+    private void TellInputMethod()
+    {
+        if (GetCaretRectangle() is var at && at == _toldCaret) return;
+        _toldCaret = at;
+        _imClient.NotifyCaretChanged();
     }
 
     // Caret bar height from the font size at the caret (not the line height), so the caret stays
@@ -1675,6 +1695,29 @@ public partial class RichEditor
         if (_caretBlock is not { } dismissed) return;
         _caretBlock = null;
         MoveCaretToBlockNeighbor(dismissed, before: !_caretBlockAfter);
+        // No frame has drawn the text caret there yet, and ↑ and ↓ go from where it was drawn last.
+        if (_caretPosition.Paragraph is { } p && TopOfBlock(p) is { } top)
+        {
+            var at = CaretLineLayout(p).HitTestTextPosition(_caretPosition.Offset);
+            _lastCaretPoint = new Point(ParaLeft(p) + at.X, top + at.Y);
+        }
+        InvalidateVisual();
+    }
+
+    // The picture or table held selected is let go of, for what works on the text. A picture leaves the caret where it is;
+    // right after an inline table is where the caret goes, as on the WinUI control (a letter is typed after it).
+    private void LetGoOfHeldObject()
+    {
+        if (!HasBlockSelection) return;
+        DropDetachedObjectSelection();
+        if (_selectedInlineTable is { } held)
+        {
+            _caretPosition = new TextPointer(held.host, OffsetOfInline(held.host, held.it) + 1);
+            CollapseSelectionToCaret();
+        }
+        _selectedBlock = null;
+        _selectedInline = null;
+        _selectedInlineTable = null;
         InvalidateVisual();
     }
 
@@ -1868,7 +1911,7 @@ public partial class RichEditor
         int targetLine = down ? li + 1 : li - 1;
         if (targetLine < 0 || targetLine >= lines.Count) return false; // already on the first/last line
         double targetY = layout.HitTestTextPosition(lines[targetLine].FirstTextSourceIndex).Y;
-        var hit = layout.HitTestPoint(new Point(cur.X, targetY + 1)); // same X, one line over
+        var hit = CaretHit(layout, new Point(cur.X, targetY + 1), p); // same X, one line over
         int idx = hit.TextPosition + (hit.IsTrailing ? 1 : 0);
         // Hit-testing at (or past) the right edge of a wrapped line answers with the NEXT line's first
         // offset — the same boundary ambiguity the End key meets, arriving from the hit-test side. Moving
@@ -1877,7 +1920,7 @@ public partial class RichEditor
         // Clamp into the line actually moved to, and mark the affinity so it is drawn at that line's end.
         int nextStart = targetLine + 1 < lines.Count ? lines[targetLine + 1].FirstTextSourceIndex : int.MaxValue;
         bool landedAtLineEnd = idx >= nextStart;
-        if (landedAtLineEnd) idx = nextStart;
+        if (landedAtLineEnd) (idx, landedAtLineEnd) = EndOfLineBefore(p, nextStart);
         _caretPosition = new TextPointer(p, Math.Clamp(idx, 0, len)) { AtLineEnd = landedAtLineEnd };
         return true;
     }
@@ -1967,7 +2010,8 @@ public partial class RichEditor
     private bool CrossVertically(double y, bool down, bool shift)
     {
         var from = _caretPosition;
-        double x = _lastCaretPoint.X, last = down ? Math.Max(y, Bounds.Height) : 0;
+        // Down to the end of the document: pages of a picture taller than the paper are less high than it.
+        double x = _lastCaretPoint.X, last = down ? Math.Max(y, BlockMapUsable(ContentLayoutWidth) ? _blockStarts![^1] : Bounds.Height) : 0;
         // The line next to it, whatever its height: a fixed step up went past a line of small text.
         if (LineBeside(from.Paragraph, down, past: b => b is DividerBlock || (b is ImageBlock && (shift || IsReadOnly || b.Parent is TableCell))) is { } beside)
         {
@@ -2121,23 +2165,45 @@ public partial class RichEditor
         return null;
     }
 
-    // One caret/delete step treats a surrogate pair (e.g. an emoji) as a single character.
-    // Splitting a pair leaves a lone half behind, which renders as a broken glyph.
-    private static int PrevCharBoundary(string text, int offset)
+    // One caret/delete step is one character as it is seen (a grapheme cluster): an emoji with what is joined to it, a
+    // flag, a letter with its accents. Part of one leaves a broken glyph behind. An object in the line is always one.
+    internal static int PrevCharBoundary(string text, int offset)
     {
-        if (offset >= 2 && offset <= text.Length
-            && char.IsLowSurrogate(text[offset - 1]) && char.IsHighSurrogate(text[offset - 2]))
-            return offset - 2;
-        return offset - 1;
+        if (offset <= 0 || offset > text.Length) return offset - 1;
+        // Forward from the nearest place that is a boundary whatever stands further back, not from the paragraph's start:
+        // where the letter before it ends, with its marks. Only of half a flag that cannot be told.
+        int at = LetterBefore(text, offset);
+        for (int before; at > 0 && text[at] != ObjChar && text[at - 1] != ObjChar; at = before)
+        {
+            before = LetterBefore(text, at);
+            if (!IsHalfAFlag(text, before)
+                && StringInfo.GetNextTextElementLength(text.AsSpan(before, Math.Min(at + 2, text.Length) - before)) == at - before) break;
+        }
+        for (int next; (next = NextCharBoundary(text, at)) < offset;) at = next;
+        return at;
     }
 
     private static int NextCharBoundary(string text, int offset)
     {
-        if (offset >= 0 && offset + 1 < text.Length
-            && char.IsHighSurrogate(text[offset]) && char.IsLowSurrogate(text[offset + 1]))
-            return offset + 2;
-        return offset + 1;
+        if (offset < 0 || offset >= text.Length || text[offset] == ObjChar) return offset + 1;
+        int len = StringInfo.GetNextTextElementLength(text, offset);
+        int obj = text.IndexOf(ObjChar, offset, len);
+        return obj < 0 ? offset + len : obj;
     }
+
+    // The last one before i that is no mark, skin tone or joiner to what is before it.
+    private static int LetterBefore(string text, int i)
+    {
+        do i--;
+        while (i > 0 && (char.IsLowSurrogate(text[i]) && char.IsHighSurrogate(text[i - 1])
+            || text[i] is '\uFF9E' or '\uFF9F' // the half-width sound marks: letters by their category
+            || CharUnicodeInfo.GetUnicodeCategory(text, i) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark
+                or UnicodeCategory.EnclosingMark or UnicodeCategory.ModifierSymbol or UnicodeCategory.Format));
+        return i;
+    }
+
+    private static bool IsHalfAFlag(string text, int i)
+        => Rune.TryGetRuneAt(text, i, out var r) && r.Value is >= 0x1F1E6 and <= 0x1F1FF;
 
     private void MoveCaretRight()
     {

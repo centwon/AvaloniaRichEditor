@@ -84,16 +84,14 @@ public class TableBlock : Block
     // Bounds for a table an IMPORTER builds. Every reader pads short rows out to the widest one, so a file can
     // make rows x columns cells out of a few that exist: one wide row over many one-cell rows, a colspan, a run of
     // \cellx boundaries (1,500 columns from a few KB, measured round 35) — a few MB of input for a billion cells.
-    // No real document is near either number; Word stops at 63 columns.
+    // No real table is as wide as the first number; Word stops at 63 columns. The second is for the cells a file does
+    // not hold (ImportCellBudget): one of 26 columns reaches it at 9,616 rows.
     internal const int MaxImportColumns = 1000;
     internal const int MaxImportCells = 250_000;
 
-    // The row and column counts an imported table keeps: both bounded so rows × columns never exceeds
-    // MaxImportCells (even when a hostile file declares > 250,000 empty 1-column rows).
-    internal static int ImportRows(int rows) => Math.Min(Math.Max(0, rows), MaxImportCells);
-
-    internal static int ImportColumns(int rows, int columns)
-        => Math.Clamp(Math.Min(columns, MaxImportCells / Math.Max(1, rows)), 1, MaxImportColumns);
+    // The row count an imported table keeps, `ownCells` being the cells the file holds for it: a row with nothing in it is
+    // made a cell all the same, so those are bounded. Rows past it are dropped — hostile input only.
+    internal static int ImportRows(int rows, long ownCells) => (int)Math.Min(Math.Max(0, rows), MaxImportCells + ownCells);
 
     // ---- Span helpers ------------------------------------------------------
 
@@ -219,6 +217,21 @@ public class TableBlock : Block
                 }
             }
         ClampSpans();
+    }
+
+    // Rows at the bottom, all at once: InsertRow looks through the whole table for merges the new row falls into, and one
+    // below the last falls into none.
+    internal void AppendRows(int count)
+    {
+        ClampSpans();
+        for (; count > 0; count--, Rows++)
+        {
+            var row = new List<TableCell>(Columns);
+            for (int c = 0; c < Columns; c++) row.Add(NewCell());
+            Cells.Add(row);
+            ColSpans.Add(Enumerable.Repeat(1, Columns).ToList());
+            RowSpans.Add(Enumerable.Repeat(1, Columns).ToList());
+        }
     }
 
     /// <summary>Deletes row at index <paramref name="at"/>. No-op when the table has only one row.</summary>

@@ -251,7 +251,11 @@ public partial class RichEditor
             Formatters.HtmlDocumentFormatter.ParseHtml(html, AllowImages && AllowLocalFileImages, AllowImages && AllowRemoteImagesOnPaste, allowTempFileImages: false),
             out bool emptied);
         if (parsed.Blocks.Count == 0 || emptied) return;
+        // One empty paragraph is nothing to put in the line the caret is in.
+        if (parsed.Blocks is [Paragraph blank] && IsBlank(blank) && SelectionDeleteIsNoOp()) return;
         PushUndo();
+        DismissBlockCaret();
+        LetGoOfHeldObject();
         InsertParsedDocument(FitWebTables(parsed));
         ResetCaretBlink(); // remeasure and report the caret, as a paste does
     }

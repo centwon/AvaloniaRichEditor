@@ -102,7 +102,7 @@ public partial class RichEditorView : UserControl
 
     /// <summary>Whether the built-in Export/Import (and Print, when <see cref="PrintRequested"/> is
     /// handled) buttons are shown at the end of the toolbar. Export/Import use the platform file picker
-    /// for JSON/.flow/HTML. Default <see langword="true"/>.</summary>
+    /// for JSON/.flow/HTML/RTF, and Export for PDF too. Default <see langword="true"/>.</summary>
     public bool ShowFileActions
     {
         get => GetValue(ShowFileActionsProperty);
@@ -140,7 +140,7 @@ public partial class RichEditorView : UserControl
     // RenderTransform) so the scroller's extent and the editor's reflow width both follow the zoom.
     // Top-aligned so a short document anchors at the top of the scroller instead of centering
     // vertically (LayoutTransformControl centers its child in any slack it's given).
-    private readonly LayoutTransformControl _zoomHost;
+    private readonly ZoomHost _zoomHost;
     internal readonly ScrollViewer _scroller;
 
     /// <summary>Creates the bundled toolbar + scrolling editor view.</summary>
@@ -167,7 +167,7 @@ public partial class RichEditorView : UserControl
         // handles clear the resting scrollbar (its hover-expanded state just overlays the gutter).
         Editor.Margin = new Thickness(12, 12, 18, 12);
 
-        _zoomHost = new LayoutTransformControl
+        _zoomHost = new ZoomHost(KeepReadingPlace)
         {
             Child = Editor,
             LayoutTransform = new ScaleTransform(1, 1),
@@ -211,6 +211,7 @@ public partial class RichEditorView : UserControl
                 UpdateStatus();
             if (e.Property == RichEditor.IsReadOnlyProperty || e.Property == RichEditor.AllowFindReplaceProperty)
                 SyncFindBarState();
+            if (e.Property == RichEditor.MaxRecommendedImagesProperty) UpdateStatus(); // a warning it no longer calls for
         };
         // Re-fit whenever the viewport width changes.
         SizeChanged += (_, _) => ApplyFitWidth();
@@ -231,11 +232,11 @@ public partial class RichEditorView : UserControl
         Editor.FindRequested += (_, withReplace) => ShowFindBar(withReplace); // Ctrl+F / Ctrl+H
 
         // Shown from its top, where the caret is: the view stayed where the previous document had been scrolled to.
-        Editor.DocumentOpened += () => _scroller.Offset = default;
+        Editor.DocumentOpened += () => { _reading = null; _scroller.Offset = default; };
 
         // Keep the status bar live. Counts follow any caret move; the page count and image-limit
         // warning ride the content-only signal (they need O(blocks) walks).
-        Editor.SelectionChanged += (_, _) => UpdateCounts();
+        Editor.SelectionChanged += (_, _) => { UpdateCounts(); if (_findBarHost.IsVisible) UpdateMatchLabel(); };
         Editor.TextChanged += (_, _) => { UpdateStatus(); if (_findBarHost.IsVisible) UpdateMatchLabel(); };
         Editor.RecommendedImageLimitExceeded += (_, _) => UpdateImageWarning();
         UpdateStatus();
@@ -260,6 +261,57 @@ public partial class RichEditorView : UserControl
         // Less the editor's own top + bottom margin, which sits inside the scroller too: with it, a document shorter
         // than the window still scrolled by 24 px, and one opened after scrolling down came up with its top cut off.
         if (vh > 0) Editor.MinHeight = Math.Max(0, vh / zoom - Editor.Margin.Top - Editor.Margin.Bottom);
+    }
+
+    // A zoom and a change of width both come down to a measure of what is in the scroller, at another width or scale — asked
+    // before the editor is laid out anew, while it can still say where everything is.
+    private sealed class ZoomHost(Action<double> relayout) : LayoutTransformControl
+    {
+        private (double Width, double Scale) _last, _arranged;
+
+        protected override Type StyleKeyOverride => typeof(LayoutTransformControl);
+
+        // False between the measure at another width or scale and the arrange that follows it.
+        public bool IsSettled => _last == _arranged;
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            var now = (availableSize.Width, (LayoutTransform as ScaleTransform)?.ScaleX ?? 1);
+            if (_last != now && _last.Width > 0) relayout(_last.Scale);
+            _last = now;
+            return base.MeasureOverride(availableSize);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            _arranged = _last;
+            return base.ArrangeOverride(finalSize);
+        }
+    }
+
+    private (RichEditor.ReadingPlace Place, double ScreenY)? _reading;
+
+    // Zooming in, or a narrower window, left the scroll offset where it was and the reader somewhere else in the document.
+    // The caret's line, when it is on screen, else the top of the window, stays where it is on the screen.
+    private void KeepReadingPlace(double scale)
+    {
+        if (_reading != null || _scroller.Viewport.Height <= 0) return; // one layout pass can come here twice: width, then the fit it asks for
+        double top = (_scroller.Offset.Y - Editor.Margin.Top) / scale; // the margin is not zoomed
+        var place = Editor.ReadingPlaceIn(top, top + _scroller.Viewport.Height / scale);
+        if (_scroller.Offset.Y <= 0 && place.Y <= top) return; // nothing above it to lose
+        _reading = (place, (place.Y - top) * scale);
+        _scroller.LayoutUpdated += RestoreReadingPlace;
+    }
+
+    private void RestoreReadingPlace(object? sender, EventArgs e)
+    {
+        if (!_zoomHost.IsSettled) return; // a window given a width in code says "updated" halfway through too
+        _scroller.LayoutUpdated -= RestoreReadingPlace;
+        if (_reading is not { } kept) return; // another document was opened
+        _reading = null;
+        if (Editor.YOf(kept.Place) is not { } y) return;
+        double screenY = Math.Min(kept.ScreenY, Math.Max(0, _scroller.Viewport.Height - 40)); // a window made lower, too
+        _scroller.Offset = _scroller.Offset.WithY(Math.Max(0, Editor.Margin.Top + y * ZoomFactor - screenY));
     }
 
     // Scales the document so the page (chrome) or fixed content column (no chrome) fills the viewport
@@ -314,6 +366,7 @@ public partial class RichEditorView : UserControl
         {
             Toolbar.ShowFileActions = ShowFileActions;
         }
+        else if (change.Property == ShowBuiltInFindBarProperty) SyncFindBarState();
     }
 
     private void ZoomToPercent(double factor)
@@ -420,8 +473,8 @@ public partial class RichEditorView : UserControl
         _pageInfo.Text = Editor.IsPaged ? string.Format(Loc("PageCountFormat"), Editor.GetPrintPageCount()) : "";
         if (!string.IsNullOrEmpty(_limitInfo.Text))
         {
-            if (Editor.GetImageCount() <= Editor.MaxRecommendedImages)
-                _limitInfo.Text = ""; // cleared once back within bounds
+            if (Editor.MaxRecommendedImages <= 0 || Editor.GetImageCount() <= Editor.MaxRecommendedImages)
+                _limitInfo.Text = ""; // cleared once back within bounds, or with no limit
             else
                 UpdateImageWarning(); // re-localize when language changed while warning is shown
         }

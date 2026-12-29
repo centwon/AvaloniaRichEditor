@@ -7,6 +7,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using AvaloniaRichEditor.Controls;
 using AvaloniaRichEditor.Documents;
+using AvaloniaRichEditor.Formatters;
 using Xunit;
 
 namespace AvaloniaRichEditor.Tests;
@@ -82,6 +83,50 @@ public class CellBlockSelectionTests
         Assert.Equal(3, tb.Columns);
         Assert.Equal("", CellText(tb.Cells[1][1]));   // inside the block: emptied
         Assert.Equal("02", CellText(tb.Cells[0][2])); // outside it: untouched
+    }
+
+    // The text went with its format: what was typed next came out plain and to the left, where a line emptied by the same key
+    // keeps its own (WinUIRichEditor issue #92).
+    [AvaloniaTheory]
+    [InlineData(Key.Delete)]
+    [InlineData(Key.Back)]
+    public void Delete_OnACellBlock_KeepsTheFormat(Key key)
+    {
+        var (ed, tb) = Grid(2, 3);
+        void Block() => DragAcrossCells(ed, tb, tb.Cells[0][0].Para, 1, tb.Cells[1][1].Para, 1);
+        void Press(Key k) => ed.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = k });
+        Paragraph bold = tb.Cells[0][0].Para;
+        bold.TextAlignment = TextAlignment.Center;
+        bold.ListType = ListKind.Bullet;
+        ((Run)bold.Inlines[0]).FontWeight = FontWeight.Bold;
+        bold.Inlines.Add(new Run { Text = "plain" });
+        tb.Cells[0][0].Blocks.Add(new Paragraph { Inlines = { new Run { Text = "second" } } });
+        ((Run)tb.Cells[1][0].Para.Inlines[0]).NavigateUri = "https://example.com";
+        tb.Cells[1][1].Blocks.Insert(0, new ImageBlock { Width = 10, Height = 10 });
+        ed.NotifyDocumentChanged();
+        string before = DocumentSerializer.Serialize(ed.Document!);
+        Block();
+        Press(key);
+
+        foreach (var cell in new[] { tb.Cells[0][0], tb.Cells[0][1], tb.Cells[1][0], tb.Cells[1][1] })
+            Assert.Equal("", Assert.IsType<Paragraph>(Assert.Single(cell.Blocks)).Text());
+        Assert.Equal((TextAlignment.Center, ListKind.Bullet), (tb.Cells[0][0].Para.TextAlignment, tb.Cells[0][0].Para.ListType));
+        ed.InsertText("x");
+        Assert.Equal(("x", FontWeight.Bold), (tb.Cells[0][0].Para.Text(), tb.Cells[0][0].Para.Inlines.OfType<Run>().Single().FontWeight));
+        Assert.Null(tb.Cells[1][0].Para.Inlines.OfType<Run>().Single().NavigateUri); // the link went with its text
+
+        ed.Undo();
+        ed.Undo();
+        Assert.Equal(before, DocumentSerializer.Serialize(ed.Document!));
+
+        // Pressed again it has nothing to take: no undo step, whatever the cells' format.
+        tb = ed.Document!.Blocks.OfType<TableBlock>().Single();
+        Block();
+        Press(key);
+        (before, int steps) = (DocumentSerializer.Serialize(ed.Document!), ed._undoManager.UndoCount);
+        Block();
+        Press(key);
+        Assert.Equal((before, steps), (DocumentSerializer.Serialize(ed.Document!), ed._undoManager.UndoCount));
     }
 
     // ---- formatting covers whole cells, and only the rectangle --------------

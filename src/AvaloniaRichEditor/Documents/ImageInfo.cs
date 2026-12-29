@@ -153,12 +153,18 @@ internal static class ImageInfo
     // real Skia in round 35. 100 MP is past every camera but the 200 MP phone modes.
     internal const double MaxDecodePixels = 100_000_000;
 
-    /// <summary>True when the header says decoding would exceed <see cref="MaxDecodePixels"/>. An unrecognised
-    /// header says nothing, and is decoded as before.</summary>
+    /// <summary>True when decoding would exceed <see cref="MaxDecodePixels"/>: by the header, or by the size the decoder
+    /// itself reads, which is the one it allocates.</summary>
     internal static bool TooLargeToDecode(byte[] b)
     {
         var (w, h) = GetPixelSize(b);
-        return w * h > MaxDecodePixels;
+        if (w * h > MaxDecodePixels) return true;
+        try
+        {
+            using var codec = SkiaSharp.SKCodec.Create(new System.IO.MemoryStream(b)); // reads the header only
+            return codec != null && (double)codec.Info.Width * codec.Info.Height > MaxDecodePixels;
+        }
+        catch (System.Exception ex) { RichEditorDiagnostics.Report(ex); return false; } // no such decoder here: the header's word
     }
 
     /// <summary>Decodes <paramref name="b"/> whole, or throws — for too large a picture as for undecodable bytes,
@@ -168,6 +174,38 @@ internal static class ImageInfo
         if (TooLargeToDecode(b)) throw new System.InvalidOperationException($"The picture claims more than {MaxDecodePixels:0} pixels.");
         using var ms = new System.IO.MemoryStream(b);
         return new Avalonia.Media.Imaging.Bitmap(ms);
+    }
+
+    /// <summary>The picture as it is to be seen: a photograph whose camera wrote it lying and says how to turn it (EXIF) is
+    /// turned, and encoded again; any other is the array given. For a picture that comes in — everything after that shows the
+    /// bytes as they are, and so does Word with the pictures of an RTF.</summary>
+    internal static byte[] Upright(byte[] b)
+    {
+        if (b is not [0xFF, 0xD8, ..]) return b; // cameras write JPEG
+        try
+        {
+            using var codec = SkiaSharp.SKCodec.Create(new System.IO.MemoryStream(b));
+            if (codec == null || codec.EncodedOrigin == SkiaSharp.SKEncodedOrigin.TopLeft || TooLargeToDecode(b)) return b;
+            using var lying = SkiaSharp.SKBitmap.Decode(codec);
+            if (lying == null) return b;
+            int origin = (int)codec.EncodedOrigin, w = lying.Width, h = lying.Height;
+            bool turned = origin >= 5; // 5 to 8 stand on a side
+            float right = turned ? h : w, bottom = turned ? w : h;
+            // Where the picture's columns and rows go: 2, 3, 6 and 7 begin at the right, 3, 4, 7 and 8 at the bottom.
+            float x = origin is 2 or 3 or 6 or 7 ? -1 : 1, y = origin is 3 or 4 or 7 or 8 ? -1 : 1;
+            var matrix = turned
+                ? new SkiaSharp.SKMatrix(0, x, x < 0 ? right : 0, y, 0, y < 0 ? bottom : 0, 0, 0, 1)
+                : new SkiaSharp.SKMatrix(x, 0, x < 0 ? right : 0, 0, y, y < 0 ? bottom : 0, 0, 0, 1);
+            using var upright = new SkiaSharp.SKBitmap(lying.Info.WithSize((int)right, (int)bottom)); // in the same colors
+            using (var canvas = new SkiaSharp.SKCanvas(upright))
+            {
+                canvas.SetMatrix(matrix);
+                canvas.DrawBitmap(lying, 0, 0);
+            }
+            using var file = upright.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 95);
+            return file?.ToArray() ?? b;
+        }
+        catch (System.Exception ex) { RichEditorDiagnostics.Report(ex); return b; }
     }
 
     private static int BE16(byte[] b, int i) => (b[i] << 8) | b[i + 1];
