@@ -41,16 +41,21 @@ public partial class RichEditor
         ApplyToSelectedParagraphs(p => p.SharedTabStops = kept, p => p.TabStops.SequenceEqual(kept));
     }
 
-    /// <summary>Where the lines of the paragraph the caret is in start and how wide they can be, in the coordinates of this
-    /// control: what a <see cref="TabStop.Position"/> counts from, and the room there is for one. <see langword="null"/> when
-    /// there is no document.</summary>
+    /// <summary>Where the lines of the paragraph the caret is in start (<c>Left</c>) and how wide they can be, in the
+    /// coordinates of this control: what a <see cref="TabStop.Position"/> counts from, and the room there is for one.
+    /// <c>ColumnLeft</c> is where they would start without the paragraph's indent and list marker: what the multiples of
+    /// <see cref="FlowDocument.DefaultTabStop"/> count from. <see langword="null"/> when there is no document.</summary>
     /// <remarks>Worked out when called, from the size the control was last laid out with.</remarks>
-    public (double Left, double Width)? GetCaretTextExtent()
+    public (double ColumnLeft, double Left, double Width)? GetCaretTextExtent()
     {
         if (ParagraphToTabIn() is not { } p) return null;
         var (left, width) = TextExtent(p);
-        return (IsPaged ? left + PagedContentLeftView : left, width);
+        if (IsPaged) left += PagedContentLeftView;
+        return (left - DefaultStopsStart(p), left, width);
     }
+
+    // The default stops count from the column's edge, this far left of the text start.
+    private static double DefaultStopsStart(Paragraph p) => ParaLeft(p) - 10;
 
     // In document space, for a paragraph at any depth. The same sums as the render walks', without the heights.
     private (double Left, double Width) TextExtent(Paragraph p)
@@ -198,7 +203,7 @@ public partial class RichEditor
             (_segs, _tabs, _p, _maxWidth) = (segs, tabs, p, maxWidth);
             _limit = maxWidth - 0.05; // text placed to END at the line's end must not be a rounding error too wide for it
             _interval = defaultInterval > 0 && double.IsFinite(defaultInterval) ? defaultInterval : DefaultTabInterval;
-            _gridStart = ParaLeft(p) - 10; // the default stops count from the column's edge, not from the text start
+            _gridStart = DefaultStopsStart(p);
             Text = string.Concat(segs.Select(s => s.Text ?? ObjChar.ToString()));
 
             // Shaped as in the layout to come, but on endless lines and with tabs of no width.

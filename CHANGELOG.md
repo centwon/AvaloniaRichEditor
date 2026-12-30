@@ -15,7 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`RichEditor.GetTabStops()` and `SetTabStops(...)`** read the tab stops of the caret's paragraph and set them on every
   selected one, as one undo step: what an application's own tab stop dialog needs. (#132)
 - **`RichEditor.GetCaretTextExtent()`** tells where the text of the caret's paragraph starts and how wide its lines can be,
-  in the editor's coordinates, in a table cell and on a page too: what an application's own ruler needs. (#132)
+  in the editor's coordinates, in a table cell and on a page too: what an application's own ruler needs. It also tells
+  where the column starts, which the default tab stops count from in an indented paragraph. (#132)
 
 ### Fixed
 

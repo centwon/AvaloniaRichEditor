@@ -98,18 +98,7 @@ public class TabStopApiTests
         foreach (string view in new[] { "continuous", "paper", "pages" })
         {
             var p = P("ab");
-            var ed = Editor(place switch
-            {
-                "plain" or "indented" or "list" => [p],
-                "inline" => [Host(p)],
-                _ => [P(""), Table(place, p), P("")],
-            });
-            if (place != "plain") p.Indent = 30;
-            if (place == "indented") p.MarginRight = 40;
-            if (place is "list" or "nested") (p.ListType, p.ListLevel) = (ListKind.Bullet, 1);
-            if (view != "continuous") ed.PageSize = RichEditorPageSize.A4;
-            if (view != "continuous") ed.ViewMode = RichEditorViewMode.Page;
-            ed.ShowPageBoundaries = view == "pages";
+            var ed = EditorWith(p, place, view);
             using var h = InteractionHost.Create(ed, width: 1000);
 
             Select(ed, p, 0, p, 0);
@@ -124,6 +113,53 @@ public class TabStopApiTests
             var extent = ed.GetCaretTextExtent()!.Value;
             Assert.Equal((view, Math.Round(left, 2), Math.Round(right, 2)), (view, Math.Round(extent.Left, 2), Math.Round(extent.Left + extent.Width, 2)));
         }
+    }
+
+    // The default stops are drawn from the column's edge on: from Left they would be off by the indent.
+    [AvaloniaTheory]
+    [InlineData("plain")]
+    [InlineData("indented")]
+    [InlineData("list")]
+    [InlineData("cell")]
+    [InlineData("merged")]
+    [InlineData("nested")]
+    [InlineData("inline")]
+    [InlineData("inline in cell")]
+    public void GetCaretTextExtent_ColumnLeft_IsWhereTheDefaultStopsCountFrom(string place)
+    {
+        foreach (string view in new[] { "continuous", "paper", "pages" })
+        {
+            var p = P("ab\tc", L(5)); // a stop already passed: the tab goes to a default one
+            var ed = EditorWith(p, place, view);
+            ed.Document!.DefaultTabStop = 70;
+            using var h = InteractionHost.Create(ed, width: 1000);
+            double CaretAt(int offset)
+            {
+                Select(ed, p, offset, p, offset);
+                h.Render();
+                return ed.MapDocToView(ed._lastCaretPoint).X;
+            }
+
+            double tab = CaretAt(2), column = ed.GetCaretTextExtent()!.Value.ColumnLeft;
+            Assert.Equal((view, Math.Round(column + 70 * (Math.Floor((tab - column) / 70) + 1), 2)), (view, Math.Round(CaretAt(3), 2)));
+        }
+    }
+
+    private static RichEditor EditorWith(Paragraph p, string place, string view)
+    {
+        var ed = Editor(place switch
+        {
+            "plain" or "indented" or "list" => [p],
+            "inline" => [Host(p)],
+            _ => [P(""), Table(place, p), P("")],
+        });
+        if (place != "plain") p.Indent = 30;
+        if (place == "indented") p.MarginRight = 40;
+        if (place is "list" or "nested") (p.ListType, p.ListLevel) = (ListKind.Bullet, 1);
+        if (view != "continuous") ed.PageSize = RichEditorPageSize.A4;
+        if (view != "continuous") ed.ViewMode = RichEditorViewMode.Page;
+        ed.ShowPageBoundaries = view == "pages";
+        return ed;
     }
 
     private static Paragraph Host(Paragraph inside)
