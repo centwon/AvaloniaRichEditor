@@ -243,6 +243,20 @@ public partial class RichEditor
     internal double PaperContentWidth => PaperWidth - PagePadLeft - PagePadRight;
     internal double PaperContentHeight => PaperHeight - PagePadTop - PagePadBottom;
 
+    // The layout has room of its own beside the text, which keeps it off the edges of a view without paper: 10 before it
+    // (ParaLeft, a table's left edge) and 20 after it (ParagraphWrapWidth). A page has its margins for that, and the two
+    // added up (#147): so on paper the layout is that much wider than the room between the margins, and drawn 10 farther
+    // left. In document space the text starts at 10 on paper as elsewhere.
+    private const double DocContentLeft = 10;
+    internal double PaperLayoutWidth => PaperContentWidth + DocContentLeft + 20;
+    // What starts at DocContentLeft and is no text — a table, a picture, a divider — goes to the margin on paper too, and 10
+    // farther than the text elsewhere.
+    internal double BlockRoom => IsPaged ? PaperContentWidth : Bounds.Width - 20;
+    // On paper a quote's bar stands 10 out into the page's margin: a page is drawn from there on, from the paper's left edge,
+    // and the bar goes no farther than that edge (MinBarX, in document space).
+    private double PageClipLeft => Math.Max(0, PagePadLeft - DocContentLeft);
+    private double MinBarX => PagedChrome || _onPaper ? DocContentLeft - PagePadLeft : 0;
+
     /// <summary>The current paper's pixel size at 96 DPI (width × height), accounting for
     /// <see cref="PageOrientation"/>. <see cref="RichEditorPageSize.Continuous"/> reports its A4 print
     /// fallback. Useful for host fit-to-width and print math.</summary>
@@ -325,18 +339,18 @@ public partial class RichEditor
     private PageList? _pageBreaks;
 
     internal PageList EnsurePageBreaks()
-        => _pageBreaks ??= ComputePageBreaks(PaperContentWidth, PaperContentHeight);
+        => _pageBreaks ??= ComputePageBreaks(PaperLayoutWidth, PaperContentHeight);
 
     // The wrap width every walker (render, measure, the three hit-tests, BlockAtY) must use, so
-    // pagination and geometry can never disagree. A concrete paper fixes it to the paper's content
+    // pagination and geometry can never disagree. A concrete paper fixes it to the paper's layout
     // width (with or without page chrome); Continuous reflows to the control width.
-    internal double ContentLayoutWidth => IsPaged ? PaperContentWidth : Bounds.Width;
+    internal double ContentLayoutWidth => IsPaged ? PaperLayoutWidth : Bounds.Width;
 
     // Left edge of the fixed-width text column when paged without page chrome: centered in the control.
-    private double NoChromeColX => Math.Max(0, (Bounds.Width - PaperContentWidth) / 2);
+    private double NoChromeColX => Math.Max(0, (Bounds.Width - PaperLayoutWidth) / 2);
 
     private double PageDeskX => Math.Max(0, (Bounds.Width - PaperWidth) / 2);
-    private double PageContentOffsetX => PageDeskX + PagePadLeft;
+    private double PageContentOffsetX => PageDeskX + PagePadLeft - DocContentLeft;
     private Rect PageRectView(int i) => new(PageDeskX, PageGap + i * (PaperHeight + PageGap), PaperWidth, PaperHeight);
     internal double ContentTopView(int i) => PageGap + i * (PaperHeight + PageGap) + PagePadTop;
 
@@ -364,7 +378,7 @@ public partial class RichEditor
     /// <see cref="PageSize"/> (Continuous falls back to A4). Independent of <see cref="ShowPageBoundaries"/> —
     /// printing always paginates, even from the continuous layout.</summary>
     public int GetPrintPageCount()
-        => ComputePageBreaks(PaperContentWidth, PaperContentHeight).Count;
+        => ComputePageBreaks(PaperLayoutWidth, PaperContentHeight).Count;
 
     /// <summary>Renders one page to a bitmap at the given DPI (96 = screen preview, 300 = print
     /// quality; a 300-DPI A4 page is ≈2480×3508 px / ~35 MB, so render and dispose page by page).
@@ -374,7 +388,7 @@ public partial class RichEditor
     {
         if (!double.IsFinite(dpi) || dpi <= 0)
             throw new ArgumentOutOfRangeException(nameof(dpi), dpi, "dpi must be a positive finite number.");
-        double paperW = PaperWidth, paperH = PaperHeight, contentW = PaperContentWidth, contentH = PaperContentHeight;
+        double paperW = PaperWidth, paperH = PaperHeight, contentW = PaperLayoutWidth, contentH = PaperContentHeight;
         var breaks = ComputePageBreaks(contentW, contentH);
         if (pageIndex < 0 || pageIndex >= breaks.Count)
             throw new ArgumentOutOfRangeException(nameof(pageIndex), pageIndex, $"document has {breaks.Count} page(s)");
@@ -396,7 +410,7 @@ public partial class RichEditor
     // vector PDF page (PrintPageVisual) draw exactly this.
     internal void DrawPrintPage(Avalonia.Media.DrawingContext ctx, int pageIndex, IReadOnlyList<double> breaks)
     {
-        double paperW = PaperWidth, paperH = PaperHeight, contentW = PaperContentWidth, contentH = PaperContentHeight;
+        double paperW = PaperWidth, paperH = PaperHeight, contentW = PaperLayoutWidth, contentH = PaperContentHeight;
         ctx.FillRectangle(Avalonia.Media.Brushes.White, new Rect(0, 0, paperW, paperH));
         if (Document != null)
         {
@@ -404,7 +418,7 @@ public partial class RichEditor
             double sliceBottom = pageIndex + 1 < breaks.Count ? breaks[pageIndex + 1] : double.PositiveInfinity;
             double pageEnd = breaks is PageList pages ? pages.EndOf(pageIndex) : sliceBottom;
             // Same slice clip rule as the page-view render: end the clip where the slice ends.
-            var clip = new Rect(PagePadLeft, PagePadTop, paperW - PagePadLeft,
+            var clip = new Rect(PageClipLeft, PagePadTop, paperW - PageClipLeft,
                 Math.Min(contentH, pageEnd - sliceTop));
             // Print resolution for pictures on the page (the bitmap page, the vector PDF, the print dialog) —
             // the screen's scale would print them at screen sharpness.
@@ -417,10 +431,10 @@ public partial class RichEditor
             try
             {
                 using (ctx.PushClip(clip))
-                using (ctx.PushTransform(Avalonia.Matrix.CreateTranslation(PagePadLeft, PagePadTop - sliceTop)))
+                using (ctx.PushTransform(Avalonia.Matrix.CreateTranslation(PagePadLeft - DocContentLeft, PagePadTop - sliceTop)))
                     DrawDocumentBlocks(ctx, contentW, sliceTop, sliceBottom, chrome: false, pageEnd: pageEnd);
-                using (ctx.PushClip(new Rect(PagePadLeft, PagePadTop, paperW - PagePadLeft, paperH - PagePadTop)))
-                using (ctx.PushTransform(Avalonia.Matrix.CreateTranslation(PagePadLeft, PagePadTop - sliceTop)))
+                using (ctx.PushClip(new Rect(PageClipLeft, PagePadTop, paperW - PageClipLeft, paperH - PagePadTop)))
+                using (ctx.PushTransform(Avalonia.Matrix.CreateTranslation(PagePadLeft - DocContentLeft, PagePadTop - sliceTop)))
                     FlushPageBottomLines(ctx);
             }
             finally { _imagePixelScale = screenScale; _onPaper = false; if (ownImages) EndPrint(); }
@@ -468,7 +482,7 @@ public partial class RichEditor
     // The vector path: each page drawn by DrawPrintPage onto a Skia PDF page, in points.
     internal byte[] RenderVectorPdf()
     {
-        var breaks = ComputePageBreaks(PaperContentWidth, PaperContentHeight);
+        var breaks = ComputePageBreaks(PaperLayoutWidth, PaperContentHeight);
         using var ms = new System.IO.MemoryStream();
         // Opaque pictures as JPEG: Skia's default keeps them without loss, and six photos of 12 MB made a PDF of 65 MB.
         var options = SkiaSharp.SKDocumentPdfMetadata.Default;

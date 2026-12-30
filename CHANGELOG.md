@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+> ⚠️ **Behaviour change — check this when you upgrade:**
+> - **On a page the lines are up to 30 px longer, and start 10 px farther left.** In page view, in print and in PDF the text
+>   now goes from the page's left margin to its right one (see *Fixed*). Lines break in other places than before, so a long
+>   document may end on another page. A document whose margins were made smaller to make up for it should get its real
+>   margins back. The continuous view is unchanged.
+
 ### Added
 
 - **`RichEditor.InsertJson(string)`** puts a document in the library's JSON format in at the caret, in place of the
@@ -20,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The text of a page fills the room between its margins**, in page view, in print and in PDF. The space that keeps the text
+  off the edges of the continuous view, 10 px before it and 20 px after it, came on top of the page's margins, so an RTF file
+  broke its lines earlier than it was written. Dividers, new tables and pictures go from margin to margin too, and a quote's
+  bar stands in the margin beside its text. (#147)
 - **The last paragraph of an RTF file keeps its format when the file ends inside it.** A file may end with the last
   line still in the group that gave it its tab stops, alignment and indent, and with no `\par` after it
   (`{\pard\tx1440 a\tab b\par c\tab d}}`): the line came in without them. Word reads such a line the same way, but the

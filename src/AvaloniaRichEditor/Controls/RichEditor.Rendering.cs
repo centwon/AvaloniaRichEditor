@@ -89,7 +89,7 @@ public partial class RichEditor
                 // Every edit funnels through InvalidateMeasure (NotifyStatus), so recomputing the page
                 // breaks here keeps them fresh for render and hit-testing without extra invalidation.
                 // Recording the block map here enables O(log N) hover/click hit-testing in page view too.
-                _pageBreaks = ComputePageBreaksCore(PaperContentWidth, PaperContentHeight, recordBlockMap: true);
+                _pageBreaks = ComputePageBreaksCore(PaperLayoutWidth, PaperContentHeight, recordBlockMap: true);
                 double pw = noWidth ? PaperWidth + 2 * PageGap : Math.Max(availableSize.Width, PaperWidth);
                 _measuredHeight = Math.Max(MinHeight, PageGap + _pageBreaks.Count * (PaperHeight + PageGap));
                 return new Size(pw, _measuredHeight);
@@ -99,7 +99,7 @@ public partial class RichEditor
                 // Paged without chrome: a fixed-width column flowing continuously, centered in any extra
                 // width, with NoChromePageGap whitespace injected between pages. The control is at least the
                 // column wide, so a narrow viewport scrolls horizontally.
-                double cw = PaperContentWidth;
+                double cw = PaperLayoutWidth;
                 _pageBreaks = ComputePageBreaks(cw, PaperContentHeight);
                 double contentH = MeasureContentHeight(cw) + (_pageBreaks.Count - 1) * NoChromePageGap + _pageBreaks.OverhangBefore(_pageBreaks.Count - 1);
                 _measuredHeight = Math.Max(MinHeight, FiniteExtent(contentH));
@@ -276,26 +276,26 @@ public partial class RichEditor
                 if (i > 0) // dashed separator centered in the gap above this page
                 {
                     double sepY = viewTop - NoChromePageGap / 2;
-                    context.DrawLine(PageBreakPen, new Point(NoChromeColX, sepY), new Point(NoChromeColX + PaperContentWidth, sepY));
+                    context.DrawLine(PageBreakPen, new Point(NoChromeColX, sepY), new Point(NoChromeColX + PaperLayoutWidth, sepY));
                 }
-                using (context.PushClip(new Rect(NoChromeColX, viewTop, PaperWidth - PagePadLeft, clipH)))
+                using (context.PushClip(new Rect(NoChromeColX, viewTop, PaperWidth - PagePadLeft + DocContentLeft, clipH)))
                 using (context.PushTransform(Matrix.CreateTranslation(NoChromeColX, viewTop - sliceTop)))
                 {
-                    var (cp, ch, bcr) = DrawDocumentBlocks(context, PaperContentWidth, sliceTop, sliceBottom, pageEnd: breaks.EndOf(i));
+                    var (cp, ch, bcr) = DrawDocumentBlocks(context, PaperLayoutWidth, sliceTop, sliceBottom, pageEnd: breaks.EndOf(i));
                     if (cp != null) { caretPoint = cp; caretHeight = ch; }
                     if (bcr != null) blockCaretRect = bcr;
                 }
-                using (context.PushClip(new Rect(NoChromeColX, viewTop, PaperWidth - PagePadLeft, clipH + NoChromePageGap / 2)))
+                using (context.PushClip(new Rect(NoChromeColX, viewTop, PaperWidth - PagePadLeft + DocContentLeft, clipH + NoChromePageGap / 2)))
                 using (context.PushTransform(Matrix.CreateTranslation(NoChromeColX, viewTop - sliceTop)))
                     FlushPageBottomLines(context);
                 // No paper to bound it here: the page's own column, widened into half the gap on each side.
                 using (context.PushClip(new Rect(NoChromeColX - 4, viewTop - NoChromePageGap / 2,
-                                                 PaperContentWidth + 8, clipH + NoChromePageGap)))
+                                                 PaperLayoutWidth + 8, clipH + NoChromePageGap)))
                 using (context.PushTransform(Matrix.CreateTranslation(NoChromeColX, viewTop - sliceTop)))
                     FlushPictureChrome(context);
             }
             if (caretPoint == null && blockCaretRect == null)
-                ResolveOffscreenCaret(context, PaperContentWidth, ref caretPoint, ref caretHeight, ref blockCaretRect);
+                ResolveOffscreenCaret(context, PaperLayoutWidth, ref caretPoint, ref caretHeight, ref blockCaretRect);
         }
         else
         {
@@ -324,12 +324,13 @@ public partial class RichEditor
                 // the bottom, and the next page's first lines would otherwise render into it,
                 // sliced mid-glyph at the box edge. (An oversized atom keeps the full box: Min.)
                 // To the edge of the paper: a table a little wider than the text, as Word's are, lost its right border at the margin.
-                var clip = new Rect(contentBox.X, contentBox.Y, paper.Right - contentBox.X,
+                // To the left as far as a quote's bar stands out of the text.
+                var clip = new Rect(paper.X + PageClipLeft, contentBox.Y, paper.Width - PageClipLeft,
                     Math.Min(contentBox.Height, breaks.EndOf(i) - sliceTop));
                 using (context.PushClip(clip))
                 using (context.PushTransform(Matrix.CreateTranslation(dx, contentBox.Y - sliceTop)))
                 {
-                    var (cp, ch, bcr) = DrawDocumentBlocks(context, PaperContentWidth, sliceTop, sliceBottom, pageEnd: breaks.EndOf(i));
+                    var (cp, ch, bcr) = DrawDocumentBlocks(context, PaperLayoutWidth, sliceTop, sliceBottom, pageEnd: breaks.EndOf(i));
                     if (cp != null) { caretPoint = cp; caretHeight = ch; }
                     if (bcr != null) blockCaretRect = bcr;
                 }
@@ -345,7 +346,7 @@ public partial class RichEditor
                     FlushPictureChrome(context);
             }
             if (caretPoint == null && blockCaretRect == null)
-                ResolveOffscreenCaret(context, PaperContentWidth, ref caretPoint, ref caretHeight, ref blockCaretRect);
+                ResolveOffscreenCaret(context, PaperLayoutWidth, ref caretPoint, ref caretHeight, ref blockCaretRect);
         }
 
         PlaceCaretAndBringIntoView(context, caretPoint, caretHeight, blockCaretRect);
@@ -786,7 +787,7 @@ public partial class RichEditor
                 {
                     // An empty line inside a quote (or a shaded run of paragraphs) keeps the bar and the fill —
                     // returning before them broke the quote bar at every blank line.
-                    DrawParagraphDecor(context, paragraph, px, yOffset, ParagraphWrapWidth(paragraph, maxWidth), beHeight, 0);
+                    DrawParagraphDecor(context, paragraph, px, yOffset, ParagraphWrapWidth(paragraph, maxWidth), beHeight, MinBarX);
                     if (paragraph.ListType != ListKind.None)
                         DrawListMarker(context, paragraph, numbering.Next(paragraph), px,
                             EmptyItemBaseline(paragraph, ParagraphWrapWidth(paragraph, maxWidth), yOffset));
@@ -848,7 +849,7 @@ public partial class RichEditor
                     }
                 }
 
-                DrawParagraphDecor(context, paragraph, px, yOffset, pWidth, layout.Height, 0);
+                DrawParagraphDecor(context, paragraph, px, yOffset, pWidth, layout.Height, MinBarX);
 
                 if (selectedParagraphs != null && selectedParagraphs.TryGetValue(paragraph, out var hl))
                     DrawSelectionHighlight(context, layout, hl.From, hl.To, px, yOffset);
@@ -939,7 +940,7 @@ public partial class RichEditor
                 if (yOffset + beHeight >= visTop && yOffset <= visBottom && !OnOtherPage(yOffset, yOffset + beHeight))
                 {
                     double y = yOffset + beHeight / 2; // beHeight == DividerHeight, from BlockExtent
-                    context.DrawLine(GrayBorderPen, new Point(listIndent, y), new Point(Math.Max(listIndent + 1, maxWidth - 10), y));
+                    context.DrawLine(GrayBorderPen, new Point(listIndent, y), new Point(Math.Max(listIndent + 1, maxWidth - (IsPaged || _onPaper ? 20 : 10)), y));
                 }
                 yOffset += beHeight + dv.MarginBottom;
             }

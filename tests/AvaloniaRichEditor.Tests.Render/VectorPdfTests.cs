@@ -182,7 +182,7 @@ public class VectorPdfTests
     {
         var ed = new RichEditor { DefaultFontFamily = Inter, PageSize = RichEditorPageSize.A4 };
         ed.LoadHtml("<p>" + string.Concat(Enumerable.Repeat("Justified text spreads to both margins over a couple of lines. ", 6)) + "</p>");
-        var breaks = (IReadOnlyList<double>)ed.ComputePageBreaks(ed.PaperContentWidth, ed.PaperContentHeight);
+        var breaks = (IReadOnlyList<double>)ed.ComputePageBreaks(ed.PaperLayoutWidth, ed.PaperContentHeight);
 
         const int W = 595, H = 842; // A4 in points
         using var surface = SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo(W, H, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Premul));
