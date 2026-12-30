@@ -213,6 +213,7 @@ internal sealed class RtfParser
             (_para.LineSpacing, _para.LineHeight, _slTwips, _slMult) = (f.Spacing, f.Height, f.SlTwips, f.SlMult);
             return;
         }
+        if (_para.Inlines.Count > 0 && OnlyClosingBracesFollow()) return;
         (_para.TextAlignment, _para.Indent, _para.Background) = (f.Align, f.Indent, f.Fill);
         (_para.LineSpacing, _para.LineHeight) = (f.Spacing, f.Height);
         (_para.MarginTop, _para.MarginBottom, _para.MarginRight) = (f.Top, f.Bottom, f.Right);
@@ -221,6 +222,21 @@ internal sealed class RtfParser
         (_slTwips, _slMult, _ilvl, _ls, _style, _tight) = (f.SlTwips, f.SlMult, f.Ilvl, f.Ls, f.Style, f.Tight);
         (_liTwips, _tabs) = (f.Li, f.Tabs);
         _listCarried = f.List != ListKind.None;
+    }
+
+    // A file may end inside its last paragraph, and that one in the group it began in ("{\pard\tx1440 a\par b}}", in files
+    // WPTools wrote: issue #132): the braces that close the file are not the end of its format, which Word takes them for.
+    // Asked at the '}' of a group; one answer holds for all the braces that were looked at, however many there are.
+    private int _closersTo; // from the brace asked about last up to here there are only closing braces and line ends …
+    private bool _closersEndFile; // … which close the file (a note: its group), or the input ends with them
+
+    private bool OnlyClosingBracesFollow()
+    {
+        if (_i < _closersTo) return _closersEndFile;
+        int open = _stack.Count;
+        for (_closersTo = _i + 1; open > 0 && _closersTo < _s.Length && _s[_closersTo] is '}' or '\r' or '\n'; _closersTo++)
+            if (_s[_closersTo] == '}') open--;
+        return _closersEndFile = open == 0 || _closersTo >= _s.Length;
     }
 
     // Tab stops (\tx), as the file has them: from the margin, while the model measures from the text start, which is known
