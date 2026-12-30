@@ -181,7 +181,7 @@ public class FormatAudit20261225Tests
     [InlineData(0, 3000, 6000)] // Control
     public void ATableSetIn_KeepsItsFirstColumn(int left, int a, int b)
     {
-        string def = $@"\trowd\trleft{left}\cellx{a}\cellx{b}";
+        string def = FormattableString.Invariant($@"\trowd\trleft{left}\cellx{a}\cellx{b}");
         var tb = Rtf(def + @"\pard\intbl a\cell b\cell\row" + def + @"\pard\intbl c\cell d\cell\row\pard\par").Blocks.OfType<TableBlock>().Single();
         Assert.Equal(new[] { 200.0, 200 }, tb.ColumnWidths);
         Assert.Equal((2, 2), (tb.Rows, tb.Columns));

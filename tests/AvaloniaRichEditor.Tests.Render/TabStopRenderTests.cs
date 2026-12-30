@@ -43,23 +43,29 @@ public class TabStopRenderTests
         if (!FontManager.Current.TryGetGlyphTypeface(new Typeface(arial), out var face) || face.FamilyName != "Arial") return; // not on this system
         var wrong = new List<string>();
         int rows = 0;
-        foreach (string row in File.ReadLines(Fixture()))
+        var before = CultureInfo.CurrentCulture;
+        try
         {
-            var f = row.Split(';');
-            string text = f[3].Replace('|', '\t').Replace('^', '\n');
-            var p = P(text, f[1].Split(',').Select(Stop).ToArray());
-            p.TextAlignment = f[2] switch { "c" => TextAlignment.Center, "r" => TextAlignment.Right, "j" => TextAlignment.Justify, _ => TextAlignment.Left };
-            using var l = Lay(p, double.Parse(f[0], CultureInfo.InvariantCulture), arial, 709 / 15.0);
-            var lines = l.TextLines.Where(x => text.Substring(x.FirstTextSourceIndex, x.Length).Any(c => !char.IsWhiteSpace(c))).ToList(); // Word's blank ones left no trace
-            foreach (string piece in f[4].Split(' '))
+            CultureInfo.CurrentCulture = CultureInfo.InvariantCulture; // a decimal stop goes by the system's decimal point; Word's here was "."
+            foreach (string row in File.ReadLines(Fixture()))
             {
-                var at = piece.Split(':').Select(x => double.Parse(x, CultureInfo.InvariantCulture)).ToArray();
-                int line = lines.FindIndex(x => x.FirstTextSourceIndex <= at[1] && at[1] < x.FirstTextSourceIndex + x.Length);
-                double x = lines[line].GetDistanceFromCharacterHit(new CharacterHit((int)at[1]));
-                if (line != (int)at[0] || Math.Abs(x - at[2]) > 3.6) { wrong.Add($"{row}\n   character {at[1]}: line {line} at {x:0.0}"); break; }
+                var f = row.Split(';');
+                string text = f[3].Replace('|', '\t').Replace('^', '\n');
+                var p = P(text, f[1].Split(',').Select(Stop).ToArray());
+                p.TextAlignment = f[2] switch { "c" => TextAlignment.Center, "r" => TextAlignment.Right, "j" => TextAlignment.Justify, _ => TextAlignment.Left };
+                using var l = Lay(p, double.Parse(f[0], CultureInfo.InvariantCulture), arial, 709 / 15.0);
+                var lines = l.TextLines.Where(x => text.Substring(x.FirstTextSourceIndex, x.Length).Any(c => !char.IsWhiteSpace(c))).ToList(); // Word's blank ones left no trace
+                foreach (string piece in f[4].Split(' '))
+                {
+                    var at = piece.Split(':').Select(x => double.Parse(x, CultureInfo.InvariantCulture)).ToArray();
+                    int line = lines.FindIndex(x => x.FirstTextSourceIndex <= at[1] && at[1] < x.FirstTextSourceIndex + x.Length);
+                    double x = lines[line].GetDistanceFromCharacterHit(new CharacterHit((int)at[1]));
+                    if (line != (int)at[0] || Math.Abs(x - at[2]) > 3.6) { wrong.Add($"{row}\n   character {at[1]}: line {line} at {x:0.0}"); break; }
+                }
+                rows++;
             }
-            rows++;
         }
+        finally { CultureInfo.CurrentCulture = before; }
         Assert.True(rows > 400);
         Assert.True(wrong.Count == 0, $"{wrong.Count} of {rows}:\n" + string.Join("\n", wrong.Take(10)));
     }
