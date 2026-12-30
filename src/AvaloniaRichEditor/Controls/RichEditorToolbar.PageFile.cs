@@ -224,21 +224,8 @@ public partial class RichEditorToolbar
         flyout.Content = panel;
         row.Children.Add(presets);
 
-        _marginBox = new Border
-        {
-            Child = row,
-            Background = Brushes.White,
-            BorderBrush = new SolidColorBrush(Color.Parse("#DCDCDC")),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(4),
-            Padding = new Thickness(6, 0),
-            Margin = new Thickness(2, 0),
-            MinHeight = 28,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
+        _marginBox = MenuBox(row, 6, presets, flyout);
         ToolTip.SetTip(_marginBox, Loc("MarginTip"));
-        Avalonia.Controls.Primitives.FlyoutBase.SetAttachedFlyout(_marginBox, flyout);
-        presets.Click += (_, _) => Avalonia.Controls.Primitives.FlyoutBase.ShowAttachedFlyout(_marginBox);
         return _marginBox;
     }
 

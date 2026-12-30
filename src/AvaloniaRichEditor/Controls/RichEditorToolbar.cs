@@ -918,23 +918,28 @@ public partial class RichEditorToolbar : UserControl
         row.Children.Add(presets);   // dropdown before the spinner
         row.Children.Add(steppers);
 
-        // Unify with the toolbar combos: same border colour, height and vertical centring.
-        var frame = new Border
+        return MenuBox(row, 6, presets, flyout);
+    }
+
+    // The bordered box round a control's parts, unified with the toolbar combos: same border colour, height and vertical
+    // centring. Its menu opens below the whole box (like a ComboBox), not anchored to the small ▾ button.
+    private static Border MenuBox(Control row, double padding, Button presets, Flyout flyout)
+    {
+        var box = new Border
         {
             Child = row,
             Background = Brushes.White,
             BorderBrush = new SolidColorBrush(Color.Parse("#DCDCDC")),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(4),
-            Padding = new Thickness(6, 0),
+            Padding = new Thickness(padding, 0),
             Margin = new Thickness(2, 0),
             MinHeight = 28,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        // Open the preset menu below the whole box (like a ComboBox), not anchored to the small ▾ button.
-        Avalonia.Controls.Primitives.FlyoutBase.SetAttachedFlyout(frame, flyout);
-        presets.Click += (_, _) => Avalonia.Controls.Primitives.FlyoutBase.ShowAttachedFlyout(frame);
-        return frame;
+        Avalonia.Controls.Primitives.FlyoutBase.SetAttachedFlyout(box, flyout);
+        presets.Click += (_, _) => Avalonia.Controls.Primitives.FlyoutBase.ShowAttachedFlyout(box);
+        return box;
     }
 
     // The percentage in the spacing box, rounded to a whole one; 100 when empty/unparsable. (Read by its digits alone,
@@ -1021,22 +1026,7 @@ public partial class RichEditorToolbar : UserControl
 
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         row.Children.Add(icon); row.Children.Add(preview); row.Children.Add(presets);
-        var box = new Border
-        {
-            Child = row,
-            Background = Brushes.White,
-            BorderBrush = new SolidColorBrush(Color.Parse("#DCDCDC")),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(4),
-            Padding = new Thickness(4, 0),
-            Margin = new Thickness(2, 0),
-            MinHeight = 28,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        // Open the menu below the whole box (like a ComboBox), not anchored to the small ▾ button.
-        Avalonia.Controls.Primitives.FlyoutBase.SetAttachedFlyout(box, flyout);
-        presets.Click += (_, _) => Avalonia.Controls.Primitives.FlyoutBase.ShowAttachedFlyout(box);
-        return (box, icon, preview);
+        return (MenuBox(row, 4, presets, flyout), icon, preview);
     }
 
     // ---------------- Target state -> toolbar ----------------

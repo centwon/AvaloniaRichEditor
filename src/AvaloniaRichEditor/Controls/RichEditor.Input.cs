@@ -2145,17 +2145,10 @@ public partial class RichEditor
     {
         if (Document == null) return null;
         double maxWidth = ContentLayoutWidth;
-        var (from, to, yOffset, _) = BlocksNear(y, maxWidth); // the block map (P3)
-        for (int bi = from; bi <= to; bi++)
-        {
-            var block = Document.Blocks[bi];
-            yOffset += TopGapOf(block);
-            double top = yOffset;
-            double h = BlockExtent(block, maxWidth, top, out _);
+        var (from, to, y0, _) = BlocksNear(y, maxWidth); // the block map (P3)
+        foreach (var (block, top, h, _) in WalkBlocks(from, to, y0, maxWidth))
             // Only image/table blocks are "entered" by Up/Down arrow navigation.
             if ((block is TableBlock || block is ImageBlock) && y >= top && y <= top + h) return block;
-            yOffset += h + block.MarginBottom;
-        }
         return null;
     }
 

@@ -91,6 +91,20 @@ public partial class RichEditor
         return (from, to, starts[from], true);
     }
 
+    // The top-level blocks from..to, the walk's y at the first of them being `y` (BlocksNear): each with its top and height,
+    // and a table's geometry.
+    private IEnumerable<(Block Block, double Top, double Height, TableLayout? Table)> WalkBlocks(int from, int to, double y, double maxWidth)
+    {
+        for (int bi = from; bi <= to; bi++)
+        {
+            var block = Document!.Blocks[bi];
+            double top = y + TopGapOf(block);
+            double h = BlockExtent(block, maxWidth, top, out var tl);
+            yield return (block, top, h, tl);
+            y = top + (h + block.MarginBottom);
+        }
+    }
+
     // The walk's y before `block`'s top gap, from the map; null when the map cannot be used or the block is not there.
     private double? BlockStartFromMap(Block block, double width, out int index)
     {
@@ -104,14 +118,9 @@ public partial class RichEditor
     {
         if (Document == null) return null;
         double maxWidth = ContentLayoutWidth;
-        var (from, to, yOffset, _) = BlocksNear(p.Y, maxWidth);
-        for (int bi = from; bi <= to; bi++)
+        var (from, to, y0, _) = BlocksNear(p.Y, maxWidth);
+        foreach (var (block, top, h, tl) in WalkBlocks(from, to, y0, maxWidth))
         {
-            var block = Document.Blocks[bi];
-            yOffset += TopGapOf(block);
-            double top = yOffset;
-            double h = BlockExtent(block, maxWidth, top, out var tl);
-            yOffset += h + block.MarginBottom;
             if (block is TableBlock tb && tl is { } t)
             {
                 foreach (var (r, c, rect) in t.AnchorRects)
@@ -399,14 +408,9 @@ public partial class RichEditor
     {
         if (Document == null) return null;
         double listIndent = 10, maxWidth = ContentLayoutWidth;
-        var (from, to, yOffset, _) = BlocksNear(p.Y, maxWidth);
-        for (int bi = from; bi <= to; bi++)
+        var (from, to, y0, _) = BlocksNear(p.Y, maxWidth);
+        foreach (var (block, top, h, tl) in WalkBlocks(from, to, y0, maxWidth))
         {
-            var block = Document.Blocks[bi];
-            yOffset += TopGapOf(block);
-            double top = yOffset;
-            double h = BlockExtent(block, maxWidth, top, out var tl);
-            yOffset += h + block.MarginBottom;
             if (block is TableBlock tb && tl is { } t)
             {
                 if (p.X >= 10 + tb.Indent && p.X <= 10 + tb.Indent + t.TableWidth && p.Y >= top && p.Y <= top + h) return tb;
@@ -494,14 +498,9 @@ public partial class RichEditor
         if (Document == null) return null;
         double maxWidth = ContentLayoutWidth;
         const double m = 4;
-        var (from, to, yOffset, _) = BlocksNear(p.Y, maxWidth);
-        for (int bi = from; bi <= to; bi++)
+        var (from, to, y0, _) = BlocksNear(p.Y, maxWidth);
+        foreach (var (block, top, _, tl) in WalkBlocks(from, to, y0, maxWidth))
         {
-            var block = Document.Blocks[bi];
-            yOffset += TopGapOf(block);
-            double top = yOffset;
-            double h = BlockExtent(block, maxWidth, top, out var tl);
-            yOffset += h + block.MarginBottom;
             if (block is TableBlock tb && tl is { } t)
             {
                 double left = 10 + tb.Indent, w = t.TableWidth, hh = t.TotalHeight;
@@ -802,7 +801,6 @@ public partial class RichEditor
     // candidate.
     private TextPointer? PositionFromPointIn(Point p, int from, int to, double y0)
     {
-        double yOffset = y0;
         double maxWidth = ContentLayoutWidth;
         double bestDistY = double.MaxValue;
         Paragraph? bestPara = null;
@@ -814,13 +812,8 @@ public partial class RichEditor
         double bestTop = 0;
         bool bestNeedsHit = false;
 
-        for (int bi = from; bi <= to; bi++)
+        foreach (var (block, top, h, tl) in WalkBlocks(from, to, y0, maxWidth))
         {
-            var block = Document!.Blocks[bi];
-            yOffset += TopGapOf(block);
-            double top = yOffset;
-            double h = BlockExtent(block, maxWidth, top, out var tl);
-            yOffset += h + block.MarginBottom;
             if (block is TableBlock tb && tl is { } t)
             {
                 foreach (var (r, c, rect) in t.AnchorRects)

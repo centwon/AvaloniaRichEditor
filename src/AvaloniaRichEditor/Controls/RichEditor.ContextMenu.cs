@@ -622,7 +622,7 @@ public partial class RichEditor
         items.Add(Mi(Loc("AltText"), () => { _ = EditImageAltTextAsync(img, null); }));
         // File ops: replace / save.
         items.Add(new Separator());
-        items.Add(Mi(Loc("ReplaceImage"), () => { _ = ReplaceImageAsync(img); }, icon: RichEditorIcon.ReplaceImage));
+        items.Add(Mi(Loc("ReplaceImage"), () => { _ = ReplaceImageAsync(img, null); }, icon: RichEditorIcon.ReplaceImage));
         items.Add(Mi(Loc("SaveImageAs"), () => { _ = SaveImageAsync(img); }, HasPicture(img), RichEditorIcon.SaveImageAs));
         // Delete
         items.Add(new Separator());
@@ -665,7 +665,7 @@ public partial class RichEditor
         items.Add(Mi(Loc("AltText"), () => { _ = EditImageAltTextAsync(null, img); }));
         // File ops: replace / save.
         items.Add(new Separator());
-        items.Add(Mi(Loc("ReplaceImage"), () => { _ = ReplaceInlineImageAsync(img); }, icon: RichEditorIcon.ReplaceImage));
+        items.Add(Mi(Loc("ReplaceImage"), () => { _ = ReplaceImageAsync(null, img); }, icon: RichEditorIcon.ReplaceImage));
         items.Add(Mi(Loc("SaveImageAs"), () => { _ = SaveBitmapAsync(img.RawBytes, img.RawBytes == null ? img.Image : null); }, HasPicture(img), RichEditorIcon.SaveImageAs));
         // Delete
         items.Add(new Separator());

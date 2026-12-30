@@ -644,6 +644,20 @@ namespace AvaloniaRichEditor.Formatters
             line.PendingSpace = false; // never carries across a block boundary
         }
 
+        private static Run StyledRun(string text, InheritedTextStyle style, string? linkUri) => new()
+        {
+            Text = text,
+            FontWeight = style.Weight,
+            FontStyle = style.Style,
+            FontSize = style.Size,
+            FontFamily = style.Family,
+            TextDecorations = RunDecorations.Make(style.Underline, style.Strike),
+            NavigateUri = linkUri,
+            Background = style.Background,
+            Foreground = !string.IsNullOrEmpty(linkUri) ? Brushes.Blue : style.Color,
+            Tag = style.Tag
+        };
+
         private static void WalkBlocks(HtmlNode node, FlowDocument flow, string? linkUri, InheritedTextStyle inh, OpenLine line)
         {
             // A whitespace-only #text between inline siblings is a WORD SEPARATOR, not layout padding:
@@ -662,23 +676,10 @@ namespace AvaloniaRichEditor.Formatters
             {
                 if (!line.PendingSpace) return;
                 line.PendingSpace = false;
-                var (inh, linkUri) = (line.SpaceStyle, line.SpaceLink); // as where it stands, not as what follows it
                 if (line.Current is { } p && p.Inlines.Count > 0 && p.Inlines[^1] is Run prev
                     && !string.IsNullOrEmpty(prev.Text)
                     && !EndsInSpace(prev.Text))
-                    p.Inlines.Add(new Run
-                    {
-                        Text = " ",
-                        FontWeight = inh.Weight,
-                        FontStyle = inh.Style,
-                        FontSize = inh.Size,
-                        FontFamily = inh.Family,
-                        TextDecorations = RunDecorations.Make(inh.Underline, inh.Strike),
-                        NavigateUri = linkUri,
-                        Background = inh.Background,
-                        Foreground = !string.IsNullOrEmpty(linkUri) ? Brushes.Blue : inh.Color,
-                        Tag = inh.Tag
-                    });
+                    p.Inlines.Add(StyledRun(" ", line.SpaceStyle, line.SpaceLink)); // as where it stands, not as what follows it
             }
 
             Paragraph NewLine() => new() { TextAlignment = inh.Align };
@@ -797,19 +798,7 @@ namespace AvaloniaRichEditor.Formatters
                     line.Current ??= NewLine();
                     // The break belongs to the text around it, and takes its formatting: plain, it cut that text into three runs,
                     // and the caret at the start of the line below read — and typed — at the default size.
-                    line.Current.Inlines.Add(new Run
-                    {
-                        Text = "\n",
-                        FontWeight = inh.Weight,
-                        FontStyle = inh.Style,
-                        FontSize = inh.Size,
-                        FontFamily = inh.Family,
-                        TextDecorations = RunDecorations.Make(inh.Underline, inh.Strike),
-                        NavigateUri = linkUri,
-                        Background = inh.Background,
-                        Foreground = hasLink ? Brushes.Blue : inh.Color,
-                        Tag = inh.Tag
-                    });
+                    line.Current.Inlines.Add(StyledRun("\n", inh, linkUri));
                 }
                 else if (name == "#text" && PreOf(child) == null && !IsPreservedText(child))
                 {
@@ -818,19 +807,7 @@ namespace AvaloniaRichEditor.Formatters
                     {
                         TakeSpace();
                         line.Current ??= NewLine();
-                        line.Current.Inlines.Add(new Run
-                        {
-                            Text = CollapseWhitespace(t),
-                            FontWeight = inh.Weight,
-                            FontStyle = inh.Style,
-                            FontSize = inh.Size,
-                            FontFamily = inh.Family,
-                            TextDecorations = RunDecorations.Make(inh.Underline, inh.Strike),
-                            NavigateUri = linkUri,
-                            Background = inh.Background,
-                            Foreground = hasLink ? Brushes.Blue : inh.Color,
-                            Tag = inh.Tag
-                        });
+                        line.Current.Inlines.Add(StyledRun(CollapseWhitespace(t), inh, linkUri));
                     }
                     else if (line.Current is { Inlines.Count: > 0 })
                     {
@@ -1967,12 +1944,14 @@ namespace AvaloniaRichEditor.Formatters
             bool cstrike = strike;
             var ctag = tag;
 
+            Run Styled(string t) => new() { Text = t, FontWeight = cw, FontStyle = cs, Foreground = cc, FontSize = sz, NavigateUri = cu, Background = cbg, FontFamily = cfam, TextDecorations = RunDecorations.Make(cunder, cstrike), Tag = ctag };
+
             string name = child.Name.ToLowerInvariant();
 
             if (name == "br")
             {
                 // With the formatting of the text around it (see WalkBlocks).
-                p.Inlines.Add(new Run { Text = "\n", FontWeight = cw, FontStyle = cs, Foreground = cc, FontSize = sz, NavigateUri = cu, Background = cbg, FontFamily = cfam, TextDecorations = RunDecorations.Make(cunder, cstrike), Tag = ctag });
+                p.Inlines.Add(Styled("\n"));
                 return;
             }
             // Nested lists are block-level (handled by ParseList) — don't fold their text inline.
@@ -2013,7 +1992,7 @@ namespace AvaloniaRichEditor.Formatters
                     // Verbatim: this is how the writer carries a tab (EmitInline), and what the element asks for.
                     text = PreText(child, pre, text.Replace("\r\n", "\n").Replace('\r', '\n'));
                     if (text.Length > 0)
-                        p.Inlines.Add(new Run { Text = text, FontWeight = cw, FontStyle = cs, Foreground = cc, FontSize = sz, NavigateUri = cu, Background = cbg, FontFamily = cfam, TextDecorations = RunDecorations.Make(cunder, cstrike), Tag = ctag });
+                        p.Inlines.Add(Styled(text));
                     return;
                 }
                 if (IsCollapsibleWhitespace(text))
@@ -2024,10 +2003,10 @@ namespace AvaloniaRichEditor.Formatters
                     // separator space so <span style="background-color:..."><b>a</b> <i>b</i></span> does
                     // not drop the span's formatting on the space and cut it in two (issue #114).
                     if (p.Inlines.Count > 0 && p.Inlines[^1] is Run last && last.Text != null && !EndsInSpace(last.Text))
-                        p.Inlines.Add(new Run { Text = CollapseWhitespace(text), FontWeight = cw, FontStyle = cs, Foreground = cc, FontSize = sz, NavigateUri = cu, Background = cbg, FontFamily = cfam, TextDecorations = RunDecorations.Make(cunder, cstrike), Tag = ctag });
+                        p.Inlines.Add(Styled(CollapseWhitespace(text)));
                     return;
                 }
-                p.Inlines.Add(new Run { Text = CollapseWhitespace(text), FontWeight = cw, FontStyle = cs, Foreground = cc, FontSize = sz, NavigateUri = cu, Background = cbg, FontFamily = cfam, TextDecorations = RunDecorations.Make(cunder, cstrike), Tag = ctag });
+                p.Inlines.Add(Styled(CollapseWhitespace(text)));
             }
             else if (name == "img")
             {
