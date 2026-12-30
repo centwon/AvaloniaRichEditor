@@ -137,6 +137,25 @@ public class TabStopTests
         Assert.Equal([100, 100, 200, 100, null], p.Select(x => x.TabStops.Count == 0 ? (double?)null : x.TabStops.Single().Position));
     }
 
+    // A file may end inside its last paragraph while that is still in the group that gave it its stops (files WPTools wrote,
+    // issue #132): the braces that close the file are not the end of the paragraph's format. Word takes them for it and
+    // shows that line without its stops, its alignment and its indent (Word 16, 2026-12-30).
+    [AvaloniaFact]
+    public void Rtf_TheLastParagraph_ClosedOnlyByTheFilesBraces_KeepsItsStops()
+    {
+        static string Read(string rtf) => string.Join(" | ", Paragraphs(RtfDocumentFormatter.Parse(rtf)).Select(p =>
+            $"{p.Text().Replace('\t', '>')} {p.TextAlignment} {p.Indent} [{string.Join(",", p.TabStops.Select(s => s.Position))}]"));
+        Assert.Equal("a>b Left 0 [96] | c>d Left 0 [96]", Read(@"{\rtf1\ansi{\pard\tx1440 a\tab b\par c\tab d}}"));
+        Assert.Equal("a>b Center 48 [48] | c>d Center 48 [48]", Read("{\\rtf1\\ansi{{\\pard\\qc\\li720\\tx1440 a\\tab b\\par {\\b c\\tab d}}\r\n}\r\n}\r\n\0"));
+        Assert.Equal("x Right 0 [192] | a Center 0 [96] | c Center 0 [96]", Read(@"{\rtf1\ansi\pard\qr\tx2880 x\par{\pard\qc\tx1440 a\par c}}"));
+        Assert.Equal("a Center 0 [96] | c Center 0 [96]", Read(@"{\rtf1\ansi{\pard\qc\tx1440 a\par c}")); // cut short
+        // Controls: a mark, text or a group after the paragraph's own group is where its format ended, as in Word.
+        Assert.Equal("a Center 0 [96] | c Left 0 []", Read(@"{\rtf1\ansi{\pard\qc\tx1440 a\par c}\par}"));
+        Assert.Equal("a Center 0 [96] | c e Left 0 []", Read(@"{\rtf1\ansi{\pard\qc\tx1440 a\par c} e}"));
+        Assert.Equal("a Center 0 [96] | c e Left 0 []", Read(@"{\rtf1\ansi{\pard\qc\tx1440 a\par c}{ e}}"));
+        Assert.Equal("A Center 0 [96] | B Left 0 []", Read(@"{\rtf1\ansi\pard{\pard\qc\tx1440 A\par}B}"));
+    }
+
     [AvaloniaFact]
     public void Rtf_InACell_AndNotFromAHeader()
     {

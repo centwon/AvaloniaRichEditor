@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The last paragraph of an RTF file keeps its format when the file ends inside it.** A file may end with the last
+  line still in the group that gave it its tab stops, alignment and indent, and with no `\par` after it
+  (`{\pard\tx1440 a\tab b\par c\tab d}}`): the line came in without them. Word reads such a line the same way, but the
+  text was written under that format and now keeps it. A mark, text or another group after the paragraph's own group
+  still ends its format there, as in Word. (#132)
+
 ## [1.5.0] - 2026-12-29
 
 This release adds tab stops, read from RTF and laid out as Word does, and three things hosts asked for: an event for
