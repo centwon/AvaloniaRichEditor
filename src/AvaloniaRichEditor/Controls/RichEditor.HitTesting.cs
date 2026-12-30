@@ -322,7 +322,7 @@ public partial class RichEditor
         for (int r = 0; r < rows; r++) rowY[r + 1] = rowY[r] + rowH[r];
 
         var anchors = new List<(int, int, Rect)>();
-        foreach (var (r, c, cell) in tb.LogicalCells())
+        foreach (var (r, c, _) in tb.LogicalCells())
         {
             var (cs, rs) = tb.SpanOf(r, c);
             int cEnd = Math.Min(c + cs, cols), rEnd = Math.Min(r + rs, rows);

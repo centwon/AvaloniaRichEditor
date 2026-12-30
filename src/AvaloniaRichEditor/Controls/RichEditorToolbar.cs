@@ -5,7 +5,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
-using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -462,12 +461,12 @@ public partial class RichEditorToolbar : UserControl
 
         // Lists / indent. Each is a combo-style box: [icon (toggles the list) | current marker | ▾ (picks
         // a specific bullet glyph •/◦/▪/– or number format 1./1)/a)/A)/i))], matching the line-spacing box.
-        var bullet = BuildListBox(RichEditorIcon.BulletList, Loc("BulletList"), () => Target?.ToggleBullet(), ListKind.Bullet,
+        var bullet = BuildListBox(RichEditorIcon.BulletList, Loc("BulletList"), () => Target?.ToggleBullet(),
             (ListMarkerStyle.Disc, "•"), (ListMarkerStyle.Circle, "◦"),
             (ListMarkerStyle.Square, "▪"), (ListMarkerStyle.Dash, "–"));
         _bulletBtn = bullet.Icon; _bulletPreview = bullet.Preview;
         Add(bullet.Box);
-        var number = BuildListBox(RichEditorIcon.NumberedList, Loc("NumberedList"), () => Target?.ToggleNumbering(), ListKind.Ordered,
+        var number = BuildListBox(RichEditorIcon.NumberedList, Loc("NumberedList"), () => Target?.ToggleNumbering(),
             (ListMarkerStyle.Decimal, "1."), (ListMarkerStyle.DecimalParen, "1)"),
             (ListMarkerStyle.LowerAlpha, "a)"), (ListMarkerStyle.UpperAlpha, "A)"),
             (ListMarkerStyle.LowerRoman, "i)"));
@@ -974,7 +973,7 @@ public partial class RichEditorToolbar : UserControl
     // menu)], matching the line-spacing box. Returns the box plus the icon button and preview label so
     // Sync can highlight the active state and show the caret paragraph's current marker.
     private (Control Box, Button Icon, TextBlock Preview) BuildListBox(
-        RichEditorIcon iconKind, string tip, Action toggle, ListKind kind,
+        RichEditorIcon iconKind, string tip, Action toggle,
         params (ListMarkerStyle Style, string Glyph)[] options)
     {
         var glyph = RichEditorIcons.TryCreate(iconKind) ?? ToolbarIcons.Create(iconKind);

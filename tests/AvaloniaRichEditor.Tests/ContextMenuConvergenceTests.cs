@@ -194,7 +194,7 @@ public class ContextMenuConvergenceTests
     {
         var (ed, tb) = TableEditor(nested: false);
         foreach (var (_, _, cell) in tb.LogicalCells()) cell.Background = Avalonia.Media.Brushes.Red;
-        ed.SelectCellAsBlock(tb, tb.Cells[0][1], false);
+        ed.SelectCellAsBlock(tb.Cells[0][1], false);
 
         void ClickNone(int r, int c)
         {

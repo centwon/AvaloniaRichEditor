@@ -165,7 +165,7 @@ public partial class RichEditor
         if (Document == null || IsReadOnly || !AllowImages || bytes.Length == 0 || NoCaret()) return;
         PushUndo();
         MoveCaretToInsertionPoint();
-        if (_caretPosition.Paragraph is not { } p) return;
+        if (_caretPosition.Paragraph == null) return;
         bytes = ImageInfo.Upright(bytes);
         var (w, h) = ImageInfo.GetPixelSize(bytes);
         if (w <= 0 || h <= 0) (w, h) = (80, 80);

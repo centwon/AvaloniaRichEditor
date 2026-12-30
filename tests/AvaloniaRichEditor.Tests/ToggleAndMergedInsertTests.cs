@@ -84,7 +84,7 @@ public class ToggleAndMergedInsertTests
         var cellPara = tb.Cells[0][0].Blocks.OfType<Paragraph>().First();
 
         var items = new List<Control>();
-        ed.AddTableStructureItems(items, tb, cellPara, false);
+        ed.AddTableStructureItems(items, tb, cellPara);
         var below = items.OfType<MenuItem>()
             .Single(m => (string?)m.Header == RichEditorLocalization.GetString("InsertRowBelow"));
         below.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));

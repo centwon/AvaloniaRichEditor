@@ -173,7 +173,7 @@ public partial class RichEditor
     {
         if (SelectWholeTable(tb)) return true;
         foreach (var (_, _, cell) in tb.LogicalCells())
-            return SelectCellAsBlock(tb, cell, wholeTable: true); // the first — and only — logical cell
+            return SelectCellAsBlock(cell, wholeTable: true); // the first — and only — logical cell
         return false;
     }
 
@@ -361,7 +361,7 @@ public partial class RichEditor
     {
         if (_caretPosition.Paragraph is not { } p || FindCell(p) is not { } loc) return false;
         var (ar, ac) = loc.tb.AnchorOf(loc.r, loc.c);
-        return SelectCellAsBlock(loc.tb, loc.tb.Cells[ar][ac]);
+        return SelectCellAsBlock(loc.tb.Cells[ar][ac]);
     }
 
     // Shift+arrow on a cell block (HWP): the anchor corner stays, the active corner — the selection end's cell —
@@ -378,7 +378,7 @@ public partial class RichEditor
         int nc = dc < 0 ? active.c - 1 : dc > 0 ? active.c + cs : active.c;
         if (nr < 0 || nc < 0 || nr >= tb.Rows || nc >= tb.Columns) return;
         (int r, int c) next = tb.AnchorOf(nr, nc);
-        if (next == anchor) { SelectCellAsBlock(tb, tb.Cells[anchor.r][anchor.c]); return; }
+        if (next == anchor) { SelectCellAsBlock(tb.Cells[anchor.r][anchor.c]); return; }
         if (CellEnds(tb.Cells[anchor.r][anchor.c]) is not { } from
             || CellEnds(tb.Cells[next.r][next.c]) is not { } to) return;
         SetSelection(from.first, to.last);
@@ -495,7 +495,7 @@ public partial class RichEditor
     // takes it as a 1×1 table, Shift+arrow grows it by cells; any caret move ends it. SelectCellContents is the
     // text counterpart (staged Ctrl+A) — the same range, as text. `wholeTable`: the cell is a one-cell table
     // selected whole (SelectWholeTableForCopy), so Copy/Cut/Delete take the table itself (SelectedWholeTable).
-    internal bool SelectCellAsBlock(TableBlock tb, TableCell cell, bool wholeTable = false)
+    internal bool SelectCellAsBlock(TableCell cell, bool wholeTable = false)
     {
         if (CellEnds(cell) is not { } e) return false;
         SetSelection(e.first, e.last);

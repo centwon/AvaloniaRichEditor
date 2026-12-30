@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -590,7 +589,7 @@ public partial class RichEditor
         if (cellTable != null)
         {
             var tableItems = new List<Control>();
-            AddTableStructureItems(tableItems, cellTable, _caretPosition.Paragraph, hasSelection);
+            AddTableStructureItems(tableItems, cellTable, _caretPosition.Paragraph);
             items.Add(new Separator());
             items.Add(SelectCellItem(_caretPosition.Paragraph)); // in reach while editing the cell, not only in the submenu
             items.Add(Sub(Loc("TableOps"), tableItems.ToArray()));
@@ -680,7 +679,7 @@ public partial class RichEditor
         items.Add(new Separator());
         items.Add(SelectCellItem(cell));
         items.Add(new Separator());
-        AddTableStructureItems(items, tb, cell, hasSelection);
+        AddTableStructureItems(items, tb, cell);
     }
 
     // The table-structure operations (row/column insert-delete, cell merge, margin, delete table).
@@ -720,7 +719,7 @@ public partial class RichEditor
         {
             if (loc is not { } lc) return;
             var (ar, ac) = lc.tb.AnchorOf(lc.r, lc.c);
-            SelectCellAsBlock(lc.tb, lc.tb.Cells[ar][ac]);
+            SelectCellAsBlock(lc.tb.Cells[ar][ac]);
         }, loc != null, gesture: RichEditorShortcuts.Gesture(RichEditorShortcutId.SelectCell));
     }
 
@@ -780,7 +779,7 @@ public partial class RichEditor
         return result;
     }
 
-    internal void AddTableStructureItems(List<Control> items, TableBlock tb, Paragraph? cell, bool hasSelection)
+    internal void AddTableStructureItems(List<Control> items, TableBlock tb, Paragraph? cell)
     {
         var loc = cell != null ? CellOf(tb, cell) : null;
         int r = loc?.r ?? -1;

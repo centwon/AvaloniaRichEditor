@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
 using AvaloniaRichEditor.Documents;
 
 namespace AvaloniaRichEditor.Controls;

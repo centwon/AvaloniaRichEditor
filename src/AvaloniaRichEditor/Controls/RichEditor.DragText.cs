@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
-using Avalonia.Input;
 using AvaloniaRichEditor.Documents;
 
 namespace AvaloniaRichEditor.Controls;
@@ -99,9 +98,9 @@ public partial class RichEditor
         if (wasActive) { Cursor = IbeamCursor; InvalidateVisual(); }
     }
 
-    internal bool CanDropText(TextPointer at, bool copy)
+    internal bool CanDropText(TextPointer at)
     {
-        if (Document == null || at.Paragraph is not { } targetPara) return false;
+        if (Document == null || at.Paragraph == null) return false;
         if (OrderedTextSelection() is not { } sel) return false;
         // Dropping inside (or on the boundary of) the selection itself is a no-op.
         if (sel.Start.CompareTo(at) <= 0 && at.CompareTo(sel.End) <= 0) return false;
@@ -115,7 +114,7 @@ public partial class RichEditor
 
     internal bool DropTextSelection(TextPointer at, bool copy)
     {
-        if (!CanDropText(at, copy) || OrderedTextSelection() is not { } sel) return false;
+        if (!CanDropText(at) || OrderedTextSelection() is not { } sel) return false;
         var s = sel.Start;
         var e = sel.End;
 

@@ -3,19 +3,13 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using Avalonia;
-using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Input.Platform;
-using Avalonia.Media.Imaging;
-using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Styling;
-using Avalonia.Threading;
 using AvaloniaRichEditor.Documents;
 
 namespace AvaloniaRichEditor.Controls;
 
-using System.Threading.Tasks;
 using System.Collections.Generic;
 
 // User input: pointer (caret placement, drag selection, resize handles, link clicks, block
