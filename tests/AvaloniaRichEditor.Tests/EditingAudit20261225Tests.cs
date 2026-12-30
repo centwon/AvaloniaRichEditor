@@ -573,7 +573,7 @@ public class EditingAudit20261225Tests
     {
         var t = new TableBlock(2, 2);
         using var h = Host(P(""), t, P(""));
-        Assert.True(h.Editor.SelectCellAsBlock(t, t.Cells[0][0]));
+        Assert.True(h.Editor.SelectCellAsBlock(t.Cells[0][0]));
         h.Editor.CutAsync().GetAwaiter().GetResult();
         Assert.False(h.Editor.CanUndo);
         Select(h, t.Cells[0][0].Para, 0, t.Cells[0][1].Para, 0); // Control: a whole row goes

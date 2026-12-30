@@ -202,8 +202,8 @@ public class CellBlockSelectionTests
     // ---- one cell as a block ------------------------------------------------
 
     // The "Select Cell" entry point (context menu, or a click while in cell mode).
-    private static void SelectCellAsBlock(RichEditor ed, TableBlock tb, TableCell cell)
-        => ed.SelectCellAsBlock(tb, cell, false);
+    private static void SelectCellAsBlock(RichEditor ed, TableCell cell)
+        => ed.SelectCellAsBlock(cell, false);
 
     // Selecting a single cell is a real one-cell block: the commands treat it as a unit.
     // SelectedCellRange used to return null for a single cell outright, so nothing could act on one.
@@ -212,7 +212,7 @@ public class CellBlockSelectionTests
     {
         var (ed, tb) = Grid(1, 2);
         var cell = tb.Cells[0][0];
-        SelectCellAsBlock(ed, tb, cell);
+        SelectCellAsBlock(ed, cell);
 
         ed.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Delete });
 
@@ -224,7 +224,7 @@ public class CellBlockSelectionTests
     public void ASingleSelectedCell_FormatsAsAUnit()
     {
         var (ed, tb) = Grid(1, 2);
-        SelectCellAsBlock(ed, tb, tb.Cells[0][0]);
+        SelectCellAsBlock(ed, tb.Cells[0][0]);
 
         ed.ToggleBold();
 
@@ -237,7 +237,7 @@ public class CellBlockSelectionTests
     public void AnArrowKey_EndsTheCellBlock()
     {
         var (ed, tb) = Grid(1, 2);
-        SelectCellAsBlock(ed, tb, tb.Cells[0][0]);
+        SelectCellAsBlock(ed, tb.Cells[0][0]);
 
         ed.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
         ed.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Delete });

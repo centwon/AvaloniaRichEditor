@@ -70,7 +70,7 @@ public class Release15BehaviourTests
     private static void Menu(RichEditor ed, TableBlock tb, int r, int c, string key)
     {
         var items = new List<Control>();
-        ed.AddTableStructureItems(items, tb, tb.Cells[r][c].Para, true);
+        ed.AddTableStructureItems(items, tb, tb.Cells[r][c].Para);
         var mi = items.OfType<MenuItem>().Single(m => (m.Header as string) == RichEditorLocalization.GetString(key));
         Assert.True(mi.IsEnabled);
         mi.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));

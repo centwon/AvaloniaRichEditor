@@ -232,28 +232,35 @@ public partial class RichEditor
         NotifyStatus(); // see ResetImageSize
     }
 
-    private async Task ReplaceImageAsync(ImageBlock img)
+    // The picture file the user picks, or null when none was.
+    private async Task<Avalonia.Platform.Storage.IStorageFile?> PickImageFileAsync(TopLevel top)
     {
-        var top = TopLevel.GetTopLevel(this);
-        if (top == null || IsReadOnly) return;
-        var doc = Document;
         var files = await top.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
         {
             Title = Loc("SelectImage"),
             AllowMultiple = false,
             FileTypeFilter = new[] { Avalonia.Platform.Storage.FilePickerFileTypes.ImageAll }
         });
-        if (files.Count == 0) return;
+        return files.Count > 0 ? files[0] : null;
+    }
+
+    // Exactly one of the two is non-null, as in EditImageAltTextAsync.
+    private async Task ReplaceImageAsync(ImageBlock? block, InlineImage? inline)
+    {
+        var top = TopLevel.GetTopLevel(this);
+        if (top == null || IsReadOnly) return;
+        var doc = Document;
+        if (await PickImageFileAsync(top) is not { } file) return;
         try
         {
-            await using var s = await files[0].OpenReadAsync();
+            await using var s = await file.OpenReadAsync();
             using var ms = new System.IO.MemoryStream();
             await s.CopyToAsync(ms);
             var bytes = ms.ToArray();
             using (ImageInfo.Decode(bytes)) { } // validate before committing — not kept (drawn from ImageDisplayCache)
             // The picker and the read can outlast a document swap or a switch to read-only.
             if (Document == null || !ReferenceEquals(Document, doc) || IsReadOnly) return;
-            ReplacePicture(img, null, bytes);
+            ReplacePicture(block, inline, bytes);
         }
         catch (Exception ex) { RichEditorDiagnostics.Report(ex); }
     }
@@ -420,32 +427,6 @@ public partial class RichEditor
         NotifyStatus(); // see ResetImageSize
     }
 
-    private async Task ReplaceInlineImageAsync(InlineImage img)
-    {
-        var top = TopLevel.GetTopLevel(this);
-        if (top == null || IsReadOnly) return;
-        var doc = Document;
-        var files = await top.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
-        {
-            Title = Loc("SelectImage"),
-            AllowMultiple = false,
-            FileTypeFilter = new[] { Avalonia.Platform.Storage.FilePickerFileTypes.ImageAll }
-        });
-        if (files.Count == 0) return;
-        try
-        {
-            await using var s = await files[0].OpenReadAsync();
-            using var ms = new System.IO.MemoryStream();
-            await s.CopyToAsync(ms);
-            var bytes = ms.ToArray();
-            using (ImageInfo.Decode(bytes)) { } // validate before committing — not kept (drawn from ImageDisplayCache)
-            // The picker and the read can outlast a document swap or a switch to read-only.
-            if (Document == null || !ReferenceEquals(Document, doc) || IsReadOnly) return;
-            ReplacePicture(null, img, bytes);
-        }
-        catch (Exception ex) { RichEditorDiagnostics.Report(ex); }
-    }
-
     /// <summary>Opens a file picker and inserts the chosen image at the caret.</summary>
     public async Task InsertImageFromFileAsync()
     {
@@ -453,16 +434,11 @@ public partial class RichEditor
         var top = TopLevel.GetTopLevel(this);
         if (top == null) return;
         var doc = Document;
-        var files = await top.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
-        {
-            Title = Loc("SelectImage"),
-            AllowMultiple = false,
-            FileTypeFilter = new[] { Avalonia.Platform.Storage.FilePickerFileTypes.ImageAll }
-        });
-        if (files.Count == 0 || !ReferenceEquals(Document, doc) || IsReadOnly || !AllowImages) return;
+        var file = await PickImageFileAsync(top);
+        if (file == null || !ReferenceEquals(Document, doc) || IsReadOnly || !AllowImages) return;
         try
         {
-            await using var s = await files[0].OpenReadAsync();
+            await using var s = await file.OpenReadAsync();
             using var ms = new System.IO.MemoryStream();
             await s.CopyToAsync(ms);
             if (!ReferenceEquals(Document, doc) || IsReadOnly || !AllowImages) return;

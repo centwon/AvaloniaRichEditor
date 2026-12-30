@@ -1,14 +1,9 @@
 ﻿using System;
-using System.Globalization;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Input.Platform;
-using Avalonia.Media.Imaging;
-using Avalonia.Interactivity;
 using Avalonia.Media;
-using Avalonia.Styling;
 using Avalonia.Threading;
 using AvaloniaRichEditor.Documents;
 
@@ -2464,7 +2459,7 @@ public partial class RichEditor : Control
     private void InsertBlocksAfterCaretBlock(System.Collections.Generic.IReadOnlyList<Block> blocks)
     {
         if (Document == null) return;
-        var (container, at) = BlockInsertTarget(blocks);
+        var (container, at) = BlockInsertTarget();
         var src = new List<Block>(blocks.Count);
         foreach (var b in blocks) if (b.Clone() is Block cl) src.Add(cl);
         TableNesting.Flatten(src, TableNesting.Max - TableNesting.DepthAt(_caretPosition.Paragraph));
@@ -2489,7 +2484,7 @@ public partial class RichEditor : Control
     // the caret's paragraph) when the caret is in a cell, otherwise the document's top-level list (after
     // the caret's top-level block). A pasted table nests in the cell (P4-2b) — it used to fall back to
     // top level from before nested tables rendered, landing after the whole outer table.
-    private (System.Collections.Generic.IList<Block> container, int at) BlockInsertTarget(System.Collections.Generic.IEnumerable<Block> blocks)
+    private (System.Collections.Generic.IList<Block> container, int at) BlockInsertTarget()
     {
         if (Document != null && _caretPosition.Paragraph?.Parent is TableCell tc)
         {

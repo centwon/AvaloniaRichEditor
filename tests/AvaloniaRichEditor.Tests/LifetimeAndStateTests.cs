@@ -79,7 +79,7 @@ public class LifetimeAndStateTests
         var tb = new TableBlock(2, 2);
         doc.Blocks.Add(tb);
         ed.Document = doc;
-        ed.SelectCellAsBlock(tb, tb.Cells[0][0], false);
+        ed.SelectCellAsBlock(tb.Cells[0][0], false);
         Assert.NotNull(ed._cellBlockMark);
 
         ed.Document = new FlowDocument();
