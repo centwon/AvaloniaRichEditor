@@ -1,1 +1,5 @@
 ﻿#nullable enable
+AvaloniaRichEditor.Controls.RichEditor.GetCaretTextExtent() -> (double ColumnLeft, double Left, double Width)?
+AvaloniaRichEditor.Controls.RichEditor.GetTabStops() -> System.Collections.Generic.IReadOnlyList<AvaloniaRichEditor.Documents.TabStop>!
+AvaloniaRichEditor.Controls.RichEditor.InsertJson(string! json) -> void
+AvaloniaRichEditor.Controls.RichEditor.SetTabStops(System.Collections.Generic.IReadOnlyList<AvaloniaRichEditor.Documents.TabStop>! stops) -> void

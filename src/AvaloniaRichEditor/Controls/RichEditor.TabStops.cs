@@ -26,6 +26,74 @@ namespace AvaloniaRichEditor.Controls;
 // to know nothing about it.
 public partial class RichEditor
 {
+    /// <summary>The tab stops (<see cref="Paragraph.TabStops"/>) of the paragraph the caret is in; empty when it has none.</summary>
+    public IReadOnlyList<TabStop> GetTabStops() => ParagraphToTabIn()?.TabStops ?? [];
+
+    // Before the first click there is no caret, and a command starts at the first paragraph (EnsureCaret). Said to have no
+    // stops, that one would lose those it has when a dialog hands back what it read.
+    private Paragraph? ParagraphToTabIn() => ReportedParagraph() ?? GetAllParagraphsInOrder().FirstOrDefault();
+
+    /// <summary>Sets the tab stops (<see cref="Paragraph.TabStops"/>) of every selected paragraph (the caret paragraph when
+    /// nothing is selected), in place of those it had. An empty list takes them away.</summary>
+    public void SetTabStops(IReadOnlyList<TabStop> stops)
+    {
+        var kept = TabStop.Normalize(stops);
+        ApplyToSelectedParagraphs(p => p.SharedTabStops = kept, p => p.TabStops.SequenceEqual(kept));
+    }
+
+    /// <summary>Where the lines of the paragraph the caret is in start (<c>Left</c>) and how wide they can be, in the
+    /// coordinates of this control: what a <see cref="TabStop.Position"/> counts from, and the room there is for one.
+    /// <c>ColumnLeft</c> is where they would start without the paragraph's indent and list marker: what the multiples of
+    /// <see cref="FlowDocument.DefaultTabStop"/> count from. <see langword="null"/> when there is no document.</summary>
+    /// <remarks>Worked out when called, from the size the control was last laid out with.</remarks>
+    public (double ColumnLeft, double Left, double Width)? GetCaretTextExtent()
+    {
+        if (ParagraphToTabIn() is not { } p) return null;
+        var (left, width) = TextExtent(p);
+        if (IsPaged) left += PagedContentLeftView;
+        return (left - DefaultStopsStart(p), left, width);
+    }
+
+    // The default stops count from the column's edge, this far left of the text start.
+    private static double DefaultStopsStart(Paragraph p) => ParaLeft(p) - 10;
+
+    // In document space, for a paragraph at any depth. The same sums as the render walks', without the heights.
+    private (double Left, double Width) TextExtent(Paragraph p)
+    {
+        if (p.Parent is not TableCell cell || FindCell(cell) is not { } at)
+            return (ParaLeft(p), ParagraphWrapWidth(p, ContentLayoutWidth));
+        var (left, width) = CellContent(at);
+        return (left + CellParaLeft(p), Math.Max(10, width - CellParaLeft(p)));
+    }
+
+    private (double Left, double Width) CellContent((TableBlock tb, int r, int c) at)
+    {
+        double start = 10 + at.tb.Indent;
+        if (at.tb.Parent is TableCell outer && FindCell(outer) is { } around) start = CellContent(around).Left;
+        else if (at.tb.Parent is InlineTable { Parent: Paragraph host } it)
+        {
+            var (left, width) = TextExtent(host);
+            foreach (var box in BuildTextLayout(host, width).HitTestTextRange(OffsetOfInline(host, it), 1))
+            {
+                start = left + box.X + InlineTablePad;
+                break;
+            }
+        }
+        var x = ColumnEdges(at.tb, start);
+        var (r, c) = at.tb.AnchorOf(at.r, at.c);
+        double right = x[Math.Min(c + at.tb.SpanOf(r, c).Item1, at.tb.Columns)];
+        return (x[c] + CellInset, Math.Max(10, right - x[c] - 2 * CellInset));
+    }
+
+    // Part of a line brings no paragraph format along, but its tabs are nothing without their stops: a line that was empty
+    // before `inserted` went into it takes them, unless it has its own.
+    private void TakeTabStops(Paragraph inserted, IReadOnlyList<TabStop>? stops)
+    {
+        if (stops is { Count: > 0 } && BuildPlain(inserted).Contains('\t')
+            && _caretPosition.Paragraph is { TabStops.Count: 0 } into && GetParagraphLength(into) == GetParagraphLength(inserted))
+            into.TabStops = stops;
+    }
+
     // One tab of a paragraph being laid out. The text source reads it, so it is filled in before the layout is built.
     private sealed class TabPlace
     {
@@ -135,7 +203,7 @@ public partial class RichEditor
             (_segs, _tabs, _p, _maxWidth) = (segs, tabs, p, maxWidth);
             _limit = maxWidth - 0.05; // text placed to END at the line's end must not be a rounding error too wide for it
             _interval = defaultInterval > 0 && double.IsFinite(defaultInterval) ? defaultInterval : DefaultTabInterval;
-            _gridStart = ParaLeft(p) - 10; // the default stops count from the column's edge, not from the text start
+            _gridStart = DefaultStopsStart(p);
             Text = string.Concat(segs.Select(s => s.Text ?? ObjChar.ToString()));
 
             // Shaped as in the layout to come, but on endless lines and with tabs of no width.
