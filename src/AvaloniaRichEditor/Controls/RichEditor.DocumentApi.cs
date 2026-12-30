@@ -245,18 +245,37 @@ public partial class RichEditor
     public void InsertHtml(string html)
     {
         if (Document == null || IsReadOnly || string.IsNullOrEmpty(html)) return;
-        // Inserting is subject to AllowImages/AllowTables (see AdaptToCapabilities); LoadHtml, which opens
-        // a document rather than inserting into one, is not.
-        var parsed = AdaptToCapabilities(
-            Formatters.HtmlDocumentFormatter.ParseHtml(html, AllowImages && AllowLocalFileImages, AllowImages && AllowRemoteImagesOnPaste, allowTempFileImages: false),
-            out bool emptied);
+        InsertDocument(Formatters.HtmlDocumentFormatter.ParseHtml(html, AllowImages && AllowLocalFileImages, AllowImages && AllowRemoteImagesOnPaste, allowTempFileImages: false),
+            fromWeb: true);
+    }
+
+    /// <summary>Inserts a document in the library's JSON format (see <see cref="ToJson"/>) at the caret position, in place of
+    /// the selection, as one undo step.</summary>
+    /// <remarks>A document of a single paragraph goes into the caret's line as text and leaves its paragraph format behind;
+    /// only its tab stops come along, when it has a tab and that line was empty and had no stops of its own.</remarks>
+    /// <exception cref="System.Text.Json.JsonException"><paramref name="json"/> is not a document in that format, as for
+    /// <see cref="LoadJson"/>. Nothing has changed then.</exception>
+    public void InsertJson(string json)
+    {
+        if (Document == null || IsReadOnly || string.IsNullOrEmpty(json)) return;
+        var incoming = Formatters.DocumentSerializer.DeserializeDocument(json);
+        EnsureCaret();
+        InsertDocument(incoming, fromWeb: false);
+    }
+
+    private void InsertDocument(FlowDocument incoming, bool fromWeb)
+    {
+        // Inserting is subject to AllowImages/AllowTables (see AdaptToCapabilities); LoadHtml and LoadJson, which open
+        // a document rather than inserting into one, are not.
+        var parsed = AdaptToCapabilities(incoming, out bool emptied);
         if (parsed.Blocks.Count == 0 || emptied) return;
         // One empty paragraph is nothing to put in the line the caret is in.
         if (parsed.Blocks is [Paragraph blank] && IsBlank(blank) && SelectionDeleteIsNoOp()) return;
         PushUndo();
         DismissBlockCaret();
         LetGoOfHeldObject();
-        InsertParsedDocument(FitWebTables(parsed));
+        InsertParsedDocument(fromWeb ? FitWebTables(parsed) : parsed);
+        if (parsed.Blocks is [Paragraph line]) TakeTabStops(line, line.TabStops);
         ResetCaretBlink(); // remeasure and report the caret, as a paste does
     }
 }

@@ -75,11 +75,7 @@ public partial class RichEditor  // doc comment lives on the primary declaration
             {
                 var pasted = (Paragraph)incoming.Blocks[0];
                 InsertInlines(pasted.Inlines);
-                // Part of a line brings no paragraph format along, but its tabs are nothing without their stops: a line that
-                // was empty takes them, unless it has its own.
-                if (_internalClipboardTabStops is { Count: > 0 } stops && BuildPlain(pasted).Contains('\t')
-                    && _caretPosition.Paragraph is { TabStops.Count: 0 } into && GetParagraphLength(into) == GetParagraphLength(pasted))
-                    into.TabStops = stops;
+                TakeTabStops(pasted, _internalClipboardTabStops);
             }
             ResetCaretBlink(); // caret sits at the end of the pasted content — scroll it into view
             return;

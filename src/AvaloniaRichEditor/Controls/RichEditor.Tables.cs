@@ -13,9 +13,11 @@ public partial class RichEditor
     // (Paragraph -> TableCell -> TableBlock, wired by UpdateParents at any nesting depth, inline
     // tables included). Was a full-document scan that recursed into every table and every inline
     // table on each call — and this runs per keystroke, per pointer move and per menu build.
-    internal static (TableBlock tb, int r, int c)? FindCell(Paragraph p)
+    internal static (TableBlock tb, int r, int c)? FindCell(Paragraph p) => p.Parent is TableCell cell ? FindCell(cell) : null;
+
+    private static (TableBlock tb, int r, int c)? FindCell(TableCell cell)
     {
-        if (p.Parent is not TableCell cell || cell.Parent is not TableBlock tb) return null;
+        if (cell.Parent is not TableBlock tb) return null;
         for (int r = 0; r < tb.Rows; r++)
             for (int c = 0; c < tb.Columns; c++)
                 if (ReferenceEquals(tb.Cells[r][c], cell)) return (tb, r, c);

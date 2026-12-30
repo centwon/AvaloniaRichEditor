@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`RichEditor.InsertJson(string)`** puts a document in the library's JSON format in at the caret, in place of the
+  selection and as one undo step — a host's text blocks, say. `AllowImages` and `AllowTables` hold for it, as for a paste,
+  and JSON that is not such a document throws `JsonException` and changes nothing. A single paragraph goes into the caret's
+  line as text; its tab stops come along when that line was empty and had none. (#132)
+- **`RichEditor.GetTabStops()` and `SetTabStops(...)`** read the tab stops of the caret's paragraph and set them on every
+  selected one, as one undo step: what an application's own tab stop dialog needs. (#132)
+- **`RichEditor.GetCaretTextExtent()`** tells where the text of the caret's paragraph starts and how wide its lines can be,
+  in the editor's coordinates, in a table cell and on a page too: what an application's own ruler needs. (#132)
+
 ### Fixed
 
 - **The last paragraph of an RTF file keeps its format when the file ends inside it.** A file may end with the last
