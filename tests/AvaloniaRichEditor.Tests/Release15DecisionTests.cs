@@ -636,7 +636,7 @@ public class Release15DecisionTests
     // ---- what RTF did not carry ------------------------------------------------------------------------------
 
     private static string Format(Paragraph p)
-        => $"{Text(p)} h{p.HeadingLevel} q{(p.IsQuote ? 1 : 0)} t{p.MarginTop} b{p.MarginBottom} r{p.MarginRight} i{p.Indent} {p.ListType} {p.TextAlignment}";
+        => FormattableString.Invariant($"{Text(p)} h{p.HeadingLevel} q{(p.IsQuote ? 1 : 0)} t{p.MarginTop} b{p.MarginBottom} r{p.MarginRight} i{p.Indent} {p.ListType} {p.TextAlignment}");
     private static string Formats(FlowDocument d) => string.Join("\n", Paragraphs(d).Select(Format));
 
     [AvaloniaFact]
@@ -740,7 +740,8 @@ public class Release15DecisionTests
         {
             doc = Again(doc);
             var tables = doc.Blocks.OfType<TableBlock>().ToList();
-            Assert.Equal((40.0, "60,0,33.4", "150,90"), (tables[0].Indent, string.Join(",", tables[0].RowHeights), string.Join(",", tables[0].ColumnWidths)));
+            Assert.Equal((40.0, "150,90"), (tables[0].Indent, string.Join(",", tables[0].ColumnWidths)));
+            Assert.Equal(new[] { 60, 0, 33.4 }, tables[0].RowHeights);
             Assert.Equal((2, 2), (tables[0].ColSpans[0][0], tables[0].RowSpans[1][0]));
             var nested = tables[0].Cells[1][1].Blocks.OfType<TableBlock>().Single();
             Assert.Equal((12.0, "0,44"), (nested.Indent, string.Join(",", nested.RowHeights)));
@@ -793,7 +794,7 @@ two h0 q0 t8 b0 r0 i0 None Center".ReplaceLineEndings("\n"), Formats(Rtf(@"\pard
     {
         const string Item = @"\pard\plain \ltrpar\s30\ql \fi-440\li1160\ri0\sa160\nowidctlpar\wrapdefault\faauto\ls2\adjustright\rin0\lin1160\itap0\contextualspace ";
         const string Body = @"\pard\plain \ltrpar\ql \li0\ri0\sa160 ";
-        string Gaps(string body) => string.Join(" ", Paragraphs(Rtf(body)).Select(p => $"{Text(p)}:{p.MarginTop:0.#}/{p.MarginBottom:0.#}"));
+        string Gaps(string body) => string.Join(" ", Paragraphs(Rtf(body)).Select(p => FormattableString.Invariant($"{Text(p)}:{p.MarginTop:0.#}/{p.MarginBottom:0.#}")));
         Assert.Equal("n:0/10.7 1:0/0 2:0/0 3:0/10.7 after:0/10.7", Gaps($@"{Body}n\par {Item}1\par 2\par {Item}3\par {Body}after\par"));
         // Of one style only, and only the side that says so.
         Assert.Equal("a:0/10.7 b:0/10.7", Gaps(@"\pard\s30\sa160\contextualspace a\par \pard\s31\sa160\contextualspace b\par"));

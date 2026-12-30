@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -306,7 +307,7 @@ public class Round35AuditTests
     [InlineData(1_000_000)]
     public void AListLevelFromAFile_IsBounded_AndExports(int level)
     {
-        var doc = DocumentSerializer.Deserialize("{\"Blocks\":[{\"Type\":\"Paragraph\",\"ListType\":\"Bullet\",\"ListLevel\":" + level + ",\"Inlines\":[{\"Text\":\"item\"}]}]}");
+        var doc = DocumentSerializer.Deserialize("{\"Blocks\":[{\"Type\":\"Paragraph\",\"ListType\":\"Bullet\",\"ListLevel\":" + level.ToString(CultureInfo.InvariantCulture) + ",\"Inlines\":[{\"Text\":\"item\"}]}]}");
         Assert.InRange(((Paragraph)doc.Blocks[0]).ListLevel, 0, 8);
         Assert.True(HtmlDocumentFormatter.ToHtml(doc).Length < 2000);
     }
