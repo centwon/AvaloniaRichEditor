@@ -32,14 +32,35 @@ public class PageMarginTests
     public void TheContentColumnFollowsTheMargins()
     {
         var ed = new RichEditor { ViewMode = RichEditorViewMode.Page, Document = A4Doc(), PageSize = RichEditorPageSize.A4 };
-        double before = ed.ContentLayoutWidth;
+        double before = ed.BlockRoom;
 
         ed.PageMargin = Wide;
 
         // A4 is 794 DIP (210 mm) wide. Default 15 mm a side = 56.7 DIP: 794 - 113 = 681 before.
         // 25 mm a side = 94.5 DIP: 794 - 189 = 605 after.
         Assert.Equal(794 - 2 * 15 * PageSetup.DipsPerMm, before, 0);
-        Assert.Equal(794 - 2 * 25 * PageSetup.DipsPerMm, ed.ContentLayoutWidth, 0);
+        Assert.Equal(794 - 2 * 25 * PageSetup.DipsPerMm, ed.BlockRoom, 0);
+    }
+
+    // The room for a line is all there is between the margins (#147). Without paper it keeps off the view's edges, as before.
+    [AvaloniaTheory]
+    [InlineData(RichEditorPageSize.A4, true)]
+    [InlineData(RichEditorPageSize.A4, false)]
+    [InlineData(RichEditorPageSize.Continuous, true)]
+    public void ALineIsAsWideAsTheRoomBetweenTheMargins(RichEditorPageSize size, bool paper)
+    {
+        var ed = new RichEditor { ViewMode = RichEditorViewMode.Page, Document = A4Doc(), PageSize = size, ShowPageBoundaries = paper, PageMargin = new(30, 20, 20, 20) };
+        ed.Measure(new Size(1000, 1200));
+        ed.Arrange(new Rect(0, 0, 1000, 1200));
+        double between = 794 - 50 * PageSetup.DipsPerMm;
+        var (_, left, width) = ed.GetCaretTextExtent()!.Value;
+        if (size == RichEditorPageSize.Continuous) { Assert.Equal((10, 970), (left, width)); return; }
+        Assert.Equal(between, width, 3);
+        Assert.Equal(paper ? (1000 - 794) / 2 + 30 * PageSetup.DipsPerMm : (1000 - (between + 30)) / 2 + 10, left, 3);
+        // A picture and a table have the same room.
+        Assert.Equal(between, ed.TableDrawRoom(new Point(500, 200)), 3);
+        ed.InsertTable(1, 4);
+        Assert.Equal(between, ed.Document!.Blocks.OfType<TableBlock>().Single().ColumnWidths.Sum(), 3);
     }
 
     [AvaloniaFact]

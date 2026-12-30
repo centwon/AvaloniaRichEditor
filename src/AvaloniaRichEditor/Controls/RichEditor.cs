@@ -2611,7 +2611,7 @@ public partial class RichEditor : Control
             avail = System.Math.Max(20, cellW - 10);
             minCol = 15;
         }
-        else { avail = Bounds.Width > 60 ? ContentLayoutWidth - 20 : 600; minCol = 40; }
+        else { avail = Bounds.Width > 60 ? BlockRoom : 600; minCol = 40; }
         double w = System.Math.Max(minCol, avail / cols);
         for (int c = 0; c < tb.ColumnWidths.Count; c++) tb.ColumnWidths[c] = w;
         InsertBlockAtCaret(tb);

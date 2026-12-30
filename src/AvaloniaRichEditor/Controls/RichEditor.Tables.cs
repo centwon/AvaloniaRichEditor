@@ -888,7 +888,7 @@ public partial class RichEditor
         double room = EnclosingCellInnerWidth(tb)
             ?? (Bounds.Width <= 60 && !IsPaged ? double.PositiveInfinity // not laid out yet
                 : tb.Parent is InlineTable { Parent: Paragraph host } ? ContentLayoutWidth - 20 - ParaLeft(host) - host.MarginRight
-                : ContentLayoutWidth - 20 - tb.Indent);
+                : BlockRoom - tb.Indent);
         double now = TableWidth(tb), limit = Math.Max(room, before);
         if (now <= limit) return;
         while (tb.ColumnWidths.Count < tb.Columns) tb.ColumnWidths.Add(100);

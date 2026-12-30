@@ -129,8 +129,8 @@ public class PaginationTests
             Assert.Equal(docY, back.Y, 3);
             Assert.Equal(30, back.X, 3);
         }
-        // X gains the paper margin (desk centering is 0 while unmeasured: Bounds is empty).
-        Assert.Equal(30 + ed.PagePadLeft, ed.MapDocToView(new Avalonia.Point(30, 0)).X, 3);
+        // X gains the paper margin, where the text stands that starts at 10 (desk centering is 0 while unmeasured: Bounds is empty).
+        Assert.Equal(30 - 10 + ed.PagePadLeft, ed.MapDocToView(new Avalonia.Point(30, 0)).X, 3);
     }
 
     [AvaloniaFact]
@@ -256,10 +256,10 @@ public class PaginationTests
     {
         var ed = EditorWith(EmptyPara(50));
         ed.PageSize = RichEditorPageSize.A4;
-        // Default margins are 15 mm = 56.7 DIP a side.
-        Assert.Equal(794 - 2 * 15 * PageSetup.DipsPerMm, ed.ContentLayoutWidth, 3);
+        // Default margins are 15 mm = 56.7 DIP a side; the layout's own 10 and 20 beside the text lie over them.
+        Assert.Equal(794 - 2 * 15 * PageSetup.DipsPerMm + 30, ed.ContentLayoutWidth, 3);
         ed.PageSize = RichEditorPageSize.Letter;
-        Assert.Equal(816 - 2 * 15 * PageSetup.DipsPerMm, ed.ContentLayoutWidth, 3);
+        Assert.Equal(816 - 2 * 15 * PageSetup.DipsPerMm + 30, ed.ContentLayoutWidth, 3);
         ed.PageSize = RichEditorPageSize.Continuous;
         Assert.Equal(0, ed.ContentLayoutWidth, 3);     // reflows to control width (0 unmeasured)
     }
@@ -286,7 +286,7 @@ public class PaginationTests
         var land = ed.GetPaperPixelSize();
         Assert.Equal(1123, land.Width, 3);   // dimensions swapped
         Assert.Equal(794, land.Height, 3);
-        Assert.Equal(1123 - 2 * 15 * PageSetup.DipsPerMm, ed.ContentLayoutWidth, 3); // wider content column
+        Assert.Equal(1123 - 2 * 15 * PageSetup.DipsPerMm + 30, ed.ContentLayoutWidth, 3); // wider content column
     }
 
     [AvaloniaFact]

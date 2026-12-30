@@ -16,7 +16,7 @@ public partial class RichEditor
     // Display size only — the bytes are intact, and the user can still resize it larger by hand.
     private (double w, double h) CapToContentWidth(double w, double h)
     {
-        double max = Bounds.Width > 60 ? ContentLayoutWidth - 20 : 0;
+        double max = Bounds.Width > 60 ? BlockRoom : 0;
         if (max > 0 && w > max) { h = w > 0 ? h * (max / w) : h; w = max; }
         return CapToPage(w, h);
     }

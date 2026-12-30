@@ -84,9 +84,9 @@ public class AutoForegroundOnPaperRenderTests
         var same = Editor(RichEditorViewMode.Continuous);
         same.UseLayoutRounding = false; // the paper's column is fractional (mm); rounding would miss it
         Screen(same);
-        double w = same.PaperContentWidth + 900 - same.ContentLayoutWidth;
+        double w = same.PaperLayoutWidth + 900 - same.ContentLayoutWidth;
         var before = Screen(same, w);
-        Assert.Equal(same.PaperContentWidth, same.ContentLayoutWidth, 3);
+        Assert.Equal(same.PaperLayoutWidth, same.ContentLayoutWidth, 3);
         Assert.Equal(0, Count(before, Blackish));
         using var printedSame = same.RenderPrintPage(0);
         Assert.True(Count(Pixels(printedSame), Blackish) > 100);

@@ -74,7 +74,7 @@ public class PrintedPicturesTests
     public void APrint_HoldsThePicturesOfTwoPagesAtMost_AndTheRepeatedOnes()
     {
         var (ed, logo, photos) = Album(6);
-        var breaks = ed.ComputePageBreaks(ed.PaperContentWidth, ed.PaperContentHeight);
+        var breaks = ed.ComputePageBreaks(ed.PaperLayoutWidth, ed.PaperContentHeight);
         Assert.True(breaks.Count >= 6, $"{breaks.Count} pages"); // Control: a page to a photo
 
         using var target = new SKBitmap(600, 850);

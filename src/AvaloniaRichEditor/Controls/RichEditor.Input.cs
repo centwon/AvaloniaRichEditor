@@ -101,7 +101,7 @@ public partial class RichEditor
     {
         var p = ClampToEditorBounds(view);
         var doc = MapViewToDoc(p);
-        double bottom = MeasureContentHeight(IsPaged ? PaperContentWidth : Bounds.Width);
+        double bottom = MeasureContentHeight(ContentLayoutWidth);
         return doc.Y <= bottom ? p : MapDocToView(new Point(doc.X, bottom));
     }
 
@@ -137,7 +137,7 @@ public partial class RichEditor
             for (int k = ac; k < ac + cs && k < loc.tb.ColumnWidths.Count; k++) w += loc.tb.ColumnWidths[k];
             return Math.Max(20, w - 10);
         }
-        return Bounds.Width > 60 || IsPaged ? Math.Max(20, ContentLayoutWidth - 20) : double.PositiveInfinity;
+        return Bounds.Width > 60 || IsPaged ? Math.Max(20, BlockRoom) : double.PositiveInfinity;
     }
 
     // The widths of a web table are those of the page it came from, and a browser narrows it to its window: pasted as it was, it
