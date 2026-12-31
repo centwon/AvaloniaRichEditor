@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`{\pard\tx1440 a\tab b\par c\tab d}}`): the line came in without them. Word reads such a line the same way, but the
   text was written under that format and now keeps it. A mark, text or another group after the paragraph's own group
   still ends its format there, as in Word. (#132)
+- **Scrolling to a large photo no longer stops for it.** A photo is decoded beside the painting before it comes into view; it
+  was decoded in the middle of the scroll, which a 12-megapixel one held up for four frames. A document with photos opens
+  sooner too.
 
 ## [1.5.0] - 2026-12-29
 

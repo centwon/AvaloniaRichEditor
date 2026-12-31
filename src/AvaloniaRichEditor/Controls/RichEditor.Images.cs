@@ -95,14 +95,20 @@ public partial class RichEditor
             context.DrawImage(bmp, rect);
     }
 
-    internal Avalonia.Media.Imaging.Bitmap? PictureToDraw(ImageBlock img, double w, double h)
-        => PictureToDraw(img.RawBytes, img.CachedBitmap, () => img.Image, w, h);
+    // The part of the document the screen shows, in the coordinates of the walk that is drawing. A paint draws more (see
+    // Render), and the pictures out there are left to be decoded beside it.
+    private double _viewTop = double.NegativeInfinity, _viewBottom = double.PositiveInfinity;
+    private bool OutOfView(double top, double height) => top + height <= _viewTop || top >= _viewBottom;
 
-    internal Avalonia.Media.Imaging.Bitmap? PictureToDraw(InlineImage img, double w, double h)
-        => PictureToDraw(img.RawBytes, img.CachedBitmap, () => img.Image, w, h);
+    // Null for a picture that does not decode, and for one out of view (ahead) that is not decoded yet.
+    internal Avalonia.Media.Imaging.Bitmap? PictureToDraw(ImageBlock img, double w, double h, bool ahead = false)
+        => PictureToDraw(img.RawBytes, img.CachedBitmap, () => img.Image, w, h, ahead);
+
+    internal Avalonia.Media.Imaging.Bitmap? PictureToDraw(InlineImage img, double w, double h, bool ahead = false)
+        => PictureToDraw(img.RawBytes, img.CachedBitmap, () => img.Image, w, h, ahead);
 
     private Avalonia.Media.Imaging.Bitmap? PictureToDraw(byte[]? rawBytes, Avalonia.Media.Imaging.Bitmap? cached,
-        Func<Avalonia.Media.Imaging.Bitmap?> image, double w, double h)
+        Func<Avalonia.Media.Imaging.Bitmap?> image, double w, double h, bool ahead)
     {
         if (rawBytes == null) return image(); // a bitmap set directly: there is nothing to decode
         double scale = double.IsFinite(_imagePixelScale) && _imagePixelScale > 0 ? _imagePixelScale : 1;
@@ -112,7 +118,7 @@ public partial class RichEditor
         int ph = (int)Math.Clamp(Math.Ceiling(rh * scale), 1, ImageDisplayCache.MaxDisplayDim);
         return _printImages != null
             ? _printImages.Get(rawBytes, _displayImages.CachedFor(rawBytes) ?? cached, pw, ph)
-            : _displayImages.Get(rawBytes, cached, pw, ph);
+            : _displayImages.Get(rawBytes, cached, pw, ph, ahead);
     }
 
     // The picture's natural size in DIPs: from the header when the format is one ImageInfo reads, else from a
