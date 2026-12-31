@@ -122,7 +122,7 @@ public class PaginationTests
     {
         var ed = EditorWith(Enumerable.Range(0, 30).Select(_ => (Block)EmptyPara(50)).ToArray());
         ed.PageSize = RichEditorPageSize.A4; // breaks: [0, 1000]
-        foreach (double docY in new[] { 0.0, 500, 999, 1000, 1250, 1499 })
+        foreach (double docY in new[] { 0.0, 500, 999, 1001, 1250, 1499 })
         {
             var view = ed.MapDocToView(new Avalonia.Point(30, docY));
             var back = ed.MapViewToDoc(view);
@@ -141,10 +141,10 @@ public class PaginationTests
         double gapY = RichEditor.PageGap + RichEditor.A4PageHeight + RichEditor.PageGap / 2.0;
         var doc = ed.MapViewToDoc(new Avalonia.Point(100, gapY));
         Assert.True(doc.Y < 1000 && doc.Y > 990, $"gap click should clamp to page 1's end, got {doc.Y:F1}");
-        // Click on the top paper margin of page 2 clamps to page 2's content start.
+        // Click on the top paper margin of page 2 clamps to page 2's content start, clear of page 1's end.
         double page2MarginY = RichEditor.PageGap * 2 + RichEditor.A4PageHeight + ed.PagePadTop / 2.0;
         var doc2 = ed.MapViewToDoc(new Avalonia.Point(100, page2MarginY));
-        Assert.Equal(1000, doc2.Y, 3);
+        Assert.InRange(doc2.Y, 1000.1, 1001);
     }
 
     // ---- Print rendering (Phase 3) ----

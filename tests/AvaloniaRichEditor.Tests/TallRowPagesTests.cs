@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using AvaloniaRichEditor.Controls;
@@ -477,6 +478,129 @@ public class TallRowPagesTests
             }
         }
         Assert.True(left > 0 && right > 0, $"vacuous: {left}, {right}");
+    }
+
+    // Where a line of the page before goes on below the start of a page, the cell is empty to that line's foot: a press there,
+    // and on the margin above, is on the cell's first line on the page, and on nothing that stands there.
+    [AvaloniaTheory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void APressAboveTheFirstLineOfACell_IsOnThatLine(bool paper, bool nested)
+    {
+        int seen = 0;
+        foreach (var (a, b) in new[] { (14.0, 27.0), (27.0, 14.0) })
+        {
+            var t = Table(1, 2, 110);
+            Fill(t.Cells[0][0], Many("a", 80, a));
+            Fill(t.Cells[0][1], Many("b", 80, b));
+            foreach (var p in t.Cells[0].SelectMany(c => c.Blocks).Cast<Paragraph>()) ((Run)p.Inlines[0]).NavigateUri = "https://example.com/";
+            var outer = t;
+            if (nested) { outer = Table(1, 1, 320); Fill(outer.Cells[0][0], new Block[] { P("before"), t, P("after") }); }
+            outer.Indent = 40;
+            var ed = new RichEditor { ViewMode = RichEditorViewMode.Page, PageSize = RichEditorPageSize.A5, ShowPageBoundaries = paper, Document = Doc(P("top"), outer, P("end")) };
+            ed.Measure(new Size(700, double.PositiveInfinity));
+            ed.Arrange(new Rect(0, 0, 700, ed.DesiredSize.Height));
+            var breaks = ed.EnsurePageBreaks();
+            for (int page = 1; page < breaks.Count; page++)
+                foreach (double x in new[] { 30.0, 65, 180, 340 })
+                {
+                    var corner = ed.MapDocToView(new Point(x, breaks[page] + 0.01));
+                    double empty = breaks.GoesOnTo(page - 1, x) - breaks[page];
+                    Paragraph At(double y) => ed.GetPositionFromPoint(ed.MapViewToDoc(new Point(corner.X, corner.Y + y))).Paragraph!;
+                    var first = At(empty + 9);
+                    if (!Within(first, t)) continue; // the text under the table
+                    foreach (double y in new[] { paper ? -20 : 0, 0, empty / 2, empty })
+                        Assert.True(ReferenceEquals(first, At(y)), $"page {page}, {x}: {y} is on \"{Words(At(y))}\", not \"{Words(first)}\"");
+                    if (empty < 8 || x is < 60 or > 300) continue;
+                    seen++;
+                    Assert.Null(ed.GetHyperlinkAt(new Point(corner.X, corner.Y + empty - 5)));
+                    Assert.NotNull(ed.GetHyperlinkAt(new Point(corner.X, corner.Y + empty + 9)));
+                }
+        }
+        Assert.True(seen > 3, $"vacuous: {seen}");
+    }
+
+    // What is under the empty top of a cell is not taken hold of from there, and the edges of the columns, which are drawn
+    // there too, are.
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheEmptyTopOfACell_HoldsTheEdgesOfItsColumnsOnly(bool pictures)
+    {
+        var image = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(2, 2));
+        var t = Table(1, 2, 160);
+        Fill(t.Cells[0][0], pictures ? Enumerable.Range(0, 20).Select(_ => (Block)new ImageBlock { Width = 100, Height = 130, Image = image }).ToArray() : Many("a", 40, 60));
+        foreach (var run in t.Cells[0][0].Blocks.OfType<Paragraph>().SelectMany(p => p.Inlines).OfType<Run>()) run.NavigateUri = "https://example.com/";
+        Fill(t.Cells[0][1], pictures ? Many("b", 30, 110) : Many("b", 160, 14)); // what begins the page is in it
+        var ed = new RichEditor { ViewMode = RichEditorViewMode.Page, PageSize = RichEditorPageSize.A5, Document = Doc(t) };
+        using var host = InteractionHost.Create(ed, 1000, 3600);
+        host.Render();
+        var breaks = ed.EnsurePageBreaks();
+        double edge = ed._columnBoundaries.First(b => b.colIndex == 0).rect.Center.X;
+        double Empty(int page) => breaks.GoesOnTo(page - 1, 40) - breaks[page];
+        int page = Enumerable.Range(1, breaks.Count - 1).First(p => Empty(p) >= 12);
+        double empty = Empty(page);
+        Point At(double x, double y) => ed.TranslatePoint(ed.MapDocToView(new Point(x, breaks[page] + 0.01)) + new Point(0, y), host.Window)!.Value;
+        string? Over(double x, double y)
+        {
+            host.Render();
+            host.Window.MouseMove(At(x, y));
+            host.Pump();
+            return ed.Cursor?.ToString();
+        }
+        bool Selects(double x, double y)
+        {
+            host.Window.MouseDown(At(x, y), MouseButton.Left);
+            host.Window.MouseUp(At(x, y), MouseButton.Left);
+            host.Pump();
+            return ed._selectedBlock != null;
+        }
+        Assert.Equal("Ibeam", Over(40, empty / 2));
+        Assert.False(Selects(40, empty - 5));
+        if (pictures) Assert.True(Selects(40, empty + 30)); // Control: the picture is there
+        else Assert.Equal("Hand", Over(40, empty + 30)); // and the link
+
+        Assert.Equal("SizeWestEast", Over(edge - 1, empty / 2));
+        double before = t.ColumnWidths[0];
+        var from = At(edge - 1, empty / 2);
+        host.Window.MouseDown(from, MouseButton.Left);
+        foreach (double by in new[] { 4.0, -20 }) host.Window.MouseMove(from + new Point(by, 0));
+        host.Window.MouseUp(from + new Point(-20, 0), MouseButton.Left);
+        host.Pump();
+        Assert.True(t.ColumnWidths[0] < before - 10, $"{before} to {t.ColumnWidths[0]}");
+    }
+
+    // A line taller than a page goes on over the pages, from the start of each: a press there is on what stands at that height.
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APressAtTheTopOfAPage_InALineTallerThanAPage(bool picture)
+    {
+        int seen = 0;
+        foreach (double size in new[] { 40.0, 60, 90, 120 })
+        {
+            var tall = Table(80, 1, 90);
+            for (int r = 0; r < 80; r++) Fill(tall.Cells[r][0], new[] { P("row " + r) });
+            var t = Table(1, 2, 180);
+            Fill(t.Cells[0][0], new Block[] { picture ? new ImageBlock { Width = 100, Height = 2200 } : new Paragraph { Inlines = { new InlineTable { Table = tall } } } });
+            Fill(t.Cells[0][1], Many("b", 40, size));
+            var ed = Laid(Doc(t), RichEditorPageSize.A5);
+            var breaks = ed.EnsurePageBreaks();
+            double row = ed.ParagraphHeight(P("row 1"), 80) + 10;
+            for (int page = 1; page < 3; page++)
+            {
+                if (breaks.GoesOnTo(page - 1, 40) < breaks[page] + 2 * row) continue;
+                seen++;
+                var at = ed.MapDocToView(new Point(40, breaks[page] + 0.01));
+                Assert.Equal(breaks[page] + 5.01, ed.MapViewToDoc(at + new Point(0, 5)).Y, 3);
+                if (picture) continue;
+                int At(double y) => int.Parse(Words(ed.GetPositionFromPoint(ed.MapViewToDoc(at + new Point(0, y))).Paragraph!)[4..]);
+                Assert.Equal(At(1) + 1, At(1 + row));
+            }
+        }
+        Assert.True(seen > 0, "vacuous: no page ends below the start of the next");
     }
 
     // In the margin over a table and under it a press is on the line next to it, of the table or of the text there, whichever is

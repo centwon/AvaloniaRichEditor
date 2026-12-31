@@ -43,6 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A click beside a table goes to the line at that height in the nearest column, at its beginning from the left and at its end
   from the right, and one just above or below the table to the line next to it; from the left, and from above and below, it
   went to the end of the row's first paragraph. The same holds beside a table in a cell.
+- **A click on the margin above a page goes to that page's first line**; it went to the last line of the page before. In a
+  table row that goes on over the pages, a click in the empty room at the top of a cell goes to the cell's first line on
+  that page too, and no longer opens a link or selects a picture that is on the page before.
 
 ## [1.5.0] - 2026-12-29
 

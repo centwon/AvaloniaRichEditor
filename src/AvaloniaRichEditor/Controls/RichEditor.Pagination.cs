@@ -604,20 +604,31 @@ public partial class RichEditor
     // Whether a place is above or below what its page shows: on a margin, in the gap between two pages, in the room below a
     // short one. The caret goes to the nearest line from there (MapViewToDoc), but what stands on that line is not under the
     // pointer: a drag on the margin made a row higher or a column wider, or moved the picture or table the page began with.
-    // An edge at the page's very top is, to its width. `past`: how far below the page something on it reaches.
+    // An edge at the page's very top is, to its width. `past`: how far below the page something on it reaches. Over the first
+    // line of a cell that begins lower there is nothing but the edges of the columns.
     private bool OffPages(Point view, double past = 0)
-        => IsPaged && OnPage(view) is var (page, at) && (at.Y < -EdgeReach || at.Y >= PageFoot(page, at.X) - EnsurePageBreaks()[page] + past);
+    {
+        if (!IsPaged) return false;
+        var (page, at) = OnPage(view);
+        double y = EnsurePageBreaks()[page] + at.Y;
+        return at.Y < -EdgeReach || y >= PageFoot(page, at.X) + past
+            || y < PageHead(page, at.X) - EdgeReach && OnPageInDoc(page, at) is var p && !_columnBoundaries.Exists(b => b.rect.Contains(p));
+    }
 
     private const double EdgeReach = 3; // of a row's or column's edge (_rowBoundaries), to each side
     private const double HandleReach = 9; // of a picture's handles (PictureHandles)
 
-    // A place given from the top left of a page's content.
+    // A place given from the top left of a page's content. Above what the page shows there it is on the first line of that, and
+    // not right at its top: the last line of the page before ends there, and took it.
     private Point OnPageInDoc(int page, Point at)
     {
-        double top = EnsurePageBreaks()[page], y = top + Math.Max(0, at.Y), foot = PageFoot(page, at.X);
-        if (y >= foot) y = Math.Max(top, AboveRowEdges(at.X, foot - BelowSliceInset));
-        return new Point(at.X, y);
+        double y = EnsurePageBreaks()[page] + at.Y, foot = PageFoot(page, at.X);
+        if (y >= foot) y = AboveRowEdges(at.X, foot - BelowSliceInset);
+        return new Point(at.X, Math.Max(y, page == 0 ? 0 : PageHead(page, at.X) + SliceEdge));
     }
+
+    // Where in the document what the page shows at x begins.
+    private double PageHead(int page, double x) => page == 0 ? 0 : EnsurePageBreaks().GoesOnFrom(page, x);
 
     // Where in the document what the page shows at x ends.
     private double PageFoot(int page, double x)
@@ -642,8 +653,8 @@ public partial class RichEditor
         => ComputePageBreaksCore(contentWidth, pageContentHeight, recordBlockMap: false);
 
     // What goes on below the next page's start, from x to x: in a cell, and beside the table too where the cell is at its side —
-    // a press there is on the cell's lines.
-    internal readonly record struct CellOver(double Left, double Right, double Bottom);
+    // a press there is on the cell's lines. `Again`: taller than a page, and on the next one too (ItemOnPage).
+    internal readonly record struct CellOver(double Left, double Right, double Bottom, bool Again);
 
     // The page starts, and where each page ends. The two differ where a page ends inside the cells of a table: the next page
     // starts at the first line that did not fit, whichever cell it is in, and a line that began above it in the cell beside
@@ -670,10 +681,15 @@ public partial class RichEditor
 
         // How far down the page (not the last one) goes at x: to the foot of the line or picture that goes on there below the
         // next page's start, or to that start.
-        public double GoesOnTo(int page, double x)
+        public double GoesOnTo(int page, double x) => OverAt(page, x) is { } r ? Math.Min(r.Bottom, _ends[page].End) : this[page + 1];
+
+        // Where the page (not the first one) begins at x: below what is on the page before down to there.
+        public double GoesOnFrom(int page, double x) => OverAt(page - 1, x) is { Again: true } ? this[page] : GoesOnTo(page - 1, x);
+
+        private CellOver? OverAt(int page, double x)
         {
-            foreach (var r in _ends[page].Over ?? new()) if (x >= r.Left && x < r.Right) return Math.Min(r.Bottom, _ends[page].End);
-            return this[page + 1];
+            foreach (var r in _ends[page].Over ?? new()) if (x >= r.Left && x < r.Right) return r;
+            return null;
         }
 
         // How much of the pages before this one is drawn below the start of the page after it.
@@ -935,7 +951,7 @@ public partial class RichEditor
         {
             if (rect.X > tl.ColX[0] + BreakEps) left = rect.X;
             if (rect.Right < tl.ColX[^1] - BreakEps) right = rect.Right;
-            void Add(double bottom) => over.Add(new CellOver(left, right, bottom));
+            void Add(double top, double bottom) => over.Add(new CellOver(left, right, bottom, bottom - top > _pageHeight + SliceEdge));
             var tops = Tops(cell, rect);
             int i = BlockAt(tops, y);
             if (i == cell.Blocks.Count || tops[i] >= y - SliceEdge) return;
@@ -947,7 +963,7 @@ public partial class RichEditor
                     {
                         if (tops[i] + bottom > y + BreakEps)
                         {
-                            if (tops[i] + lineTop < y - SliceEdge) Add(tops[i] + bottom);
+                            if (tops[i] + lineTop < y - SliceEdge) Add(tops[i] + lineTop, tops[i] + bottom);
                             return;
                         }
                         lineTop = bottom;
@@ -958,7 +974,7 @@ public partial class RichEditor
                     foreach (var (r, c, inner) in CellsAcross(nt, table, y)) AddOver(nt.Cells[r][c], inner, table, y, over, left, right);
                     return;
                 default:
-                    Add(tops[i + 1]);
+                    Add(tops[i], tops[i + 1]);
                     return;
             }
         }
