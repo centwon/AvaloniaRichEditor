@@ -2028,7 +2028,12 @@ public partial class RichEditor
             }
             var hit = GetPositionFromPoint(new Point(x, at));
             if (hit.Paragraph != null && !ReferenceEquals(hit.Paragraph, from.Paragraph)
-                && (down ? hit.CompareTo(from) > 0 : hit.CompareTo(from) < 0)) { _caretPosition = hit; return true; }
+                && (down ? hit.CompareTo(from) > 0 : hit.CompareTo(from) < 0))
+            {
+                // The nearest line to the margin over a table, or under it, is the table's: stepped into just the same.
+                if (shift || FindTopLevelBlock(hit.Paragraph) is not TableBlock near || CaretInBlock(near) || !TryEnterTableRow(near, firstRow: down)) _caretPosition = hit;
+                return true;
+            }
             if (down ? at >= last : at <= last) break;
         }
         _caretPosition = GetPositionFromPoint(new Point(x, y));
@@ -2050,20 +2055,41 @@ public partial class RichEditor
     // The place on `q`'s first or last visual line nearest the caret's column.
     private TextPointer? AtCaretColumn(Paragraph q, bool firstLine)
     {
-        double left = ParaLeft(q), width = ParagraphWrapWidth(q, ContentLayoutWidth);
-        if (q.Parent is TableCell)
-        {
-            if (ReferenceEquals(q.Parent, _caretPosition.Paragraph?.Parent) is false || CaretCellRect() is not { } cell) return null;
-            left = cell.X + 5 + CellParaLeft(q);
-            width = Math.Max(10, cell.Width - 10 - CellParaLeft(q));
-        }
+        if (q.Parent is not TableCell) return AtCaretColumn(q, ParaLeft(q), ParagraphWrapWidth(q, ContentLayoutWidth), firstLine);
+        return ReferenceEquals(q.Parent, _caretPosition.Paragraph?.Parent) && CaretCellRect() is { } cell ? AtCaretColumn(q, cell, firstLine) : null;
+    }
+
+    // In a cell: a table in that line, at the caret's column, is stepped into.
+    private TextPointer AtCaretColumn(Paragraph q, Rect cell, bool firstLine)
+    {
+        double left = cell.X + CellInset + CellParaLeft(q), width = Math.Max(10, cell.Width - 2 * CellInset - CellParaLeft(q));
         var layout = BuildTextLayout(q, width);
+        return InlineTableBoxAtPoint(q, layout, left, 0, new Point(_lastCaretPoint.X, MiddleOfLine(layout, firstLine))) is var (inline, box)
+            ? NearLineOf(inline.Table, box, firstLine) : AtCaretColumn(q, left, width, firstLine);
+    }
+
+    private TextPointer AtCaretColumn(Paragraph q, double left, double width, bool firstLine)
+    {
+        var layout = BuildTextLayout(q, width);
+        var (index, atEnd) = HitTestLogicalIndex(q, width, layout, new Point(_lastCaretPoint.X - left, MiddleOfLine(layout, firstLine)));
+        return new TextPointer(q, index) { AtLineEnd = atEnd };
+    }
+
+    // The height of the middle of a layout's first line, or of its last.
+    private static double MiddleOfLine(Avalonia.Media.TextFormatting.TextLayout layout, bool first)
+    {
         var lines = layout.TextLines;
         double y = 0;
-        if (!firstLine) for (int i = 0; i < lines.Count - 1; i++) y += lines[i].Height;
-        if (lines.Count > 0) y += lines[firstLine ? 0 : ^1].Height / 2;
-        var (index, atEnd) = HitTestLogicalIndex(q, width, layout, new Point(_lastCaretPoint.X - left, y));
-        return new TextPointer(q, index) { AtLineEnd = atEnd };
+        if (!first) for (int i = 0; i < lines.Count - 1; i++) y += lines[i].Height;
+        return lines.Count > 0 ? y + lines[first ? 0 : ^1].Height / 2 : y;
+    }
+
+    // The caret's column on the line of a table that ↓ or ↑ comes to first: the first line of the cell there in its first
+    // row, the last line of the one in its last. (It was the line in the middle of the row, pages on in one taller than a page.)
+    private TextPointer NearLineOf(TableBlock tb, in TableLayout tl, bool down)
+    {
+        var (r, c, rect) = CellAt(tl, new Point(_lastCaretPoint.X, down ? tl.RowY[0] : tl.RowY[^1]));
+        return AtCaretColumn(down ? tb.Cells[r][c].Para : LastParaOf(tb.Cells[r][c]), rect, firstLine: down);
     }
 
     // PageUp and PageDown. Beside a picture taller than the window the nearest line to a point a page on was the caret's own,
@@ -2104,19 +2130,12 @@ public partial class RichEditor
 
     // Places the caret inside `tb`'s first (or last) row, in the column under the caret's current x —
     // HWP behaviour for ↑/↓ arriving at a table: you step into the row, not onto a marker beside it.
-    // False when the geometry isn't available or the point doesn't resolve into this table, so the
-    // caller can fall back to the block caret.
+    // False when the geometry isn't available, so the caller can fall back to the block caret.
     private bool TryEnterTableRow(TableBlock tb, bool firstRow)
     {
         if (GetTableRect(tb) is not { } tr) return false;
-        int row = firstRow ? 0 : tb.Rows - 1;
-        if (row < 0 || row + 1 >= tr.tl.RowY.Length) return false;
-        double y = (tr.tl.RowY[row] + tr.tl.RowY[row + 1]) / 2; // the row's vertical middle
-        var tp = GetPositionFromPoint(new Point(_lastCaretPoint.X, y));
-        // IsCellOf so a row whose column holds a nested table still counts as "entered".
-        if (tp.Paragraph == null || !IsCellOf(tb, tp.Paragraph)) return false;
         _caretBlock = null;
-        _caretPosition = tp;
+        _caretPosition = NearLineOf(tb, tr.tl, firstRow);
         return true;
     }
 

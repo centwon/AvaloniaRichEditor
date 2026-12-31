@@ -679,6 +679,31 @@ public partial class RichEditor
         return (Math.Clamp(logical, 0, GetParagraphLength(p)), false);
     }
 
+    // The cell of a table nearest a point: at its height, or in the row next to it over and under the table; in the column at
+    // it, or the nearest one beside the table.
+    private static (int r, int c, Rect rect) CellAt(in TableLayout tl, Point p)
+    {
+        double y = Math.Clamp(p.Y, tl.RowY[0], tl.RowY[^1]), off = double.PositiveInfinity;
+        var near = tl.AnchorRects[0];
+        foreach (var at in tl.AnchorRects)
+        {
+            if (y < at.rect.Y - BreakEps || y > at.rect.Bottom + BreakEps) continue; // a merged cell's bottom is rounded, and may not be its last row's
+            double d = Math.Max(0, Math.Max(at.rect.X - p.X, p.X - at.rect.Right));
+            if (d < off) (near, off) = (at, d);
+        }
+        return near;
+    }
+
+    // The place at a point in or beside a table laid out at `tl`: on the line at its height in the nearest cell, recursing
+    // through the tables in that (P4-2b).
+    private TextPointer HitTestCells(TableBlock tb, in TableLayout tl, Point p)
+    {
+        var (r, c, rect) = CellAt(tl, p);
+        var cell = tb.Cells[r][c];
+        return HitTestBlockList(cell.Blocks, rect.X + CellInset, rect.Y + CellInset + CellContentOffsetY(cell, rect), Math.Max(10, rect.Width - 2 * CellInset), p)
+            ?? new TextPointer(cell.Para, 0);
+    }
+
     // Recursive hit-test of a block list laid out at (ox,oy) of width innerW (a cell content box, mirror
     // of DrawCellBlockList's advance). Returns the caret position the point lands in; a point below all
     // blocks snaps to the last paragraph. Descends into nested tables (P4-2b). Null only when the list
@@ -715,15 +740,11 @@ public partial class RichEditor
             else if (cb is TableBlock nt)
             {
                 var tl = LayoutTable(nt, ox, blkTop);
-                if (p.Y <= blkTop + tl.TotalHeight)
-                    foreach (var (r, c, rect) in tl.AnchorRects)
-                        if (rect.Contains(p) &&
-                            HitTestBlockList(nt.Cells[r][c].Blocks, rect.X + 5, rect.Y + 5 + CellContentOffsetY(nt.Cells[r][c], rect), Math.Max(10, rect.Width - 10), p) is { } nh)
-                            return nh;
+                if (p.Y <= blkTop + tl.TotalHeight) return HitTestCells(nt, tl, p);
                 by += tl.TotalHeight;
             }
         }
-        // Below all blocks (or in a nested table's border gap): snap to the last paragraph seen.
+        // Below all blocks: snap to the last paragraph seen.
         if (lastPara == null) return null;
         var snapped = HitTestLogicalIndex(lastPara, lastWidth, BuildTextLayout(lastPara, lastWidth), new Point(p.X - lastLeft, p.Y - lastTop));
         return new TextPointer(lastPara, snapped.Index) { AtLineEnd = snapped.AtLineEnd };
@@ -811,38 +832,15 @@ public partial class RichEditor
         // every paragraph above it (see _layoutCache). Only the last winner's result was ever returned.
         double bestTop = 0;
         bool bestNeedsHit = false;
+        (TableBlock tb, TableLayout tl)? bestTable = null; // the nearest block, when bestPara is null
 
         foreach (var (block, top, h, tl) in WalkBlocks(from, to, y0, maxWidth))
         {
             if (block is TableBlock tb && tl is { } t)
             {
-                foreach (var (r, c, rect) in t.AnchorRects)
-                {
-                    var tcell = tb.Cells[r][c];
-                    var (cs, _) = tb.SpanOf(r, c);
-                    bool lastCol = c + cs >= tb.Columns;
-                    bool xInside = (p.X >= rect.X && p.X <= rect.Right) || (lastCol && p.X > rect.Right);
-                    if (xInside && p.Y >= rect.Y && p.Y <= rect.Bottom)
-                    {
-                        // Descend into the cell's stacked block list (P3), recursing through nested tables
-                        // (P4-2b), to the paragraph the point lands in (or the nearest one).
-                        double innerW = Math.Max(10, rect.Width - 10);
-                        if (HitTestBlockList(tcell.Blocks, rect.X + 5, rect.Y + 5 + CellContentOffsetY(tcell, rect), innerW, p) is { } hit)
-                            return hit;
-                    }
-                }
-                // Outside any cell: remember the nearest anchor (by vertical distance) as a fallback.
-                foreach (var (r, c, rect) in t.AnchorRects)
-                {
-                    double distY = p.Y < rect.Y ? rect.Y - p.Y : (p.Y > rect.Bottom ? p.Y - rect.Bottom : 0);
-                    if (distY < bestDistY)
-                    {
-                        bestDistY = distY;
-                        bestPara = tb.Cells[r][c].Para;
-                        bestLocalIndex = GetParagraphLength(bestPara); bestAtLineEnd = false;
-                        bestNeedsHit = false;
-                    }
-                }
+                if (p.Y >= top && p.Y <= top + h) return HitTestCells(tb, t, p);
+                double distY = p.Y < top ? top - p.Y : p.Y - (top + h);
+                if (distY < bestDistY) (bestDistY, bestTable, bestPara) = (distY, (tb, t), null);
             }
             else if (block is Paragraph paragraph)
             {
@@ -868,6 +866,9 @@ public partial class RichEditor
                 }
             }
         }
+        // In the margin over a table or under it: on its line next to that. (It was at the end of the first paragraph of the
+        // row there, pages away in one taller than a page.)
+        if (bestPara == null && bestTable is var (near, box)) return HitTestCells(near, box, p);
         if (bestNeedsHit && bestPara != null)
         {
             double ppos = ParaLeft(bestPara);

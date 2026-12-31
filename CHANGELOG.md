@@ -38,6 +38,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Scrolling to a large photo no longer stops for it.** A photo is decoded beside the painting before it comes into view; it
   was decoded in the middle of the scroll, which a 12-megapixel one held up for four frames. A document with photos opens
   sooner too.
+- **The caret no longer lands pages away in a table whose row is taller than a page.** ↓ and ↑ into a table go to its nearest
+  line, the first of the cell under the caret or the last of the one above it; they went to the line in the middle of the row.
+  A click beside a table goes to the line at that height in the nearest column, at its beginning from the left and at its end
+  from the right, and one just above or below the table to the line next to it; from the left, and from above and below, it
+  went to the end of the row's first paragraph. The same holds beside a table in a cell.
+- **A click on the margin above a page goes to that page's first line**; it went to the last line of the page before. In a
+  table row that goes on over the pages, a click in the empty room at the top of a cell goes to the cell's first line on
+  that page too, and no longer opens a link or selects a picture that is on the page before.
 
 ## [1.5.0] - 2026-12-29
 

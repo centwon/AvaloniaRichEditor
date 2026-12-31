@@ -252,6 +252,48 @@ public class PageRoomClickTests
         finally { host.Dispose(); }
     }
 
+    // The margin above a page is that page's first line. It was the last line of the page before, which ends right where this
+    // one starts.
+    [AvaloniaTheory]
+    [InlineData("paragraphs", true)]
+    [InlineData("paragraphs", false)]
+    [InlineData("one paragraph", true)]
+    [InlineData("one paragraph", false)]
+    [InlineData("rows", true)]
+    [InlineData("rows", false)]
+    [InlineData("pictures in a line", true)]
+    public void APressAboveAPage_IsOnItsFirstLine(string what, bool paper)
+    {
+        static Paragraph Text(string text) => new() { Inlines = { new Run { Text = text } } };
+        Block[] blocks = what switch
+        {
+            "one paragraph" => new Block[] { Text(string.Join(" ", Enumerable.Range(10000, 3000))) },
+            "rows" => new Block[] { Rows(100) },
+            "pictures in a line" => Enumerable.Range(0, 20).Select(i => (Block)new Paragraph { Inlines = { new Run { Text = i + " " }, new InlineImage { Width = 100, Height = 200 } } }).ToArray(),
+            _ => Enumerable.Range(0, 200).Select(i => (Block)Text("line " + i)).ToArray(),
+        };
+        var doc = new FlowDocument();
+        doc.Blocks.Clear();
+        foreach (var b in blocks) doc.Blocks.Add(b);
+        var ed = new RichEditor { ViewMode = RichEditorViewMode.Page, PageSize = RichEditorPageSize.A5, ShowPageBoundaries = paper, Document = doc };
+        ed.Measure(new Size(700, double.PositiveInfinity));
+        ed.Arrange(new Rect(0, 0, 700, ed.DesiredSize.Height));
+        var pages = ed.EnsurePageBreaks();
+        Assert.True(pages.Count > 2);
+        for (int page = 1; page < pages.Count; page++)
+        {
+            double top = ed.MapDocToView(new Point(0, pages[page] + 0.01)).Y - 0.01;
+            foreach (double x in new[] { -15.0, 40, 60, 400 })
+            {
+                (Paragraph?, int, bool) At(double y) => ed.GetPositionFromPoint(ed.MapViewToDoc(new Point(ed.MapDocToView(new Point(x, 0)).X, top + y))) is var at ? (at.Paragraph, at.Offset, at.AtLineEnd) : default;
+                var first = At(9);
+                Assert.NotEqual(first, At(-0.01 - (paper ? ed.PagePadBottom + RichEditor.PageGap + ed.PagePadTop : 0))); // the page before
+                foreach (double y in paper ? new[] { 1 - ed.PagePadTop, -20, -3, -0.5, 0, 0.3 } : new[] { 0, 0.3 })
+                    Assert.True(first == At(y), $"page {page}, {x}: {y} from its top is not on its first line");
+            }
+        }
+    }
+
     private static TableBlock Rows(int n)
     {
         var t = new TableBlock(n, 1);
