@@ -896,7 +896,7 @@ public partial class RichEditor
             if (_tops.TryGetValue(cell, out var tops)) return tops;
             tops = new double[cell.Blocks.Count + 1];
             tops[0] = rect.Y + CellInset + _ed.CellContentOffsetY(cell, rect);
-            double width = Math.Max(10, rect.Width - 2 * CellInset);
+            double width = Math.Max(10, rect.Width - 2 * _ed.CellInsetX(cell));
             for (int i = 0; i < cell.Blocks.Count; i++)
                 tops[i + 1] = tops[i] + cell.Blocks[i] switch
                 {
@@ -980,7 +980,10 @@ public partial class RichEditor
         }
 
         private double[] DrawnLines(Paragraph p, Rect rect)
-            => _ed.DrawnLineBottoms(p, Math.Max(10, Math.Max(10, rect.Width - 2 * CellInset) - CellParaLeft(p)));
+        {
+            double insetX = p.Parent is TableCell tc ? _ed.CellInsetX(tc) : CellInset;
+            return _ed.DrawnLineBottoms(p, Math.Max(10, Math.Max(10, rect.Width - 2 * insetX) - CellParaLeft(p)));
+        }
 
         private TableLayout Nested(TableBlock nt, Rect cell, double top) => _ed.LayoutTable(nt, cell.X + CellInset, top);
     }

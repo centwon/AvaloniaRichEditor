@@ -732,11 +732,12 @@ public partial class RichEditor
                     // The cell of the caret, on another page: only its caret is looked for here.
                     using var unseen = outside && _page != null ? context.PushClip(default(Rect)) : default;
                     var cell = tb.Cells[r][c];
-                    double innerW = Math.Max(10, rect.Width - 10);
+                    double innerW = Math.Max(10, rect.Width - 2 * CellInsetX(cell));
 
                     if (cell.Background != null)
                         context.FillRectangle(cell.Background, rect);
-                    context.DrawRectangle(null, GrayBorderPen, OnPage(InsetTableEdges(rect, tableBox)));
+                    if (CellBorderPenFor(cell) is { } borderPen)
+                        context.DrawRectangle(null, borderPen, OnPage(InsetTableEdges(rect, tableBox)));
 
                     // A cell is in "cell-selection mode" when it's part of a multi-cell drag block, or its
                     // whole content is selected (Tab focus / triple-click). Such cells show a fill and NO
@@ -750,7 +751,7 @@ public partial class RichEditor
                     // Draw the cell's block list top-to-bottom via the recursive primitive (handles
                     // paragraphs, block images, dividers and nested tables — P4-2b). Chrome (highlight,
                     // caret, preedit, inline images) is keyed to the paragraph that holds the caret.
-                    DrawCellBlockList(context, cell.Blocks, rect.X + 5, rect.Y + 5 + CellContentOffsetY(cell, rect), innerW, chrome,
+                    DrawCellBlockList(context, cell.Blocks, rect.X + CellInsetX(cell), rect.Y + 5 + CellContentOffsetY(cell, rect), innerW, chrome,
                         cellSelected, cellBlock != null, selectedParagraphs, selStart, selEnd,
                         ref caretPoint, ref caretHeight);
                 }
@@ -1200,10 +1201,10 @@ public partial class RichEditor
             using var unseen = outside && _page != null ? context.PushClip(default(Rect)) : default; // see the top-level walk
             var cell = tb.Cells[r][c];
             if (cell.Background != null) context.FillRectangle(cell.Background, rect);
-            context.DrawRectangle(null, GrayBorderPen, rect);
+            if (CellBorderPenFor(cell) is { } cellBorderPen) context.DrawRectangle(null, cellBorderPen, rect);
             bool inBlock = cellBlock is { } cb && r >= cb.r0 && r <= cb.r1 && c >= cb.c0 && c <= cb.c1;
             if (inBlock) context.FillRectangle(SelectionBrush, rect);
-            DrawCellBlockList(context, cell.Blocks, rect.X + 5, rect.Y + 5 + CellContentOffsetY(cell, rect), Math.Max(10, rect.Width - 10), chrome,
+            DrawCellBlockList(context, cell.Blocks, rect.X + CellInsetX(cell), rect.Y + 5 + CellContentOffsetY(cell, rect), Math.Max(10, rect.Width - 2 * CellInsetX(cell)), chrome,
                 cellSelected: inBlock, cellRangeActive: cellBlock != null, selectedParagraphs, selStart, selEnd,
                 ref caretPoint, ref caretHeight);
         }

@@ -348,12 +348,13 @@ public partial class RichEditor
     }
 
     // The content width of a cell (its column span less its padding).
-    private static double CellContentWidth(TableBlock tb, int r, int c)
+    private double CellContentWidth(TableBlock tb, int r, int c)
     {
+        var (ar, ac) = tb.AnchorOf(r, c);
         var (cs, _) = tb.SpanOf(r, c);
         double w = 0;
         for (int k = c; k < c + cs && k < tb.ColumnWidths.Count; k++) w += tb.ColumnWidths[k];
-        return Math.Max(10, w - 10);
+        return Math.Max(10, w - 2 * CellInsetX(tb.Cells[ar][ac]));
     }
 
     // Reverse of ConvertImageBlockToInline: promote an inline image to a block image right after its paragraph, in the

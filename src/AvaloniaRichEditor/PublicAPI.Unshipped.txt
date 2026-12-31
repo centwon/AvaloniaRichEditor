@@ -3,3 +3,9 @@ AvaloniaRichEditor.Controls.RichEditor.GetCaretTextExtent() -> (double ColumnLef
 AvaloniaRichEditor.Controls.RichEditor.GetTabStops() -> System.Collections.Generic.IReadOnlyList<AvaloniaRichEditor.Documents.TabStop>!
 AvaloniaRichEditor.Controls.RichEditor.InsertJson(string! json) -> void
 AvaloniaRichEditor.Controls.RichEditor.SetTabStops(System.Collections.Generic.IReadOnlyList<AvaloniaRichEditor.Documents.TabStop>! stops) -> void
+AvaloniaRichEditor.Documents.TableCell.BorderBrush.get -> Avalonia.Media.IBrush?
+AvaloniaRichEditor.Documents.TableCell.BorderBrush.set -> void
+AvaloniaRichEditor.Documents.TableCell.BorderWidth.get -> double
+AvaloniaRichEditor.Documents.TableCell.BorderWidth.set -> void
+AvaloniaRichEditor.Documents.TableCell.HorizontalInset.get -> double
+AvaloniaRichEditor.Documents.TableCell.HorizontalInset.set -> void

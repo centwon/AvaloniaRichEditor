@@ -28,6 +28,18 @@ public class TableCell : TextElement
     public IBrush? Background { get; set; }
     /// <summary>Vertical alignment of the content within the cell box. Default: Top.</summary>
     public CellVerticalAlignment VerticalAlignment { get; set; } = CellVerticalAlignment.Top;
+    /// <summary>Border width in DIPs for this cell. <see langword="double.NaN"/> (the default) draws the standard
+    /// 1 px grey grid line as before. <c>0</c> draws no border, which lets a host render Word's borderless layout
+    /// tables without artificial cell lines (also honoured by print and PDF export); a positive value draws a pen
+    /// of that width with <see cref="BorderBrush"/>. A render-time setting: not written by the JSON/HTML/RTF writers,
+    /// and kept across Undo/Redo because <see cref="Clone"/> carries it.</summary>
+    public double BorderWidth { get; set; } = double.NaN;
+    /// <summary>Border brush used when <see cref="BorderWidth"/> is positive. Null falls back to Gray.</summary>
+    public IBrush? BorderBrush { get; set; }
+    /// <summary>Horizontal inset between a cell's border and its content, in DIPs. <see langword="double.NaN"/>
+    /// (the default) keeps the standard 5 px on each side; a non-negative value sets the left and right inset in
+    /// the cell's drawing, height measurement and hit-testing together. Also not written by the file writers.</summary>
+    public double HorizontalInset { get; set; } = double.NaN;
 
     /// <summary>Creates a cell containing a single empty paragraph.</summary>
     public TableCell()
@@ -78,7 +90,14 @@ public class TableCell : TextElement
     /// <inheritdoc/>
     public override TextElement Clone()
     {
-        var tc = new TableCell { Background = Background, VerticalAlignment = VerticalAlignment };
+        var tc = new TableCell
+        {
+            Background = Background,
+            VerticalAlignment = VerticalAlignment,
+            BorderWidth = BorderWidth,
+            BorderBrush = BorderBrush,
+            HorizontalInset = HorizontalInset
+        };
         tc.Blocks.Clear();
         foreach (var b in Blocks)
         {

@@ -44,7 +44,7 @@ public partial class RichEditor
                 {
                     foreach (var (r, c, rect) in tl.AnchorRects)
                         if (rect.Contains(p))
-                            return LinkRunInBlockList(nt.Cells[r][c].Blocks, rect.X + 5, rect.Y + 5 + CellContentOffsetY(nt.Cells[r][c], rect), Math.Max(10, rect.Width - 10), p);
+                            return LinkRunInBlockList(nt.Cells[r][c].Blocks, rect.X + CellInsetX(nt.Cells[r][c]), rect.Y + 5 + CellContentOffsetY(nt.Cells[r][c], rect), Math.Max(10, rect.Width - 2 * CellInsetX(nt.Cells[r][c])), p);
                     return null;
                 }
                 by += tl.TotalHeight;
@@ -125,7 +125,7 @@ public partial class RichEditor
             {
                 foreach (var (r, c, rect) in t.AnchorRects)
                     if (rect.Contains(p))
-                        return LinkRunInBlockList(tb.Cells[r][c].Blocks, rect.X + 5, rect.Y + 5 + CellContentOffsetY(tb.Cells[r][c], rect), Math.Max(10, rect.Width - 10), p);
+                        return LinkRunInBlockList(tb.Cells[r][c].Blocks, rect.X + CellInsetX(tb.Cells[r][c]), rect.Y + 5 + CellContentOffsetY(tb.Cells[r][c], rect), Math.Max(10, rect.Width - 2 * CellInsetX(tb.Cells[r][c])), p);
             }
             else if (block is Paragraph paragraph && GetParagraphLength(paragraph) > 0 && p.Y >= top && p.Y <= top + h)
             {
@@ -193,7 +193,7 @@ public partial class RichEditor
     internal double CellContentOffsetY(TableCell cell, Rect rect)
     {
         if (cell.VerticalAlignment == CellVerticalAlignment.Top) return 0;
-        double innerW = Math.Max(10, rect.Width - 2 * CellInset);
+        double innerW = Math.Max(10, rect.Width - 2 * CellInsetX(cell));
         double slack = rect.Height - 2 * CellInset - MeasureCellContentHeight(cell, innerW);
         if (slack <= 0) return 0;
         return cell.VerticalAlignment == CellVerticalAlignment.Center ? slack / 2 : slack;
@@ -283,7 +283,7 @@ public partial class RichEditor
             var (cs, rs) = tb.SpanOf(r, c);
             if (rs != 1) continue;
             double w = colX[Math.Min(c + cs, cols)] - colX[c];
-            double ch = MeasureCellContentHeight(cell, w - 10);
+            double ch = MeasureCellContentHeight(cell, w - 2 * CellInsetX(cell));
             if (ch + 10 > rowH[r]) rowH[r] = ch + 10;
         }
         for (int r = 0; r < rows; r++)
@@ -295,7 +295,7 @@ public partial class RichEditor
             var (cs, rs) = tb.SpanOf(r, c);
             if (rs <= 1) continue;
             double w = colX[Math.Min(c + cs, cols)] - colX[c];
-            double need = MeasureCellContentHeight(cell, w - 10) + 10, have = 0;
+            double need = MeasureCellContentHeight(cell, w - 2 * CellInsetX(cell)) + 10, have = 0;
             for (int rr = r; rr < r + rs && rr < rows; rr++) have += rowH[rr];
             int last = Math.Min(r + rs - 1, rows - 1);
             if (need > have) rowH[last] += need - have;
@@ -700,7 +700,7 @@ public partial class RichEditor
     {
         var (r, c, rect) = CellAt(tl, p);
         var cell = tb.Cells[r][c];
-        return HitTestBlockList(cell.Blocks, rect.X + CellInset, rect.Y + CellInset + CellContentOffsetY(cell, rect), Math.Max(10, rect.Width - 2 * CellInset), p)
+        return HitTestBlockList(cell.Blocks, rect.X + CellInsetX(cell), rect.Y + CellInset + CellContentOffsetY(cell, rect), Math.Max(10, rect.Width - 2 * CellInsetX(cell)), p)
             ?? new TextPointer(cell.Para, 0);
     }
 
@@ -761,7 +761,7 @@ public partial class RichEditor
         if (InlineTableBoxAtPoint(host, ft, px, top, p) is not { } found) return null;
         foreach (var (rr, cc, rect) in found.box.AnchorRects)
             if (rect.Contains(p) &&
-                HitTestBlockList(found.it.Table.Cells[rr][cc].Blocks, rect.X + 5, rect.Y + 5 + CellContentOffsetY(found.it.Table.Cells[rr][cc], rect), Math.Max(10, rect.Width - 10), p) is { } hit)
+                HitTestBlockList(found.it.Table.Cells[rr][cc].Blocks, rect.X + CellInsetX(found.it.Table.Cells[rr][cc]), rect.Y + 5 + CellContentOffsetY(found.it.Table.Cells[rr][cc], rect), Math.Max(10, rect.Width - 2 * CellInsetX(found.it.Table.Cells[rr][cc])), p) is { } hit)
                 return hit;
         // Inside the box but in a border gap: snap to the first cell's first paragraph.
         return new TextPointer(found.it.Table.Cells[0][0].Para, 0);
@@ -775,7 +775,7 @@ public partial class RichEditor
         if (InlineTableBoxAtPoint(host, ft, px, top, p) is not { } found) return null;
         foreach (var (rr, cc, rect) in found.box.AnchorRects)
             if (rect.Contains(p))
-                return LinkRunInBlockList(found.it.Table.Cells[rr][cc].Blocks, rect.X + 5, rect.Y + 5 + CellContentOffsetY(found.it.Table.Cells[rr][cc], rect), Math.Max(10, rect.Width - 10), p);
+                return LinkRunInBlockList(found.it.Table.Cells[rr][cc].Blocks, rect.X + CellInsetX(found.it.Table.Cells[rr][cc]), rect.Y + 5 + CellContentOffsetY(found.it.Table.Cells[rr][cc], rect), Math.Max(10, rect.Width - 2 * CellInsetX(found.it.Table.Cells[rr][cc])), p);
         return null;
     }
 

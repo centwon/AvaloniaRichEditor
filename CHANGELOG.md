@@ -23,6 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`RichEditor.GetCaretTextExtent()`** tells where the text of the caret's paragraph starts and how wide its lines can be,
   in the editor's coordinates, in a table cell and on a page too: what an application's own ruler needs. It also tells
   where the column starts, which the default tab stops count from in an indented paragraph. (#132)
+- **`TableCell.BorderWidth` and `BorderBrush`** set a cell's border: `NaN` (the default) draws the standard 1 px grey
+  grid line, `0` draws no border, and a positive width draws a pen with `BorderBrush` (default Gray). That lets a host
+  render Word's borderless layout tables without cell lines, and print and PDF export honour it too.
+  **`TableCell.HorizontalInset`** overrides the horizontal inset between the border and the cell's text, in DIPs,
+  in drawing, height measurement, hit-testing and tab-stop text extents alike (`NaN` keeps the standard 5 px).
+  These are render-time settings for hosts that build the document model themselves: they carry across Undo
+  snapshots through `Clone` and are not written by the JSON, HTML or RTF writers.
 
 ### Fixed
 

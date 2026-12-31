@@ -81,8 +81,10 @@ public partial class RichEditor
         }
         var x = ColumnEdges(at.tb, start);
         var (r, c) = at.tb.AnchorOf(at.r, at.c);
+        var cell = at.tb.Cells[r][c];
+        double insetX = CellInsetX(cell);
         double right = x[Math.Min(c + at.tb.SpanOf(r, c).Item1, at.tb.Columns)];
-        return (x[c] + CellInset, Math.Max(10, right - x[c] - 2 * CellInset));
+        return (x[c] + insetX, Math.Max(10, right - x[c] - 2 * insetX));
     }
 
     // Part of a line brings no paragraph format along, but its tabs are nothing without their stops: a line that was empty
