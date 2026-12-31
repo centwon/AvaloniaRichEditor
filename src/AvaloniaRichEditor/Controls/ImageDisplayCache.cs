@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using AvaloniaRichEditor.Documents;
 
 namespace AvaloniaRichEditor.Controls;
@@ -37,7 +39,11 @@ internal sealed class ImageDisplayCache
 
     /// <summary>Advances the render frame counter so downgrade decisions inspect the maximum requested size
     /// across an entire frame (avoiding thrashing when the same <c>byte[]</c> is drawn at two sizes).</summary>
-    public void BeginFrame() => _frameId++;
+    public void BeginFrame()
+    {
+        _frameId++;
+        _ahead.Clear(); // this frame asks again for what it still wants
+    }
 
     private int _page;
 
@@ -76,8 +82,9 @@ internal sealed class ImageDisplayCache
     /// <summary>The bitmap to draw <paramref name="rawBytes"/> with at <paramref name="pixelWidth"/> ×
     /// <paramref name="pixelHeight"/> device pixels. <paramref name="modelBitmap"/> is the element's own decoded
     /// bitmap if it already has one (read without decoding); it is used when it is sharp enough, since it costs
-    /// nothing more.</summary>
-    public Bitmap? Get(byte[] rawBytes, Bitmap? modelBitmap, int pixelWidth, int pixelHeight)
+    /// nothing more. With <paramref name="ahead"/> — a picture drawn out of view — nothing is decoded here: what there is
+    /// so far is returned, null if nothing, and the decoding goes on beside the painting.</summary>
+    public Bitmap? Get(byte[] rawBytes, Bitmap? modelBitmap, int pixelWidth, int pixelHeight, bool ahead = false)
     {
         int clampedW = Math.Clamp(pixelWidth, 1, MaxDisplayDim);
         int clampedH = Math.Clamp(pixelHeight, 1, MaxDisplayDim);
@@ -120,8 +127,18 @@ internal sealed class ImageDisplayCache
             if (sharpEnough && !shouldDowngrade) return entry.Bitmap;
         }
 
-        var decoded = Decode(rawBytes, tw, th);
-        if (decoded.bitmap == null && entry?.Bitmap != null) return entry.Bitmap; // a failed upgrade keeps what it has
+        if (ahead) { DecodeAhead(rawBytes, tw, th); return entry?.Bitmap ?? modelBitmap; }
+        // It came into view while it was being decoded: the rest of that takes less than a decode of its own.
+        var decoded = _decoding is { } d && ReferenceEquals(d.Bytes, rawBytes) && (d.Width, d.Height) == (tw, th)
+            ? d.Work.GetAwaiter().GetResult() : Decode(rawBytes, tw, th);
+        _ahead.RemoveAll(a => ReferenceEquals(a.Bytes, rawBytes));
+        return Keep(rawBytes, entry, tw, th, decoded) ? decoded.bitmap ?? modelBitmap : entry!.Bitmap;
+    }
+
+    // False when it is not kept: a failed upgrade leaves the bitmap there was.
+    private bool Keep(byte[] rawBytes, Entry? entry, int tw, int th, (Bitmap? bitmap, bool atSourceSize, bool canDownscale) decoded)
+    {
+        if (decoded.bitmap == null && entry?.Bitmap != null) return false;
         _entries.AddOrUpdate(rawBytes, new Entry
         {
             Bitmap = decoded.bitmap,
@@ -134,7 +151,48 @@ internal sealed class ImageDisplayCache
             FrameMaxH = th,
             Page = _page,
         });
-        return decoded.bitmap ?? modelBitmap;
+        return true;
+    }
+
+    // ---- decoding ahead ------------------------------------------------------------------------------
+    // A paint draws one viewport more on each side than the screen shows, and decoded every picture it met there: each
+    // 12-megapixel photo a scroll came near held it up by 53 ms, four frames (measured 2026-12-31). Those out of view are
+    // now decoded on another thread, one at a time, and are there by the time the scroll gets to them. Nobody is told: what
+    // brings one into view paints anyway, and a paint for it alone took the place of one of the scroll's (26 ms for 13).
+
+    private readonly List<(byte[] Bytes, int Width, int Height)> _ahead = new(); // this frame's, not begun yet
+    private (byte[] Bytes, int Width, int Height, Entry? Before, Task<(Bitmap? bitmap, bool atSourceSize, bool canDownscale)> Work)? _decoding;
+
+    private void DecodeAhead(byte[] rawBytes, int width, int height)
+    {
+        if (_decoding is { } d && ReferenceEquals(d.Bytes, rawBytes) && d.Width >= width && d.Height >= height) return;
+        int i = _ahead.FindIndex(a => ReferenceEquals(a.Bytes, rawBytes));
+        if (i < 0) _ahead.Add((rawBytes, width, height));
+        else _ahead[i] = (rawBytes, Math.Max(width, _ahead[i].Width), Math.Max(height, _ahead[i].Height)); // drawn twice
+        if (_decoding == null) DecodeNext();
+    }
+
+    private void DecodeNext()
+    {
+        var (bytes, width, height) = _ahead[0];
+        _ahead.RemoveAt(0);
+        _entries.TryGetValue(bytes, out var before);
+        var ui = Dispatcher.UIThread;
+        _decoding = (bytes, width, height, before, Task.Run(() =>
+        {
+            try { return Decode(bytes, width, height); }
+            finally { ui.Post(Decoded); }
+        }));
+    }
+
+    private void Decoded()
+    {
+        var (bytes, width, height, before, work) = _decoding!.Value;
+        _decoding = null;
+        _entries.TryGetValue(bytes, out var now);
+        // Not when it came into view meanwhile, and was kept there.
+        if (ReferenceEquals(now, before)) Keep(bytes, now, width, height, work.GetAwaiter().GetResult());
+        if (_ahead.Count > 0) DecodeNext();
     }
 
     private static bool Smaller(Bitmap bmp, int w, int h)

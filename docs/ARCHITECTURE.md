@@ -35,7 +35,7 @@
   | `ReadingPlace` | 확대·창 폭이 바뀔 때 `RichEditorView`가 지킬 읽던 자리 |
   | `Pagination` | 쪽 나눔(쪽보다 큰 표 행은 셀 안에서)·용지·`ViewMode`·`FlowDocument.PageSetup` 동기화·인쇄·벡터 PDF(`SKDocument`) |
 
-  내부 헬퍼: `PointerGesture`(진행 중인 포인터 제스처 하나 — 끌어 선택·그림/열/행 리사이즈·개체/글자 끌기, 종류+대상, `Reset()`), `UndoManager`(타이핑 코얼레싱), `ImageDisplayCache`, `InputDialog`, `PrintPageVisual`, `SystemFontInfo`.
+  내부 헬퍼: `PointerGesture`(진행 중인 포인터 제스처 하나 — 끌어 선택·그림/열/행 리사이즈·개체/글자 끌기, 종류+대상, `Reset()`), `UndoManager`(타이핑 코얼레싱), `ImageDisplayCache`(그림을 그리는 크기로 디코드 — 화면에 보이는 것은 바로, 화면 밖의 것은 배경 스레드에서), `InputDialog`, `PrintPageVisual`, `SystemFontInfo`.
   공개 열거형 `RichEditorPageSize`·`RichEditorPageOrientation`·`RichEditorViewMode`.
   `RichEditorShortcuts` — Word 표준 단축키 표(키 처리·메뉴 힌트·툴바 툴팁의 단일 출처, 공개).
   접근성 `RichEditorAutomationPeer`(IValueProvider). 아이콘 훅 `RichEditorIcons`(전역 Provider)·`ToolbarIcons`.

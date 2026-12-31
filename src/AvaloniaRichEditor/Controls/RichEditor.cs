@@ -1508,7 +1508,7 @@ public partial class RichEditor : Control
         public Avalonia.Media.TextFormatting.TextRunProperties Props;
         // Resolved when the run DRAWS, not when the layout is built: a layout is built to measure every
         // paragraph, including ones never on screen, and the bitmap depends on the scale it is drawn at.
-        public System.Func<Avalonia.Media.Imaging.Bitmap?>? Picture;
+        public System.Func<Point, Avalonia.Media.Imaging.Bitmap?>? Picture;
         public Size ImageSize;
         // Inline table: the measured box and a closure that draws the grid + cell contents at a given
         // document-space origin (delegates to the recursive DrawNestedTable primitive).
@@ -1523,11 +1523,11 @@ public partial class RichEditor : Control
     private sealed class ImageTextRun : Avalonia.Media.TextFormatting.DrawableTextRun
     {
         private static readonly ReadOnlyMemory<char> _obj = "￼".AsMemory();
-        private readonly System.Func<Avalonia.Media.Imaging.Bitmap?>? _picture;
+        private readonly System.Func<Point, Avalonia.Media.Imaging.Bitmap?>? _picture;
         private readonly Size _size;
         private readonly Avalonia.Media.TextFormatting.TextRunProperties _props;
 
-        public ImageTextRun(System.Func<Avalonia.Media.Imaging.Bitmap?>? picture, Size size, Avalonia.Media.TextFormatting.TextRunProperties props)
+        public ImageTextRun(System.Func<Point, Avalonia.Media.Imaging.Bitmap?>? picture, Size size, Avalonia.Media.TextFormatting.TextRunProperties props)
         { _picture = picture; _size = size; _props = props; }
 
         public override ReadOnlyMemory<char> Text => _obj;
@@ -1538,7 +1538,7 @@ public partial class RichEditor : Control
 
         public override void Draw(DrawingContext context, Point origin)
         {
-            if (_picture?.Invoke() is { } bmp)
+            if (_picture?.Invoke(origin) is { } bmp)
                 DrawPicture(context, bmp, new Rect(origin.X, origin.Y, _size.Width, _size.Height));
         }
     }
@@ -2018,7 +2018,7 @@ public partial class RichEditor : Control
                 var imageSize = new Size(img.Width > 0 ? img.Width : 16, img.Height > 0 ? img.Height : 16);
                 segs.Add(new LayoutSeg
                 {
-                    Picture = () => PictureToDraw(img, imageSize.Width, imageSize.Height),
+                    Picture = at => PictureToDraw(img, imageSize.Width, imageSize.Height, OutOfView(at.Y, imageSize.Height)),
                     ImageSize = imageSize,
                     Props = defaultProps
                 });

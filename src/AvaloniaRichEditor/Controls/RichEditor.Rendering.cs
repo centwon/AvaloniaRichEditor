@@ -235,12 +235,14 @@ public partial class RichEditor
         // block holding the caret or selection anchor always draws so _lastCaretPoint/BringIntoView
         // stay correct even when the caret is scrolled off-screen. No ScrollViewer => no culling.
         double visTop = double.NegativeInfinity, visBottom = double.PositiveInfinity;
+        double screenTop = double.NegativeInfinity, screenBottom = double.PositiveInfinity; // without the slack
         if (this.FindAncestorOfType<ScrollViewer>() is { } scroller
             && scroller.TranslatePoint(default, this) is { } vt
             && scroller.TranslatePoint(new Point(0, scroller.Viewport.Height), this) is { } vb)
         {
             // TranslatePoint runs the full transform chain, so zoom (LayoutTransform) is handled.
             double slack = Math.Max(400, vb.Y - vt.Y); // one viewport of slack on each side
+            (screenTop, screenBottom) = (vt.Y, vb.Y);
             visTop = vt.Y - slack;
             visBottom = vb.Y + slack;
         }
@@ -252,6 +254,7 @@ public partial class RichEditor
         if (!IsPaged)
         {
             // Continuous (Free): one walk at the control width.
+            (_viewTop, _viewBottom) = (screenTop, screenBottom);
             (caretPoint, caretHeight, blockCaretRect) = DrawDocumentBlocks(context, Bounds.Width, visTop, visBottom);
             FlushPictureChrome(context);
         }
@@ -271,6 +274,7 @@ public partial class RichEditor
                 double viewTop = PagedContentTopView(i);
                 double clipH = i + 1 < breaks.Count ? breaks.EndOf(i) - sliceTop : Math.Max(1, _measuredHeight - viewTop);
                 if (viewTop + clipH < visTop || viewTop > visBottom) continue;
+                (_viewTop, _viewBottom) = (screenTop - viewTop + sliceTop, screenBottom - viewTop + sliceTop);
                 if (i > 0) // dashed separator centered in the gap above this page
                 {
                     double sepY = viewTop - NoChromePageGap / 2;
@@ -325,6 +329,7 @@ public partial class RichEditor
                 // To the left as far as a quote's bar stands out of the text.
                 var clip = new Rect(paper.X + PageClipLeft, contentBox.Y, paper.Width - PageClipLeft,
                     Math.Min(contentBox.Height, breaks.EndOf(i) - sliceTop));
+                (_viewTop, _viewBottom) = (screenTop - contentBox.Y + sliceTop, screenBottom - contentBox.Y + sliceTop);
                 using (context.PushClip(clip))
                 using (context.PushTransform(Matrix.CreateTranslation(dx, contentBox.Y - sliceTop)))
                 {
@@ -887,7 +892,9 @@ public partial class RichEditor
                 }
                 double width = img.DrawnSize.Width;
                 double height = beHeight; // == img.DrawnSize.Height, shared with measure/hit-tests
-                if (PictureToDraw(img, width, height) is { } picture)
+                // The caret's and the selected one at once, wherever they are: the caret beside a picture is known from drawing it.
+                bool ahead = OutOfView(yOffset, height) && !ReferenceEquals(img, _caretBlock) && !ReferenceEquals(img, _selectedBlock);
+                if (PictureToDraw(img, width, height, ahead) is { } picture)
                 {
                     double imgX = listIndent + img.Indent;
                     var imgRect = new Rect(imgX, yOffset, width, height);
@@ -1080,7 +1087,7 @@ public partial class RichEditor
                 // same selection overlay + resize handle as a top-level block image, registered in
                 // document coordinates so the shared resize/hit-test paths work unchanged.
                 var (iw, ih) = CellImageSize(cimg, innerW);
-                if (ItemOnPage(blkY, blkY + ih) && PictureToDraw(cimg, iw, ih) is { } bmp)
+                if (ItemOnPage(blkY, blkY + ih) && PictureToDraw(cimg, iw, ih, OutOfView(blkY, ih)) is { } bmp)
                 {
                     var ir = new Rect(ox, blkY, iw, ih);
                     DrawPicture(context, bmp, ir);
