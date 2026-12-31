@@ -641,19 +641,23 @@ public partial class RichEditor
     internal PageList ComputePageBreaks(double contentWidth, double pageContentHeight)
         => ComputePageBreaksCore(contentWidth, pageContentHeight, recordBlockMap: false);
 
+    // What goes on below the next page's start, from x to x: in a cell, and beside the table too where the cell is at its side —
+    // a press there is on the cell's lines.
+    internal readonly record struct CellOver(double Left, double Right, double Bottom);
+
     // The page starts, and where each page ends. The two differ where a page ends inside the cells of a table: the next page
     // starts at the first line that did not fit, whichever cell it is in, and a line that began above it in the cell beside
     // goes on below that place, on the page it began on. What stands in a cell is on the page its top is on (ItemOnPage).
     internal sealed class PageList : List<double>
     {
-        private readonly List<(double End, List<Rect>? Over, double Overhang)> _ends = new();
+        private readonly List<(double End, List<CellOver>? Over, double Overhang)> _ends = new();
 
         public PageList() => Add(0);
 
         public void Break(double at) => Break(at, at, null);
 
         // `over`: what goes on below the next page's start, where there are cells it could be in.
-        public void Break(double at, double end, List<Rect>? over)
+        public void Break(double at, double end, List<CellOver>? over)
         {
             _ends.Add((end, over, OverhangBefore(Count - 1) + Math.Max(0, end - at)));
             Add(at);
@@ -668,7 +672,7 @@ public partial class RichEditor
         // next page's start, or to that start.
         public double GoesOnTo(int page, double x)
         {
-            foreach (var r in _ends[page].Over ?? new()) if (x >= r.X && x < r.Right) return Math.Min(r.Bottom, _ends[page].End);
+            foreach (var r in _ends[page].Over ?? new()) if (x >= r.Left && x < r.Right) return Math.Min(r.Bottom, _ends[page].End);
             return this[page + 1];
         }
 
@@ -806,7 +810,7 @@ public partial class RichEditor
 
         // The end of the page that starts at `pageStart` and that the table goes on past: where the next one starts, where
         // this one's cells end, and what goes on from the one to the other (null when no cell does).
-        public (double at, double end, List<Rect>? over) NextPage(TableBlock tb, in TableLayout tl, double pageStart)
+        public (double at, double end, List<CellOver>? over) NextPage(TableBlock tb, in TableLayout tl, double pageStart)
         {
             double limit = pageStart + _pageHeight, at = InTable(tb, tl, limit, pageStart);
             // Kept whole for the sake of its edge, a row beside a merged cell began a page that ended a few pixels on, where what
@@ -819,8 +823,8 @@ public partial class RichEditor
                 if (split > at + BreakEps && split <= limit + BreakEps && InTable(tb, tl, at + _pageHeight, at) <= split + BreakEps) at = split;
             }
             double end = at;
-            List<Rect>? over = null;
-            foreach (var (r, c, rect) in CellsAcross(tb, tl, at)) AddOver(tb.Cells[r][c], rect, at, over ??= new());
+            List<CellOver>? over = null;
+            foreach (var (r, c, rect) in CellsAcross(tb, tl, at)) AddOver(tb.Cells[r][c], rect, tl, at, over ??= new(), double.NegativeInfinity, double.PositiveInfinity);
             foreach (var o in over ?? new()) end = Math.Max(end, o.Bottom);
             return (at, Math.Max(at, Math.Min(end, limit)), over); // the next one starts below the limit after a line taller than a page
         }
@@ -925,10 +929,13 @@ public partial class RichEditor
             }
         }
 
-        // What began above `y` in the cell and goes on below it: as wide as the cell, and to where it ends.
-        private void AddOver(TableCell cell, Rect rect, double y, List<Rect> over)
+        // What began above `y` in the cell and goes on below it, to where it ends: as wide as the cell, and at a side of its
+        // table to `left` or `right`, where the room the table is in ends.
+        private void AddOver(TableCell cell, Rect rect, in TableLayout tl, double y, List<CellOver> over, double left, double right)
         {
-            void Add(double bottom) => over.Add(new Rect(rect.X, y, rect.Width, bottom - y));
+            if (rect.X > tl.ColX[0] + BreakEps) left = rect.X;
+            if (rect.Right < tl.ColX[^1] - BreakEps) right = rect.Right;
+            void Add(double bottom) => over.Add(new CellOver(left, right, bottom));
             var tops = Tops(cell, rect);
             int i = BlockAt(tops, y);
             if (i == cell.Blocks.Count || tops[i] >= y - SliceEdge) return;
@@ -947,7 +954,8 @@ public partial class RichEditor
                     }
                     return;
                 case TableBlock nt:
-                    foreach (var (r, c, inner) in CellsAcross(nt, Nested(nt, rect, tops[i]), y)) AddOver(nt.Cells[r][c], inner, y, over);
+                    var table = Nested(nt, rect, tops[i]);
+                    foreach (var (r, c, inner) in CellsAcross(nt, table, y)) AddOver(nt.Cells[r][c], inner, table, y, over, left, right);
                     return;
                 default:
                     Add(tops[i + 1]);
