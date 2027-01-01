@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`RichEditor.GetCaretTextExtent()`** tells where the text of the caret's paragraph starts and how wide its lines can be,
   in the editor's coordinates, in a table cell and on a page too: what an application's own ruler needs. It also tells
   where the column starts, which the default tab stops count from in an indented paragraph. (#132)
+- **`TableBlock.HasBorders`**: set it to `false` for a table without lines, one that only lays its content out. It is drawn
+  without them on screen, in print and in PDF, saved with the document, and written to HTML and RTF without them. The lines
+  take no room, so nothing moves. Earlier versions open such a document, show the lines, and drop the setting when they save
+  it. A table read from HTML or RTF still has its lines. Proposed, with a first implementation, by @wadimk. (#152)
+- **`RichEditor.ShowTableGuides`** (default `true`): while a document is edited, a table without lines shows a pale dotted
+  guide where its cells are. It is never printed, and a read-only editor does not show it.
 
 ### Fixed
 

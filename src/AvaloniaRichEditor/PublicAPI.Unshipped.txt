@@ -2,4 +2,9 @@
 AvaloniaRichEditor.Controls.RichEditor.GetCaretTextExtent() -> (double ColumnLeft, double Left, double Width)?
 AvaloniaRichEditor.Controls.RichEditor.GetTabStops() -> System.Collections.Generic.IReadOnlyList<AvaloniaRichEditor.Documents.TabStop>!
 AvaloniaRichEditor.Controls.RichEditor.InsertJson(string! json) -> void
+AvaloniaRichEditor.Controls.RichEditor.ShowTableGuides.get -> bool
+AvaloniaRichEditor.Controls.RichEditor.ShowTableGuides.set -> void
+AvaloniaRichEditor.Documents.TableBlock.HasBorders.get -> bool
+AvaloniaRichEditor.Documents.TableBlock.HasBorders.set -> void
+static readonly AvaloniaRichEditor.Controls.RichEditor.ShowTableGuidesProperty -> Avalonia.StyledProperty<bool>!
 AvaloniaRichEditor.Controls.RichEditor.SetTabStops(System.Collections.Generic.IReadOnlyList<AvaloniaRichEditor.Documents.TabStop>! stops) -> void

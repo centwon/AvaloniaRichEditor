@@ -249,7 +249,7 @@ namespace AvaloniaRichEditor.Formatters
             string sizing = asInline
                 ? $"width:{(int)Math.Max(1, SumColumnWidths(tb))}px; display:inline-table; vertical-align:middle;"
                 : "width:100%;";
-            sb.Append($"<table{mark} border=\"1\" style=\"border-collapse:collapse; {sizing}\">\n");
+            sb.Append($"<table{mark} border=\"{(tb.HasBorders ? 1 : 0)}\" style=\"border-collapse:collapse; {sizing}\">\n");
             // Per-column widths as a <colgroup> so the import restores the exact column proportions
             // (without it every column came back at the default width — the table looked squished).
             if (tb.ColumnWidths.Count > 0)
