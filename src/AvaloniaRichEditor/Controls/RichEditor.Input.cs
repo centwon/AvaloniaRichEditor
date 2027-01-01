@@ -2026,7 +2026,7 @@ public partial class RichEditor
                 if (b is TableBlock tb && TryEnterTableRow(tb, firstRow: down)) return true;
                 if (!IsReadOnly) { _caretBlock = b; _caretBlockAfter = !down; return false; }
             }
-            var hit = GetPositionFromPoint(new Point(x, at));
+            var hit = NearestPosition(new Point(x, at));
             if (hit.Paragraph != null && !ReferenceEquals(hit.Paragraph, from.Paragraph)
                 && (down ? hit.CompareTo(from) > 0 : hit.CompareTo(from) < 0))
             {
@@ -2036,7 +2036,7 @@ public partial class RichEditor
             }
             if (down ? at >= last : at <= last) break;
         }
-        _caretPosition = GetPositionFromPoint(new Point(x, y));
+        _caretPosition = NearestPosition(new Point(x, y));
         return true;
     }
 
@@ -2098,7 +2098,7 @@ public partial class RichEditor
     private void MovePage(bool down, bool shift)
     {
         double y = _lastCaretPoint.Y + (down ? PageStep() : -PageStep());
-        var hit = GetPositionFromPoint(new Point(_lastCaretPoint.X, Math.Max(0, y)));
+        var hit = NearestPosition(new Point(_lastCaretPoint.X, Math.Max(0, y)));
         double end = BlockMapUsable(ContentLayoutWidth) ? _blockStarts![^1] : 0;
         if (hit.Paragraph != null && _caretPosition.Paragraph != null && y > 0 && y < end
             && (down ? hit.CompareTo(_caretPosition) <= 0 : hit.CompareTo(_caretPosition) >= 0))

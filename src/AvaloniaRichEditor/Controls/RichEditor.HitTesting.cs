@@ -77,7 +77,8 @@ public partial class RichEditor
 
     // The top-level blocks a point at `y` can touch, and the walk's y at the first of them: the block whose band
     // holds y and its neighbours (a band starts at the end of the block above, so a point in a gap or a margin is
-    // next to the two blocks around it). The whole document, from 0, when the map cannot be used.
+    // next to the two blocks around it; over a picture or a divider, to what is above that too, where a page may end between
+    // them and it). The whole document, from 0, when the map cannot be used.
     private (int from, int to, double yStart, bool narrowed) BlocksNear(double y, double width)
     {
         int n = Document?.Blocks.Count ?? 0;
@@ -86,6 +87,7 @@ public partial class RichEditor
         int lo = 0, hi = n - 1; // the last block starting at or above y
         while (lo < hi) { int mid = (lo + hi + 1) >> 1; if (starts[mid] <= y) lo = mid; else hi = mid - 1; }
         int from = Math.Max(0, lo - 1), to = Math.Min(n - 1, lo + 1);
+        if (from > 0 && Document!.Blocks[from] is ImageBlock or DividerBlock) from--;
         for (int k = from; k <= to; k++)
             if (!ReferenceEquals(_blockMapBlocks![k], Document!.Blocks[k])) return (0, n - 1, 0, false);
         return (from, to, starts[from], true);
@@ -712,6 +714,7 @@ public partial class RichEditor
     {
         double by = 0;
         Paragraph? lastPara = null;
+        bool lastOnPage = false;
         double lastTop = 0, lastLeft = ox, lastWidth = innerW;
         foreach (var cb in blocks)
         {
@@ -721,7 +724,9 @@ public partial class RichEditor
                 double pl = CellParaLeft(bp); // list/indent gutter, as every other cell walk applies
                 double bw = Math.Max(10, innerW - pl);
                 double bh = DrawnHeight(bp, bw, ParagraphHeight(bp, bw)); // the composition grows what's painted here
-                lastPara = bp; lastTop = blkTop; lastLeft = ox + pl; lastWidth = bw;
+                bool onPage = OnPagePart(blkTop, blkTop + bh);
+                if (lastOnPage && !onPage) break; // the page ends before it
+                lastPara = bp; lastOnPage = onPage; lastTop = blkTop; lastLeft = ox + pl; lastWidth = bw;
                 if (p.Y <= blkTop + bh)
                 {
                     var bl = BuildTextLayout(bp, bw); // only the paragraph the point is in
@@ -740,11 +745,13 @@ public partial class RichEditor
             else if (cb is TableBlock nt)
             {
                 var tl = LayoutTable(nt, ox, blkTop);
-                if (p.Y <= blkTop + tl.TotalHeight) return HitTestCells(nt, tl, p);
+                // Where the page before ended between its rows, the padding of the one above goes on below that.
+                double y = Math.Max(p.Y, _pagePart.Top + CellInset + SliceEdge);
+                if (y <= blkTop + tl.TotalHeight) return HitTestCells(nt, tl, p.WithY(y));
                 by += tl.TotalHeight;
             }
         }
-        // Below all blocks: snap to the last paragraph seen.
+        // Below all blocks, or all of the page's: snap to the last paragraph seen.
         if (lastPara == null) return null;
         var snapped = HitTestLogicalIndex(lastPara, lastWidth, BuildTextLayout(lastPara, lastWidth), new Point(p.X - lastLeft, p.Y - lastTop));
         return new TextPointer(lastPara, snapped.Index) { AtLineEnd = snapped.AtLineEnd };
@@ -806,7 +813,23 @@ public partial class RichEditor
         return null;
     }
 
+    // The place for a point of the pointer (MapViewToDoc): on the nearest line of the page it is on, where that has one in the
+    // column there. Under the last line of a page that ended in a wide gap the next page's first line was nearer, and over a
+    // picture that began one the last line of the page before. A key goes on over a page's end (NearestPosition).
     internal TextPointer GetPositionFromPoint(Point p)
+    {
+        if (!IsPaged) return NearestPosition(p);
+        _pagePart = PagePartAt(p);
+        try { return NearestPosition(p); }
+        finally { _pagePart = AnyPage; }
+    }
+
+    private static readonly (double Top, double End) AnyPage = (double.NegativeInfinity, double.PositiveInfinity);
+    private (double Top, double End) _pagePart = AnyPage; // while GetPositionFromPoint looks: a line on it goes before a nearer one that is not
+
+    private bool OnPagePart(double top, double bottom) => top < _pagePart.End - SliceEdge && bottom > _pagePart.Top + SliceEdge;
+
+    private TextPointer NearestPosition(Point p)
     {
         if (Document == null || Document.Blocks.Count == 0)
             return new TextPointer(null, 0);
@@ -818,12 +841,13 @@ public partial class RichEditor
             ?? new TextPointer(Document.Blocks[0] as Paragraph, 0);
     }
 
-    // The walk of GetPositionFromPoint over blocks from..to, the first starting at y0; null when none of them holds a
+    // The walk of NearestPosition over blocks from..to, the first starting at y0; null when none of them holds a
     // candidate.
     private TextPointer? PositionFromPointIn(Point p, int from, int to, double y0)
     {
         double maxWidth = ContentLayoutWidth;
         double bestDistY = double.MaxValue;
+        bool bestOnPage = false;
         Paragraph? bestPara = null;
         int bestLocalIndex = 0;
         bool bestAtLineEnd = false; // affinity of the winning candidate; reset with it below
@@ -834,20 +858,29 @@ public partial class RichEditor
         bool bestNeedsHit = false;
         (TableBlock tb, TableLayout tl)? bestTable = null; // the nearest block, when bestPara is null
 
+        // Whether what stands from `top` to `bottom`, `dist` from the point, goes before the best so far: then it is the best.
+        bool Better(double dist, double top, double bottom)
+        {
+            bool onPage = OnPagePart(top, bottom);
+            if (onPage == bestOnPage ? dist >= bestDistY : bestOnPage) return false;
+            (bestDistY, bestOnPage) = (dist, onPage);
+            return true;
+        }
+
         foreach (var (block, top, h, tl) in WalkBlocks(from, to, y0, maxWidth))
         {
             if (block is TableBlock tb && tl is { } t)
             {
                 if (p.Y >= top && p.Y <= top + h) return HitTestCells(tb, t, p);
                 double distY = p.Y < top ? top - p.Y : p.Y - (top + h);
-                if (distY < bestDistY) (bestDistY, bestTable, bestPara) = (distY, (tb, t), null);
+                if (Better(distY, top, top + h)) (bestTable, bestPara) = ((tb, t), null);
             }
             else if (block is Paragraph paragraph)
             {
                 if (GetParagraphLength(paragraph) == 0) // empty paragraph: extent is a single line height
                 {
                     double dY = p.Y < top ? top - p.Y : (p.Y > top + h ? p.Y - (top + h) : 0);
-                    if (dY < bestDistY) { bestDistY = dY; bestPara = paragraph; bestLocalIndex = 0; bestAtLineEnd = false; bestNeedsHit = false; }
+                    if (Better(dY, top, top + h)) { bestPara = paragraph; bestLocalIndex = 0; bestAtLineEnd = false; bestNeedsHit = false; }
                 }
                 else
                 {
@@ -856,9 +889,8 @@ public partial class RichEditor
                         InlineTableHitDescent(paragraph, ParaLayout(paragraph, maxWidth), ParaLeft(paragraph), top, p) is { } descended)
                         return descended;
                     double distY2 = p.Y < top ? top - p.Y : (p.Y > top + h ? p.Y - (top + h) : 0);
-                    if (distY2 < bestDistY)
+                    if (Better(distY2, top, top + h))
                     {
-                        bestDistY = distY2;
                         bestPara = paragraph;
                         bestTop = top;
                         bestNeedsHit = true;

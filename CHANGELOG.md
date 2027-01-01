@@ -46,6 +46,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A click on the margin above a page goes to that page's first line**; it went to the last line of the page before. In a
   table row that goes on over the pages, a click in the empty room at the top of a cell goes to the cell's first line on
   that page too, and no longer opens a link or selects a picture that is on the page before.
+- **A click on a page's margin stays on that page** where the page ends in a wide gap or beside a divider, or begins with a
+  picture. Under such a page the click went to the first line of the next one, and over it to the last line of the one
+  before, because that line was nearer. The same holds in a table cell. The arrow keys, PageUp and PageDown, print and PDF
+  are unchanged.
 
 ## [1.5.0] - 2026-12-29
 
