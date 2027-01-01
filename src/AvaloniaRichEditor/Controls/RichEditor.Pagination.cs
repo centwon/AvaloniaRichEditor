@@ -638,6 +638,16 @@ public partial class RichEditor
         return PagedChrome ? Math.Min(foot, br[page] + PaperContentHeight) : foot; // the paper shows no more of a line taller than it
     }
 
+    // What the page a place is on shows in the column there, of a place MapViewToDoc gave. What is taller than a page is on
+    // several: beside it, what both of them show.
+    private (double Top, double End) PagePartAt(Point p)
+    {
+        int page = PageOfDocY(p.Y);
+        double top = PageHead(page, p.X), end = PageFoot(page, p.X);
+        if (page == 0 || p.Y >= EnsurePageBreaks().GoesOnTo(page - 1, p.X)) return (top, end);
+        return (PageHead(page - 1, p.X), p.Y < top ? top : end); // the page before goes on there
+    }
+
     // `y`, or the nearest place above it that is on no edge of a table's row. The foot of a table in a line is above the line's
     // where text beside it goes lower, and that of a table in its last row above that.
     private double AboveRowEdges(double x, double y)

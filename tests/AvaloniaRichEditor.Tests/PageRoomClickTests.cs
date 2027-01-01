@@ -294,6 +294,78 @@ public class PageRoomClickTests
         }
     }
 
+    // The margin under a page is its last line and the one over the next page that one's first, whatever is between the two: one
+    // of the two was nearer to both margins, and a click on the other page's went over to it.
+    [AvaloniaTheory]
+    [InlineData("gap")]
+    [InlineData("divider")]
+    [InlineData("picture")]
+    public void AClickOnAMargin_IsOnTheLineNextToItOnThatPage(string between)
+    {
+        var doc = new FlowDocument();
+        doc.Blocks.Clear();
+        for (int i = 0; i < 40; i++)
+        {
+            doc.Blocks.Add(new Paragraph { MarginBottom = between == "gap" ? 30 : 0, Inlines = { new Run { Text = "line " + i } } });
+            if (between == "divider") doc.Blocks.Add(new DividerBlock());
+            if (between == "picture") doc.Blocks.Add(new ImageBlock { Width = 100, Height = 150 + i * 7 });
+        }
+        var ed = new RichEditor { ViewMode = RichEditorViewMode.Page, PageSize = RichEditorPageSize.A5, Document = doc };
+        using var host = InteractionHost.Create(ed, 1000, 2600);
+        host.Render();
+        var breaks = ed.EnsurePageBreaks();
+        (int line, double y) Click(double x, double below)
+        {
+            var at = ed.TranslatePoint(ed.MapDocToView(new Point(x, 0.01)) + new Point(0, ed.PaperContentHeight + below), host.Window)!.Value;
+            host.Window.MouseDown(at, MouseButton.Left);
+            host.Window.MouseUp(at, MouseButton.Left);
+            host.Render();
+            return (ed.Document!.Blocks.OfType<Paragraph>().ToList().IndexOf(ed._caretPosition.Paragraph!), ed._lastCaretPoint.Y);
+        }
+        var under = Click(20, 30);
+        var over = Click(60, ed.PagePadBottom + RichEditor.PageGap + 30);
+        Assert.True(under.y < breaks[1] && over.y >= breaks[1], $"{under}, {over}, the page ends at {breaks[1]}");
+        Assert.Equal(under.line + 1, over.line);
+    }
+
+    // The keys go by what is nearest, over the end of a page too: kept to the page, ↑ from the first line of one went past the
+    // picture that ends the page before, and PageDown to a line less far.
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheKeys_GoToWhatIsNearest_OverTheEndOfAPage(bool pictures)
+    {
+        var doc = new FlowDocument();
+        doc.Blocks.Clear();
+        for (int i = 0; i < 40; i++)
+        {
+            doc.Blocks.Add(new Paragraph { MarginTop = 60, Inlines = { new Run { Text = "line " + i } } });
+            if (pictures) doc.Blocks.Add(new ImageBlock { Width = 100, Height = 100 + i * 7 });
+        }
+        var ed = new RichEditor { ViewMode = RichEditorViewMode.Page, PageSize = RichEditorPageSize.A5, Document = doc };
+        using var host = InteractionHost.Create(ed, 1000, 500);
+        host.Render();
+        var lines = doc.Blocks.OfType<Paragraph>().ToList();
+        void At(int i) { ed._caretBlock = null; ed._caretPosition = new TextPointer(lines[i], 0); host.Render(); }
+        var tops = new double[lines.Count];
+        for (int i = 0; i < lines.Count; i++) { At(i); tops[i] = ed._lastCaretPoint.Y; }
+        double height = ed._lastCaretHeight;
+        var breaks = ed.EnsurePageBreaks();
+        int Page(double y) => Enumerable.Range(0, breaks.Count).Last(p => breaks[p] <= y);
+        int first = 0; // lines a page begins with
+        for (int i = 1; i < lines.Count; i++)
+        {
+            if (Page(tops[i]) > Page(pictures ? tops[i] - 75 : tops[i - 1])) first++;
+            At(i);
+            host.Key(pictures ? Key.Up : Key.PageDown);
+            if (pictures) { Assert.Same(doc.Blocks[i * 2 - 1], ed._caretBlock); continue; }
+            double to = tops[i] + 460; // a page is 500 where nothing scrolls, 40 of them seen before
+            double Far(double top) => Math.Max(0, Math.Max(top - to, to - top - height));
+            if (to < tops[^1]) Assert.InRange(Far(tops[lines.IndexOf(ed._caretPosition.Paragraph!)]), 0, tops.Min(Far) + 4);
+        }
+        Assert.True(first > 1, "no page begins with a line");
+    }
+
     private static TableBlock Rows(int n)
     {
         var t = new TableBlock(n, 1);
