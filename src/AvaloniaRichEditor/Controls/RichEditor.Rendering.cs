@@ -25,6 +25,10 @@ public partial class RichEditor
     private static readonly Avalonia.Media.Immutable.ImmutablePen AccentPen2 = new(AccentBrush, 2);
     private static readonly Avalonia.Media.Immutable.ImmutablePen AccentPen15 = new(AccentBrush, 1.5);
     private static readonly Avalonia.Media.Immutable.ImmutablePen AccentBorderPen = new(new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(120, 0, 120, 215)), 1);
+    // The guide where a table without borders would have its lines (ShowTableGuides).
+    private static readonly Avalonia.Media.Immutable.ImmutablePen TableGuidePen =
+        new(new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(0x66, 0x7F, 0x9F, 0xCF)), 1,
+            new Avalonia.Media.Immutable.ImmutableDashStyle(new double[] { 1, 1 }, 0));
     // Faint dashed marker at page boundaries when a paper size is set but page chrome is off.
     private static readonly Avalonia.Media.Immutable.ImmutablePen PageBreakPen =
         new(new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(110, 0x9E, 0x9E, 0x9E)), 1,
@@ -507,6 +511,28 @@ public partial class RichEditor
         return line.Baseline + descent;
     }
 
+    // Where the cells of a table without borders are, while it is edited. Two cells share one line, drawn once (it is
+    // translucent): each cell draws its left and top side, and the other two only where no cell follows — at the
+    // table's edge and where the page ends. After every cell, so a neighbour's background does not cover half of it.
+    private void DrawTableGuides(DrawingContext context, TableBlock tb, TableLayout tl, Rect table)
+    {
+        if (tb.HasBorders || !ShowTableGuides || IsReadOnly) return;
+        foreach (var (_, _, rect) in tl.AnchorRects)
+        {
+            if (OutsideDrawn(rect.Y, rect.Bottom)) continue;
+            var cell = InsetTableEdges(rect, table);
+            var part = OnPage(cell);
+            Across(part.Top);
+            Down(part.Left);
+            if (cell.Right < rect.Right) Down(part.Right);
+            if (part.Bottom < rect.Bottom) Across(part.Bottom);
+
+            // From a whole pixel: dots that start half way into one are smeared into an even line.
+            void Across(double y) => context.DrawLine(TableGuidePen, new Point(Math.Round(rect.X), y), new Point(rect.Right, y));
+            void Down(double x) => context.DrawLine(TableGuidePen, new Point(x, Math.Round(part.Top)), new Point(x, part.Bottom));
+        }
+    }
+
     private static Rect InsetTableEdges(Rect cell, Rect table)
     {
         const double half = 0.5, eps = 0.01;
@@ -736,7 +762,7 @@ public partial class RichEditor
 
                     if (cell.Background != null)
                         context.FillRectangle(cell.Background, rect);
-                    context.DrawRectangle(null, GrayBorderPen, OnPage(InsetTableEdges(rect, tableBox)));
+                    if (tb.HasBorders) context.DrawRectangle(null, GrayBorderPen, OnPage(InsetTableEdges(rect, tableBox)));
 
                     // A cell is in "cell-selection mode" when it's part of a multi-cell drag block, or its
                     // whole content is selected (Tab focus / triple-click). Such cells show a fill and NO
@@ -755,6 +781,7 @@ public partial class RichEditor
                         ref caretPoint, ref caretHeight);
                 }
 
+                if (chrome) DrawTableGuides(context, tb, tl, tableBox);
                 if (chrome) RecordResizeBands(tb, tl);
 
                 yOffset = tableTop + tl.TotalHeight;
@@ -1200,13 +1227,14 @@ public partial class RichEditor
             using var unseen = outside && _page != null ? context.PushClip(default(Rect)) : default; // see the top-level walk
             var cell = tb.Cells[r][c];
             if (cell.Background != null) context.FillRectangle(cell.Background, rect);
-            context.DrawRectangle(null, GrayBorderPen, rect);
+            if (tb.HasBorders) context.DrawRectangle(null, GrayBorderPen, rect);
             bool inBlock = cellBlock is { } cb && r >= cb.r0 && r <= cb.r1 && c >= cb.c0 && c <= cb.c1;
             if (inBlock) context.FillRectangle(SelectionBrush, rect);
             DrawCellBlockList(context, cell.Blocks, rect.X + 5, rect.Y + 5 + CellContentOffsetY(cell, rect), Math.Max(10, rect.Width - 10), chrome,
                 cellSelected: inBlock, cellRangeActive: cellBlock != null, selectedParagraphs, selStart, selEnd,
                 ref caretPoint, ref caretHeight);
         }
+        if (chrome) DrawTableGuides(context, tb, tl, new Rect(startX, top, tl.TableWidth, tl.TotalHeight));
         // A nested or inline table selected as an object: the frame a selected top-level table has.
         if (chrome && (ReferenceEquals(tb, _selectedBlock) || ReferenceEquals(_selectedInlineTable?.it.Table, tb)))
         {

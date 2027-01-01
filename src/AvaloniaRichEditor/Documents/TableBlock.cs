@@ -17,6 +17,12 @@ public class TableBlock : Block
     public List<double> ColumnWidths { get; set; } = new();
     /// <summary>User-specified minimum row heights in pixels. 0 = auto (content-driven).</summary>
     public List<double> RowHeights { get; set; } = new();
+    /// <summary>Whether the table has its lines: a thin gray one around every cell. False for a table that only lays its
+    /// content out, as a document from Word often has. Such a table shows a pale guide in place of its lines while it is
+    /// edited (<see cref="AvaloniaRichEditor.Controls.RichEditor.ShowTableGuides"/>). The lines take no room, so nothing
+    /// moves. Saved with the document and written to HTML and RTF; a table read from HTML or RTF always has its lines.
+    /// Default: true.</summary>
+    public bool HasBorders { get; set; } = true;
     /// <summary>The grid of cells ([row][column]). The grid is always dense/rectangular. Each
     /// <see cref="TableCell"/> holds a list of blocks (one paragraph through phases P1/P2).</summary>
     public List<List<TableCell>> Cells { get; set; } = new();
@@ -359,6 +365,7 @@ public class TableBlock : Block
         if (c1 < c0) (c0, c1) = (c1, c0);
         int rows = r1 - r0 + 1, cols = c1 - c0 + 1;
         var sub = Skeleton(rows, cols);
+        sub.HasBorders = HasBorders;
         for (int c = 0; c < cols; c++)
             sub.ColumnWidths.Add(c0 + c < ColumnWidths.Count ? ColumnWidths[c0 + c] : 100);
         // Row heights only when one of these rows has one set; rows past the (sparse) list are 0 — as the port.
@@ -646,6 +653,7 @@ public class TableBlock : Block
     {
         EnsureSpanConsistency();
         var tb = Skeleton(Rows, Columns);
+        tb.HasBorders = HasBorders;
         tb.Indent = Indent;
         tb.MarginTop = MarginTop;
         tb.MarginBottom = MarginBottom;

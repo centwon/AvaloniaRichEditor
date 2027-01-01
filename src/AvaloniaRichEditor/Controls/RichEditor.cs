@@ -147,6 +147,20 @@ public partial class RichEditor : Control
         set => SetValue(IsReadOnlyProperty, value);
     }
 
+    /// <inheritdoc cref="ShowTableGuides"/>
+    public static readonly StyledProperty<bool> ShowTableGuidesProperty =
+        AvaloniaProperty.Register<RichEditor, bool>(nameof(ShowTableGuides), true);
+
+    /// <summary>Whether a table without lines (<see cref="TableBlock.HasBorders"/> false) shows where its cells are, as a
+    /// pale dotted guide, while it is edited. On screen only, never in print or PDF, and not while
+    /// <see cref="IsReadOnly"/>: a viewer shows what will be printed. A setting of the control, so nothing is saved.
+    /// Default: true.</summary>
+    public bool ShowTableGuides
+    {
+        get => GetValue(ShowTableGuidesProperty);
+        set => SetValue(ShowTableGuidesProperty, value);
+    }
+
     /// <inheritdoc cref="SelectionBrush"/>
     // Immutable, like the static pens in the render file: a plain SolidColorBrush is an AvaloniaObject
     // and takes the thread affinity of whoever runs this static initializer. As a PROPERTY DEFAULT that
@@ -298,7 +312,7 @@ public partial class RichEditor : Control
     static RichEditor()
     {
         AffectsRender<RichEditor>(DocumentProperty, SelectionBrushProperty, CaretBrushProperty, DefaultForegroundProperty,
-            CanvasBackgroundProperty);
+            CanvasBackgroundProperty, ShowTableGuidesProperty);
         // ReadOnly drives the caret/IME/undo optimization. See RichEditor.Modes.cs.
         IsReadOnlyProperty.Changed.AddClassHandler<RichEditor>((x, e) => x.OnReadOnlyChanged(e.GetNewValue<bool>()));
     }

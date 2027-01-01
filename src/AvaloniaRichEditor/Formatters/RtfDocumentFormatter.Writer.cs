@@ -494,8 +494,9 @@ internal sealed class RtfWriter
                 // Cell borders. Without these Word and HWP draw the grid with NO lines at all — the
                 // table is there and selectable, but invisible, so an exported document does not look
                 // like the one on screen. The editor draws a plain single border, so emit that.
-                rowDef.Append(@"\clbrdrt\brdrs\brdrw10\clbrdrl\brdrs\brdrw10")
-                      .Append(@"\clbrdrb\brdrs\brdrw10\clbrdrr\brdrs\brdrw10");
+                if (tb.HasBorders)
+                    rowDef.Append(@"\clbrdrt\brdrs\brdrw10\clbrdrl\brdrs\brdrw10")
+                          .Append(@"\clbrdrb\brdrs\brdrw10\clbrdrr\brdrs\brdrw10");
 
                 rowDef.Append($@"\cellx{left + edge[Math.Min(col + Math.Max(cs, 1) - 1, tb.Columns - 1)]}");
             }

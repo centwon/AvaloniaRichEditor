@@ -276,7 +276,8 @@ public static class DocumentSerializer
                     MarginBottom = Unless(tb.MarginBottom, 10),
                     ColumnWidths = tb.ColumnWidths.ConvertAll(w => double.IsFinite(w) ? w : 100),
                     RowHeights = tb.RowHeights.Count > 0 ? tb.RowHeights.ConvertAll(h => double.IsFinite(h) ? h : 0) : null,
-                    Cells = new List<List<BlockDto>>()
+                    Cells = new List<List<BlockDto>>(),
+                    Borders = tb.HasBorders ? null : TableBordersDto.None()
                 };
                 foreach (var row in tb.Cells)
                 {
@@ -437,6 +438,7 @@ public static class DocumentSerializer
                 tb.Indent = d.Indent ?? 0;
                 tb.MarginTop = d.MarginTop ?? Block.AutoTopMargin; // absent = the editor's own gap
                 tb.MarginBottom = d.MarginBottom ?? 10;
+                tb.HasBorders = d.Borders is not { IsNone: true };
                 tb.Cells.Clear();
                 tb.ColumnWidths.Clear();
                 tb.RowHeights.Clear();
@@ -793,6 +795,41 @@ internal class BlockDto
 
     // Paragraph again. Last because it came last (1.5.0): the fields before it keep their order.
     public List<TabStopDto>? TabStops { get; set; } // omitted when there are none
+
+    // Table block again (1.6.0).
+    public TableBordersDto? Borders { get; set; } // omitted when the table has its lines
+}
+
+// The format gives each side of a table a line of its own (style, width, colour). This editor knows two cases: the
+// default line on every side (no object at all), and no line on any (all six "None"). Anything between reads as the
+// default lines.
+internal class TableBordersDto
+{
+    public BorderLineDto? Top { get; set; }
+    public BorderLineDto? Bottom { get; set; }
+    public BorderLineDto? Left { get; set; }
+    public BorderLineDto? Right { get; set; }
+    public BorderLineDto? InsideH { get; set; }
+    public BorderLineDto? InsideV { get; set; }
+
+    public static TableBordersDto None() => new()
+    {
+        Top = new() { Style = "None" }, Bottom = new() { Style = "None" }, Left = new() { Style = "None" },
+        Right = new() { Style = "None" }, InsideH = new() { Style = "None" }, InsideV = new() { Style = "None" },
+    };
+
+    [JsonIgnore]
+    public bool IsNone => Top is { IsNone: true } && Bottom is { IsNone: true } && Left is { IsNone: true }
+        && Right is { IsNone: true } && InsideH is { IsNone: true } && InsideV is { IsNone: true };
+}
+
+internal class BorderLineDto
+{
+    public string? Style { get; set; } // absent = Solid
+    public double? Width { get; set; } // px; absent = 1, and 0 or less is no line
+
+    [JsonIgnore]
+    public bool IsNone => Style == "None" || Width <= 0;
 }
 
 internal class TabStopDto
