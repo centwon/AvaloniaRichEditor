@@ -572,35 +572,52 @@ public class TallRowPagesTests
         Assert.True(t.ColumnWidths[0] < before - 10, $"{before} to {t.ColumnWidths[0]}");
     }
 
-    // A line taller than a page goes on over the pages, from the start of each: a press there is on what stands at that height.
-    [AvaloniaTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void APressAtTheTopOfAPage_InALineTallerThanAPage(bool picture)
+    // A picture taller than a page goes on over the pages, from the start of each: a press there is on what stands at that height.
+    [AvaloniaFact]
+    public void APressAtTheTopOfAPage_OnAPictureTallerThanAPage()
     {
         int seen = 0;
+        foreach (double size in new[] { 40.0, 60, 90, 120 })
+        {
+            var t = Table(1, 2, 180);
+            Fill(t.Cells[0][0], new Block[] { new ImageBlock { Width = 100, Height = 2200 } });
+            Fill(t.Cells[0][1], Many("b", 40, size));
+            var ed = Laid(Doc(t), RichEditorPageSize.A5);
+            var breaks = ed.EnsurePageBreaks();
+            for (int page = 1; page < 3; page++)
+            {
+                if (breaks.GoesOnTo(page - 1, 40) < breaks[page] + 50) continue;
+                seen++;
+                var at = ed.MapDocToView(new Point(40, breaks[page] + 0.01));
+                Assert.Equal(breaks[page] + 5.01, ed.MapViewToDoc(at + new Point(0, 5)).Y, 3);
+            }
+        }
+        Assert.True(seen > 0, "vacuous: no page ends below the start of the next");
+    }
+
+    // A table taller than a page in a line goes on with its next row, whatever is beside it.
+    [AvaloniaFact]
+    public void ATableInALine_TallerThanAPage_GoesOnWithTheNextRow()
+    {
         foreach (double size in new[] { 40.0, 60, 90, 120 })
         {
             var tall = Table(80, 1, 90);
             for (int r = 0; r < 80; r++) Fill(tall.Cells[r][0], new[] { P("row " + r) });
             var t = Table(1, 2, 180);
-            Fill(t.Cells[0][0], new Block[] { picture ? new ImageBlock { Width = 100, Height = 2200 } : new Paragraph { Inlines = { new InlineTable { Table = tall } } } });
+            Fill(t.Cells[0][0], new Block[] { new Paragraph { Inlines = { new InlineTable { Table = tall } } } });
             Fill(t.Cells[0][1], Many("b", 40, size));
             var ed = Laid(Doc(t), RichEditorPageSize.A5);
             var breaks = ed.EnsurePageBreaks();
-            double row = ed.ParagraphHeight(P("row 1"), 80) + 10;
-            for (int page = 1; page < 3; page++)
+            int At(int page, double y) => Words(ed.GetPositionFromPoint(ed.MapViewToDoc(ed.MapDocToView(new Point(40, breaks[page] + 0.01)) + new Point(0, y - breaks[page]))).Paragraph!)
+                is var words && words.StartsWith("row ") ? int.Parse(words[4..]) : -1; // -1 under the table
+            int first = Enumerable.Range(0, breaks.Count).First(i => breaks.GoesOnTo(i, 40) > breaks[i] + 300), seen = 0; // the empty line above has a page
+            for (int page = first + 1; page < breaks.Count - 1 && At(page, breaks.GoesOnFrom(page, 40) + 8) is > 0 and < 79 and var row; page++, seen++)
             {
-                if (breaks.GoesOnTo(page - 1, 40) < breaks[page] + 2 * row) continue;
-                seen++;
-                var at = ed.MapDocToView(new Point(40, breaks[page] + 0.01));
-                Assert.Equal(breaks[page] + 5.01, ed.MapViewToDoc(at + new Point(0, 5)).Y, 3);
-                if (picture) continue;
-                int At(double y) => int.Parse(Words(ed.GetPositionFromPoint(ed.MapViewToDoc(at + new Point(0, y))).Paragraph!)[4..]);
-                Assert.Equal(At(1) + 1, At(1 + row));
+                Assert.Equal(row - 1, At(page - 1, breaks.GoesOnTo(page - 1, 40) - 8));
+                Assert.Equal(row + 1, At(page, breaks.GoesOnFrom(page, 40) + 8 + ed.ParagraphHeight(P("row 1"), 80) + 10));
             }
+            Assert.True(seen > 1, $"{seen} pages");
         }
-        Assert.True(seen > 0, "vacuous: no page ends below the start of the next");
     }
 
     // In the margin over a table and under it a press is on the line next to it, of the table or of the text there, whichever is

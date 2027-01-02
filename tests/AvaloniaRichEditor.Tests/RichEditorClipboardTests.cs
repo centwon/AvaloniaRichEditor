@@ -25,6 +25,19 @@ public class RichEditorClipboardTests
         Assert.Equal(frag, RichEditor.ExtractHtmlFragment(cf));
     }
 
+    // A copy states the editor's own font and size around it, for programs that would put theirs on text that says none. Read
+    // back here it is text that says none again: it follows the editor it is in.
+    [AvaloniaFact]
+    public void TheHtmlOfACopy_ReadBack_HasNoFontOfItsOwn()
+    {
+        var copied = new FlowDocument { Blocks = { new Paragraph { Inlines = { new Run { Text = "plain " }, new Run { Text = "large", FontSize = 20, FontFamily = "Georgia" } } } } };
+        var html = new RichEditor { DefaultFontFamily = new FontFamily("Times New Roman") }.BuildSelectionHtml(copied)!;
+        Assert.Contains("font-family:'Times New Roman';font-size:10pt", html);
+        var back = AvaloniaRichEditor.Formatters.HtmlDocumentFormatter.ParseHtml(RichEditor.ExtractHtmlFragment(RichEditor.BuildCfHtml(html)));
+        var runs = back.Blocks.OfType<Paragraph>().SelectMany(p => p.Inlines).OfType<Run>().Select(r => $"{r.Text}:{r.FontFamily}/{r.FontSize}");
+        Assert.Equal(new[] { "plain :/10", "large:Georgia/20" }, runs);
+    }
+
     [Fact]
     public void BuildCfHtml_OffsetsAreByteAccurateWithMultibyte()
     {

@@ -543,7 +543,8 @@ public partial class RichEditor  // doc comment lives on the primary declaration
     // BuildSelectionDocument) to HTML, wrapped so the editor's base font/size is inherited: ToHtml omits
     // the default 10pt and an empty font-family, which would otherwise fall back to the consumer's own
     // defaults (Word → Calibri 11 pt) and look like the font/size was lost. Runs with explicit
-    // font/size still emit overriding spans. Null when there is nothing to emit.
+    // font/size still emit overriding spans. data-are-base: for them only, this library reads the text without it (it then has
+    // no font of its own, as where it was copied). Null when there is nothing to emit.
     internal string? BuildSelectionHtml(FlowDocument? doc)
     {
         if (doc == null || doc.Blocks.Count == 0) return null;
@@ -556,7 +557,7 @@ public partial class RichEditor  // doc comment lives on the primary declaration
         // skipped default so unstyled runs inherit the right base size.
         // Written into one pre-sized builder: formatting the HTML to a string and then interpolating it into the
         // <div> copied a picture's whole base64 payload once more (see HtmlDocumentFormatter.EstimateCapacity).
-        string open = $"<div style=\"font-family:'{family}';font-size:10pt\">";
+        string open = $"<div data-are-base=\"1\" style=\"font-family:'{family}';font-size:10pt\">";
         var sb = new System.Text.StringBuilder(HtmlDocumentFormatter.EstimateCapacity(doc) + open.Length + 6);
         sb.Append(open);
         HtmlDocumentFormatter.AppendHtml(sb, doc);

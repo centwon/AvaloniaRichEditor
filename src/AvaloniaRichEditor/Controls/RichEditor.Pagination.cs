@@ -564,7 +564,12 @@ public partial class RichEditor
 
     // A place on the caret's line, on the page that line is on: a line of a split row may go on past the start of the next
     // page (PageList), and its caret stands in that part of it.
-    private Point MapCaretToView(Point doc) => IsPaged ? MapDocToView(doc, PageOfDocY(Math.Min(doc.Y, _lastCaretLineTop) + SliceEdge)) : doc;
+    private Point MapCaretToView(Point doc) => IsPaged ? MapDocToView(doc, PageOfDocY(Math.Min(doc.Y + _lastCaretHeight / 2, _lastCaretLineTop) + SliceEdge)) : doc;
+
+    // What says the page of a caret: the top of its line, or the caret itself in one that goes on over the pages. Text beside
+    // a table taller than a page stands at the foot of it.
+    private double CaretsLineAt(double y, double height, double lineTop, double lineHeight)
+        => lineHeight > PaperContentHeight + SliceEdge ? y + height / 2 : lineTop;
 
     // A click below a page's slice — the room a table or picture left when it moved to the next page, the bottom margin, the
     // gap — is that page's last line. Clamped to the slice's very end it landed in the grab zone of the object that moved
@@ -735,6 +740,20 @@ public partial class RichEditor
             y += height;
         }
 
+        // A table that ends at `bottom` goes on over as many pages as it takes.
+        void GoOn(TableBlock tb, in TableLayout tl, double bottom)
+        {
+            while (bottom > pageStart + pageContentHeight + BreakEps)
+            {
+                var (at, end, over) = (cells ??= new CellBreaker(this, pageContentHeight)).NextPage(tb, tl, pageStart);
+                // The rest is room with nothing in it, or a picture taller than the page; or so far down (a file may state
+                // a height of 1e300) that a page more is the same number.
+                if (!(at < bottom - BreakEps && at > pageStart)) break;
+                breaks.Break(at, end, over);
+                pageStart = at;
+            }
+        }
+
         foreach (var block in Document.Blocks)
         {
             if (recordBlockMap) { _blockStarts![bi] = plainY; _blockMapBlocks![bi++] = block; }
@@ -753,13 +772,7 @@ public partial class RichEditor
                 // taller than a page goes on at a line of its cells (CellBreaker): it was one atom too,
                 // and what did not fit its page was on none (1.5.0).
                 y += height;
-                while (y > pageStart + pageContentHeight + BreakEps)
-                {
-                    var (at, end, over) = (cells ??= new CellBreaker(this, pageContentHeight)).NextPage((TableBlock)block, tl, pageStart);
-                    if (at >= y - BreakEps) break; // the rest is room with nothing in it, or a picture taller than the page
-                    breaks.Break(at, end, over);
-                    pageStart = at;
-                }
+                GoOn((TableBlock)block, tl, y);
             }
             else if (block is Paragraph para && (GetParagraphLength(para) > 0 || Composing(para)))
             {
@@ -784,6 +797,7 @@ public partial class RichEditor
                             breaks.Break(paraTop + atomTop);
                             pageStart = paraTop + atomTop;
                         }
+                        if (TallTable(para, width, ParaLeft(para), paraTop, atomTop, atomBottom, pageContentHeight) is var (table, at)) GoOn(table, at, at.RowY[^1]);
                         atomTop = atomBottom;
                     }
                 }
@@ -803,6 +817,34 @@ public partial class RichEditor
             _blockMapValid = true;
         }
         return breaks;
+    }
+
+    // The table in a line taller than a page, of the paragraph at x, y: it goes on over the pages at its own rows and lines, as
+    // one that is a block. It was one piece, and what its page did not hold was on none. Of several, the tallest.
+    private (TableBlock Table, TableLayout Layout)? TallTable(Paragraph p, double width, double x, double y, double lineTop, double lineBottom, double pageHeight)
+    {
+        if (lineBottom - lineTop <= pageHeight + SliceEdge) return null; // as FlushInlineTableDraws has it
+        (TableBlock, TableLayout)? tallest = null;
+        Avalonia.Media.TextFormatting.TextLayout? layout = null;
+        int off = 0;
+        foreach (var inline in p.Inlines)
+        {
+            if (inline is InlineTable it)
+            {
+                layout ??= PreeditAwareLayout(p, width);
+                int drawn = off + (Composing(p) && off >= _caretPosition.Offset ? _preeditText!.Length : 0);
+                foreach (var r in layout.HitTestTextRange(drawn, 1))
+                {
+                    if (r.Bottom <= lineTop + SliceEdge || r.Bottom > lineBottom + SliceEdge) break;
+                    double height = LayoutTable(it.Table, 0, 0).TotalHeight;
+                    if (height > (tallest?.Item2.TotalHeight ?? 0))
+                        tallest = (it.Table, LayoutTable(it.Table, x + r.X + InlineTablePad, y + r.Bottom - height - InlineTablePad));
+                    break;
+                }
+            }
+            off += InlineLen(inline);
+        }
+        return tallest;
     }
 
     private bool Composing(Paragraph p) => !string.IsNullOrEmpty(_preeditText) && ReferenceEquals(_caretPosition.Paragraph, p);
@@ -826,6 +868,7 @@ public partial class RichEditor
         private readonly double _pageHeight;
         private readonly Dictionary<TableCell, double[]> _tops = new();
         private readonly Dictionary<TableBlock, List<(int r, int c, Rect rect)>> _spans = new();
+        private readonly Dictionary<(Paragraph, int), (TableBlock Table, TableLayout Layout)?> _tall = new();
         private bool _wholeRows = true; // see InTable; false for the answer without that
 
         public CellBreaker(RichEditor editor, double pageHeight)
@@ -927,8 +970,16 @@ public partial class RichEditor
             return lo;
         }
 
+        // The table in a line, taller than a page, of a cell's paragraph at `top`.
+        private (TableBlock Table, TableLayout Layout)? Tall(Paragraph p, Rect rect, double top, int line, double lineTop, double lineBottom)
+        {
+            if (!_tall.TryGetValue((p, line), out var tall))
+                _tall[(p, line)] = tall = _ed.TallTable(p, LineWidth(p, rect), rect.X + CellInset + CellParaLeft(p), top, lineTop, lineBottom, _pageHeight);
+            return tall;
+        }
+
         // The top of the first line, picture, rule or row of the cell that does not end above the limit; infinity when all do.
-        // One that began the page and is taller than it has had its page: what comes after it.
+        // One that began the page and is taller than it has had its page: what comes after it, or after as much of its table.
         private double InCell(TableCell cell, Rect rect, double limit, double pageStart)
         {
             var tops = Tops(cell, rect);
@@ -942,10 +993,15 @@ public partial class RichEditor
             {
                 case Paragraph p:
                     double lineTop = 0;
+                    int line = 0;
                     foreach (double bottom in DrawnLines(p, rect))
                     {
-                        if (top + bottom > limit + BreakEps && top + lineTop > pageStart + BreakEps) return top + lineTop;
-                        lineTop = bottom;
+                        if (top + bottom > limit + BreakEps)
+                        {
+                            if (top + lineTop > pageStart + BreakEps) return top + lineTop;
+                            if (Tall(p, rect, top, line, lineTop, bottom) is var (table, at) && at.RowY[^1] > limit + BreakEps) return InTable(table, at, limit, pageStart);
+                        }
+                        (lineTop, line) = (bottom, line + 1);
                     }
                     return after;
                 case TableBlock nt:
@@ -969,14 +1025,18 @@ public partial class RichEditor
             {
                 case Paragraph p:
                     double lineTop = 0;
+                    int line = 0;
                     foreach (double bottom in DrawnLines(p, rect))
                     {
                         if (tops[i] + bottom > y + BreakEps)
                         {
-                            if (tops[i] + lineTop < y - SliceEdge) Add(tops[i] + lineTop, tops[i] + bottom);
+                            if (tops[i] + lineTop >= y - SliceEdge) return;
+                            if (Tall(p, rect, tops[i], line, lineTop, bottom) is var (tall, at))
+                                foreach (var (r, c, inner) in CellsAcross(tall, at, y)) AddOver(tall.Cells[r][c], inner, at, y, over, left, right);
+                            else Add(tops[i] + lineTop, tops[i] + bottom);
                             return;
                         }
-                        lineTop = bottom;
+                        (lineTop, line) = (bottom, line + 1);
                     }
                     return;
                 case TableBlock nt:
@@ -990,7 +1050,10 @@ public partial class RichEditor
         }
 
         private double[] DrawnLines(Paragraph p, Rect rect)
-            => _ed.DrawnLineBottoms(p, Math.Max(10, Math.Max(10, rect.Width - 2 * CellInset) - CellParaLeft(p)));
+            => _ed.DrawnLineBottoms(p, LineWidth(p, rect));
+
+        private static double LineWidth(Paragraph p, Rect rect)
+            => Math.Max(10, Math.Max(10, rect.Width - 2 * CellInset) - CellParaLeft(p));
 
         private TableLayout Nested(TableBlock nt, Rect cell, double top) => _ed.LayoutTable(nt, cell.X + CellInset, top);
     }

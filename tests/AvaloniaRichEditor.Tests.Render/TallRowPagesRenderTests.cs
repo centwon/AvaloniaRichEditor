@@ -429,10 +429,11 @@ public class TallRowPagesRenderTests
         SameWithTheCaretIn(t.Cells[1][1].Para);
     }
 
-    // Any table: rows of any height, merged or not, tables in cells and in their lines.
-    private static (RichEditor Editor, Colors Colors) RandomDocument(int seed, Surface surface)
+    // Any table: rows of any height, merged or not, tables in cells and in their lines. And with the tables in lines that may be
+    // taller than a page.
+    private static (RichEditor Editor, Colors Colors) RandomDocument(int seed, Surface surface, bool inLines = false)
     {
-        var rnd = new Random(seed);
+        Random rnd = new(seed), line = new(seed);
         var colors = new Colors();
         Paragraph Text(string what)
         {
@@ -472,14 +473,24 @@ public class TallRowPagesRenderTests
                     var blocks = new List<Block>();
                     for (int n = rnd.Next(3) == 0 ? rnd.Next(budget) : rnd.Next(1, 4); n >= 0; n--)
                         blocks.Add(depth < 2 && c == 0 && rnd.Next(8) == 0 ? InLines($"{name}{r},{c}#{blocks.Count}")
-                            : depth < 2 && c == 0 && rnd.Next(12) == 0 ? Table(depth + 1, $"{name}{r},{c}/", budget / 3)
+                            : depth < 2 && c == 0 && rnd.Next(12) == 0 ? In(Table(depth + 1, $"{name}{r},{c}/", budget / 3), 2)
                             : rnd.Next(12) switch { 0 => new DividerBlock(), 1 => colors.Picture("a picture", rnd.Next(20, 250)), _ => Text($"{name}{r},{c}#{blocks.Count}") });
                     Fill(t.Cells[r][c], blocks.ToArray());
                     t.Cells[r][c].VerticalAlignment = (CellVerticalAlignment)rnd.Next(3);
                 }
             return t;
         }
-        return (Editor(surface, Text("before"), Table(0, "", 24), Text("after")), colors);
+        Block In(TableBlock t, int oneIn)
+        {
+            if (!inLines || line.Next(oneIn) > 0) return t;
+            var p = new Paragraph { Inlines = { new InlineTable { Table = t } } };
+            if (line.Next(3) == 0) p.Inlines.Insert(0, new Run { Text = "a" });
+            if (line.Next(3) != 0) return p;
+            p.Inlines.Add(new Run { Text = "b\n" });
+            p.Inlines.Add(Line(colors, "under a table").Inlines[0]);
+            return p;
+        }
+        return (Editor(surface, Text("before"), In(Table(0, "", 24), 1), Text("after")), colors);
     }
 
     [AvaloniaTheory]
@@ -497,6 +508,255 @@ public class TallRowPagesRenderTests
         }
     }
 
+    // A table taller than a page in a line of text: what its page did not hold was on none (until 1.5).
+    [AvaloniaTheory]
+    [InlineData(5, Surface.Print)]
+    [InlineData(6, Surface.PageView)]
+    [InlineData(7, Surface.PageViewWithoutPaper)]
+    public void RandomTablesInLines(int part, Surface surface)
+    {
+        int over = 0;
+        for (int seed = part * 1000; seed < part * 1000 + 20; seed++)
+        {
+            var (ed, colors) = RandomDocument(seed, surface, inLines: true);
+            if (ed.EnsurePageBreaks().Count > 2) over++;
+            try { EveryLineIsOnOnePageWhole(ed, surface, colors); }
+            catch (Exception e) { throw new Xunit.Sdk.XunitException($"seed {seed}: {e.Message}"); }
+        }
+        Assert.True(over > 3, $"{over} documents over two pages");
+    }
+
+    [AvaloniaTheory]
+    [InlineData(Surface.PageView, false)]
+    [InlineData(Surface.PageViewWithoutPaper, false)]
+    [InlineData(Surface.Print, false)]
+    [InlineData(Surface.PageView, true)]
+    [InlineData(Surface.Print, true)]
+    public void ATableInALine_GoesOnOverThePages(Surface surface, bool inACell)
+    {
+        var colors = new Colors();
+        var tall = new TableBlock(12, 2);
+        for (int r = 0; r < 12; r++)
+        {
+            Fill(tall.Cells[r][0], colors.Picture($"picture {r}", 130));
+            Fill(tall.Cells[r][1], Lines(colors, $"row {r}", 3));
+        }
+        var line = new Paragraph { Inlines = { new Run { Text = "a" }, new InlineTable { Table = tall }, new Run { Text = "b" } } };
+        Block block = line;
+        if (inACell)
+        {
+            var t = new TableBlock(1, 2);
+            t.ColumnWidths[0] = 300;
+            Fill(t.Cells[0][0], line);
+            Fill(t.Cells[0][1], Lines(colors, "beside", 40));
+            block = t;
+        }
+        var ed = Editor(surface, Line(colors, "before"), block, Line(colors, "after"));
+        Assert.True(ed.EnsurePageBreaks().Count >= 3, $"{ed.EnsurePageBreaks().Count} pages");
+        EveryLineIsOnOnePageWhole(ed, surface, colors);
+    }
+
+    // The line is taller than a page, and the table in it is not: by the room around it, or for a picture beside it. It stands at
+    // the foot of the line, and was drawn on each page the line is on, or on none.
+    [AvaloniaTheory]
+    [InlineData(Surface.PageView, false, false)]
+    [InlineData(Surface.PageView, false, true)]
+    [InlineData(Surface.PageView, true, false)]
+    [InlineData(Surface.PageView, true, true)]
+    [InlineData(Surface.PageViewWithoutPaper, false, true)]
+    [InlineData(Surface.PageViewWithoutPaper, true, false)]
+    [InlineData(Surface.Print, false, true)]
+    [InlineData(Surface.Print, true, true)]
+    public void ATableThatFitsAPage_InALineThatDoesNot(Surface surface, bool besideAPicture, bool inACell)
+    {
+        var colors = new Colors();
+        double page = Editor(surface).PaperContentHeight;
+        var fits = new TableBlock(3, 1);
+        fits.ColumnWidths[0] = 120;
+        fits.RowHeights.Clear();
+        for (int r = 0; r < 3; r++) { fits.RowHeights.Add(besideAPicture ? 60 : (page - 1) / 3); Fill(fits.Cells[r][0], Lines(colors, $"row {r}", besideAPicture ? 1 : 7, 13)); }
+        var line = new Paragraph { Inlines = { new InlineTable { Table = fits } } };
+        if (besideAPicture) line.Inlines.Insert(0, new InlineImage { Width = 40, Height = page + 300 });
+        Block block = line;
+        if (inACell)
+        {
+            var around = new TableBlock(1, 2);
+            around.ColumnWidths[0] = around.ColumnWidths[1] = 200;
+            Fill(around.Cells[0][0], line);
+            Fill(around.Cells[0][1], Lines(colors, "beside", 24, 23)); // one of them goes on below where the page ends for the table
+            block = around;
+        }
+        var ed = Editor(surface, Line(colors, "before"), block, Line(colors, "after"));
+        Assert.True(ed.ParagraphHeight(line, 190) is var height && height > page + 0.5 && (besideAPicture || height < page + 4), $"the line is {height} high, the page {page}"); // 4 around the table
+        EveryLineIsOnOnePageWhole(ed, surface, colors);
+    }
+
+    // Of the tables in a line the tallest sets where the pages end, in whatever line and place it is.
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATallTableAfterOthers_InItsParagraph(bool inACell)
+    {
+        var colors = new Colors();
+        TableBlock Small(string name, int rows, int fontSize = 14)
+        {
+            var t = new TableBlock(rows, 1);
+            t.ColumnWidths[0] = 90;
+            for (int r = 0; r < rows; r++) Fill(t.Cells[r][0], Line(colors, $"{name} {r}", fontSize));
+            return t;
+        }
+        var line = new Paragraph { Inlines = { new InlineTable { Table = Small("above", 7) }, new Run { Text = "\n" }, new InlineTable { Table = Small("beside", 5, 17) }, new InlineTable { Table = Small("tall", 50) }, new Run { Text = "\n" }, new InlineTable { Table = Small("taller", 70, 15) } } };
+        Block block = line;
+        if (inACell)
+        {
+            var around = new TableBlock(1, 2);
+            around.ColumnWidths[0] = 260;
+            Fill(around.Cells[0][0], line);
+            Fill(around.Cells[0][1], Lines(colors, "at the side", 30, 19));
+            block = around;
+        }
+        var ed = Editor(Surface.Print, Line(colors, "before"), block, Line(colors, "after"));
+        Assert.True(ed.EnsurePageBreaks().Count > 2);
+        EveryLineIsOnOnePageWhole(ed, Surface.Print, colors);
+    }
+
+    // Text beside such a table stands at its foot, where the table ends: there it is drawn, once, and there are its caret and
+    // its clicks.
+    [AvaloniaTheory]
+    [InlineData(Surface.PageView, false)]
+    [InlineData(Surface.PageView, true)]
+    [InlineData(Surface.PageViewWithoutPaper, false)]
+    public void TextBesideATallTable_IsAtItsFoot(Surface surface, bool inACell)
+    {
+        var tall = new TableBlock(60, 1);
+        tall.ColumnWidths[0] = 120;
+        for (int r = 0; r < 60; r++) Fill(tall.Cells[r][0], new Paragraph { Inlines = { new Run { Text = "row " + r } } });
+        var line = new Paragraph { Inlines = { new InlineTable { Table = tall }, new Run { Text = "MMMM", FontSize = 20, Foreground = Brushes.Red } } };
+        Block block = line;
+        if (inACell) { var around = new TableBlock(1, 1); around.ColumnWidths[0] = 400; Fill(around.Cells[0][0], line); block = around; }
+        var ed = Editor(surface, new Paragraph(), block, new Paragraph());
+        int n = ed.EnsurePageBreaks().Count;
+        Assert.True(n > 2);
+        using var rtb = new RenderTargetBitmap(new PixelSize(700, (int)Math.Ceiling(ed.Bounds.Height)));
+        rtb.Render(ed);
+        var (px, w, h) = Pixels(rtb);
+        var drawn = Enumerable.Range(0, w * h).Where(i => px[i * 4 + 2] > 200 && px[i * 4] < 60 && px[i * 4 + 1] < 60).Select(i => (X: i % w, Y: i / w)).ToArray();
+        int left = drawn.Min(d => d.X), right = drawn.Max(d => d.X), top = drawn.Min(d => d.Y), bottom = drawn.Max(d => d.Y);
+        Assert.InRange(bottom - top, 10, 24); // whole, and once
+        Assert.True(top > ed.MapDocToView(new Point(0, ed.EnsurePageBreaks()[n - 1] + 0.01)).Y, "not on the last page");
+
+        var hit = ed.GetPositionFromPoint(ed.MapViewToDoc(new Point((left + right) / 2.0, (top + bottom) / 2.0)));
+        Assert.Same(line, hit.Paragraph);
+        Assert.Equal(3, hit.Offset);
+        ed.PlaceCaretAt(line, 3);
+        rtb.Render(ed);
+        var bar = ed._caretBar!.Value;
+        Assert.True(bar.X > left && bar.X < right && bar.Top <= top + 1 && bar.Bottom >= bottom && bar.Bottom - bar.Top < 60, $"the caret is {bar}, the letters from {left}, {top} to {right}, {bottom}");
+    }
+
+    // The caret goes to the page it is for the most part on: where the last page has but one row, lower than the text beside
+    // the table, the top of the caret is on the page before.
+    [AvaloniaFact]
+    public void TheCaretBesideALastRow_LowerThanIt()
+    {
+        for (int rows = 30; ; rows++)
+        {
+            var tall = new TableBlock(rows, 1);
+            tall.ColumnWidths[0] = 120;
+            for (int r = 0; r < rows; r++) Fill(tall.Cells[r][0], new Paragraph { Inlines = { new Run { Text = "row " + r, FontSize = 8 } } });
+            var line = new Paragraph { Inlines = { new InlineTable { Table = tall }, new Run { Text = "M", FontSize = 20 } } };
+            var ed = Editor(Surface.PageView, line);
+            var breaks = ed.EnsurePageBreaks();
+            double left = ed.ParagraphHeight(line, 300) - breaks[^1];
+            if (breaks.Count < 2 || left > 40) { Assert.True(rows < 90); continue; }
+            ed.PlaceCaretAt(line, 2);
+            using var rtb = new RenderTargetBitmap(new PixelSize(700, (int)Math.Ceiling(ed.Bounds.Height)));
+            rtb.Render(ed);
+            var bar = ed._caretBar!.Value;
+            double page = ed.MapDocToView(new Point(0, breaks[^1] + 0.01)).Y;
+            Assert.True(bar.Top < page - 1, $"the caret {bar} is no higher than the row at {page}: vacuous");
+            Assert.InRange((bar.Top + bar.Bottom) / 2, page, page + 40);
+            return;
+        }
+    }
+
+    // In each column of a table in a line, a press under the last line a page shows there is on that line, and one over the
+    // first is on the first: where the columns' lines do not end at one height the page ends at another in each.
+    [AvaloniaTheory]
+    [InlineData(false, Surface.PageView)]
+    [InlineData(true, Surface.PageView)]
+    [InlineData(false, Surface.PageViewWithoutPaper)]
+    [InlineData(true, Surface.PageViewWithoutPaper)]
+    public void AColumnOfATableInALine_EndsWhereItsLinesDo(bool inACell, Surface surface)
+    {
+        var colors = new Colors();
+        var tall = new TableBlock(1, 2);
+        tall.ColumnWidths[0] = tall.ColumnWidths[1] = 110;
+        Fill(tall.Cells[0][0], Lines(colors, "high", 34, 26));
+        Fill(tall.Cells[0][1], Lines(colors, "low", 60));
+        var line = new Paragraph { Inlines = { new InlineImage { Width = 70, Height = 10 }, new InlineTable { Table = tall } } };
+        Block block = line;
+        if (inACell) { var around = new TableBlock(1, 1); around.ColumnWidths[0] = 380; Fill(around.Cells[0][0], line); block = around; }
+        else line.Indent = 40;
+        var ed = Editor(surface, block);
+        using var rtb = new RenderTargetBitmap(new PixelSize(700, (int)Math.Ceiling(ed.Bounds.Height)));
+        rtb.Render(ed);
+        var (px, w, h) = Pixels(rtb);
+        var breaks = ed.EnsurePageBreaks();
+        Assert.True(breaks.Count > 2 && Enumerable.Range(0, breaks.Count - 1).Any(i => breaks.EndOf(i) > breaks[i + 1] + 8), "the columns end at one height");
+        var tops = Enumerable.Range(0, breaks.Count).Select(i => ed.MapDocToView(new Point(0, breaks[i] + 0.01)).Y).Append(h).ToArray();
+        int pressed = 0;
+        for (int c = 0; c < 2; c++)
+        {
+            var lines = tall.Cells[0][c].Blocks.Cast<Paragraph>().Select(p => (P: p, Rgb: ((ISolidColorBrush)((Run)p.Inlines[0]).Background!).Color.ToUInt32())).ToDictionary(l => l.Rgb, l => l.P);
+            for (int page = 0; page < breaks.Count; page++)
+            {
+                (Paragraph P, int X, int Y)? first = null, last = null;
+                for (int y = (int)tops[page]; y < (int)tops[page + 1]; y++)
+                    for (int x = 0; x < w; x++)
+                        if (lines.TryGetValue(BitConverter.ToUInt32(px, (y * w + x) * 4), out var p)) { first ??= (p, x + 20, y); last = (p, x + 20, y); break; }
+                if (first == null) continue; // the empty line above the table, and under the shorter column
+                if (page < breaks.Count - 1) At(last!.Value, 6, 14, 22);
+                if (!ReferenceEquals(first.Value.P, tall.Cells[0][c].Blocks[0])) At(first.Value, -5, -9);
+                void At((Paragraph P, int X, int Y) at, params int[] off)
+                {
+                    foreach (int d in off.Where(d => at.Y + d > tops[page] && at.Y + d < tops[page + 1] - 1)) // not between two pages
+                    {
+                        pressed++;
+                        foreach (int right in new[] { 0, 74 }) // the column is 110 wide
+                        {
+                            var hit = ed.GetPositionFromPoint(ed.MapViewToDoc(new Point(at.X + right, at.Y + d))).Paragraph;
+                            Assert.True(ReferenceEquals(hit, at.P), $"column {c}+{right}, page {page}, {d} from its {(d > 0 ? "last" : "first")} line: on {colors.All.FirstOrDefault(k => lines.TryGetValue(k.Rgb, out var q) && ReferenceEquals(q, hit)).What ?? "no line of the column"}");
+                        }
+                    }
+                }
+            }
+        }
+        Assert.True(pressed >= 8, $"{pressed} presses");
+    }
+
+    // The composition of an input method takes a place of its own in the layout, not in the document: looked for where the
+    // document has it, the table was on the line of the composition.
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATableInALine_BehindAComposition(bool inACell)
+    {
+        var tall = new TableBlock(60, 1);
+        tall.ColumnWidths[0] = 120;
+        for (int r = 0; r < 60; r++) Fill(tall.Cells[r][0], new Paragraph { Inlines = { new Run { Text = "row " + r } } });
+        var line = new Paragraph { Inlines = { new Run { Text = "a\n" }, new InlineTable { Table = tall } } };
+        Block block = line;
+        if (inACell) { var around = new TableBlock(1, 1); around.ColumnWidths[0] = 400; Fill(around.Cells[0][0], line); block = around; }
+        var ed = Editor(Surface.PageView, new Paragraph(), block);
+        double[] Pages() => ed.ComputePageBreaks(ed.ContentLayoutWidth, ed.PaperContentHeight).ToArray();
+        var before = Pages();
+        Assert.True(before.Length > 2);
+        ed.PlaceCaretAt(line, 1);
+        ed.SetPreedit("xyz");
+        Assert.Equal(before, Pages());
+    }
+
     private static IEnumerable<Paragraph> ParagraphsIn(IEnumerable<Block> blocks) => blocks.SelectMany(b =>
         b is TableBlock t ? t.Cells.SelectMany(r => r).SelectMany(c => ParagraphsIn(c.Blocks))
         : b is Paragraph p ? p.Inlines.OfType<InlineTable>().SelectMany(i => ParagraphsIn(new[] { i.Table })).Prepend(p) : Array.Empty<Paragraph>());
@@ -507,9 +767,11 @@ public class TallRowPagesRenderTests
     [InlineData(Surface.PageView, 2)]
     [InlineData(Surface.PageViewWithoutPaper, 3)]
     [InlineData(Surface.PageViewWithoutPaper, 4)]
-    public void ClicksAndTheCaret_AreWhereTheLineIs(Surface surface, int part)
+    [InlineData(Surface.PageView, 5, true)]
+    [InlineData(Surface.PageViewWithoutPaper, 6, true)]
+    public void ClicksAndTheCaret_AreWhereTheLineIs(Surface surface, int part, bool inLines = false)
     {
-        for (int seed = part * 1000; seed < part * 1000 + 8; seed++) ClicksAndTheCaret(RandomDocument(seed, surface).Editor, seed);
+        for (int seed = part * 1000; seed < part * 1000 + 8; seed++) ClicksAndTheCaret(RandomDocument(seed, surface, inLines).Editor, seed);
     }
 
     public enum InTheLine { Picture, Table, TableBesideAPicture, TableInATable }
@@ -646,18 +908,17 @@ public class TallRowPagesRenderTests
         return edge.Y + 3 - height + RichEditor.CellInset;
     }
 
-    // Without paper a page is as high as what it holds. It ended where the paper would have: of a table in a line taller than
-    // that, with something under it in the same table, the rows below were not drawn, and their room was left empty.
+    // Without paper a page is as high as what it holds. It ended where the paper would have: a line taller than that, with
+    // something under it in the same table, was cut there, and the room of the rest was left empty.
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
     public void WithoutPaper_ALineTallerThanAPageIsWhole(bool aRowUnderIt)
     {
         var colors = new Colors();
-        var tall = new TableBlock(60, 1);
-        tall.ColumnWidths[0] = 120;
-        for (int r = 0; r < 60; r++) Fill(tall.Cells[r][0], Line(colors, "row " + r));
-        var line = new Paragraph { Inlines = { new InlineTable { Table = tall } } };
+        var tall = new InlineImage { Width = 40, Height = 1500 };
+        tall.SetImageData(colors.Picture("the picture", 1500).RawBytes!, "image/png");
+        var line = new Paragraph { Inlines = { tall } };
         var t = new TableBlock(aRowUnderIt ? 2 : 1, 1);
         if (aRowUnderIt) { Fill(t.Cells[0][0], line); Fill(t.Cells[1][0], Line(colors, "the next row")); }
         else Fill(t.Cells[0][0], line, Line(colors, "under it"));
@@ -732,10 +993,10 @@ public class TallRowPagesRenderTests
         foreach (var p in ParagraphsIn(ed.Document!.Blocks))
         {
             int at = 0;
-            foreach (var r in p.Inlines.OfType<Run>())
+            foreach (var inline in p.Inlines)
             {
-                if (r.Background is ISolidColorBrush b) runs.Add((p, at, b.Color.ToUInt32()));
-                at += r.Text!.Length;
+                if (inline is Run { Background: ISolidColorBrush b }) runs.Add((p, at, b.Color.ToUInt32()));
+                at += inline is Run r ? r.Text!.Length : 1;
             }
         }
         var rnd = new Random(seed);

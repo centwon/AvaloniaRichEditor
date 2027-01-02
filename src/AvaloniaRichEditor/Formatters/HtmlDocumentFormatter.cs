@@ -194,10 +194,126 @@ namespace AvaloniaRichEditor.Formatters
             var doc = new HtmlDocument { OptionUseIdAttribute = false, OptionCheckSyntax = false, OptionMaxNestedChildNodes = MaxParseDepth };
             try { doc.LoadHtml(html); }
             catch (Exception ex) when (ex.GetType() == typeof(Exception)) { EndWithTheText(doc, html); } // MaxParseDepth: it has no type of its own
-            if (html.Contains("<tr", StringComparison.OrdinalIgnoreCase)) WrapOrphanRows(doc);
+            if (html.Contains("<tr", StringComparison.OrdinalIgnoreCase)) { LiftRows(doc); WrapOrphanRows(doc); }
             CapDepth(doc.DocumentNode);
             DropHidden(doc.DocumentNode);
+            if (html.Contains("<tr", StringComparison.OrdinalIgnoreCase) || html.Contains("<table", StringComparison.OrdinalIgnoreCase)) MoveLooseText(doc);
             return doc;
+        }
+
+        // A row that stands in a cell of another one with no <table> of its own there ("<tr><td>a<div><tr><td>b"), which is no
+        // HTML: a browser ends the cell at it, and the row comes after the one it was in. Left where it was, it was read as a row
+        // of the table and once more as what the cell holds.
+        private static void LiftRows(HtmlDocument doc)
+        {
+            List<(HtmlNode Row, HtmlNode Around)>? inside = null;
+            var stack = new Stack<(HtmlNode Node, HtmlNode? Row, bool InCell)>(); // the outermost row (or caption) around a node, up to its table
+            stack.Push((doc.DocumentNode, null, false));
+            while (stack.Count > 0)
+            {
+                var (node, row, inCell) = stack.Pop();
+                if (node.Name == "table") (row, inCell) = (null, false);
+                else if (node.Name == "caption" && row == null) (row, inCell) = (node, true); // ends at a row likewise
+                else if (node.Name is "td" or "th") inCell = row != null;
+                else if (node.Name == "tr" && node.ChildNodes.Any(c => c.Name is "td" or "th"))
+                {
+                    if (inCell) (inside ??= new()).Add((node, row!));
+                    row ??= node;
+                }
+                for (int i = node.ChildNodes.Count - 1; i >= 0; i--) stack.Push((node.ChildNodes[i], row, inCell));
+            }
+            if (inside == null) return;
+
+            // Each list of children is put together once, however many rows come and go: there may be very many.
+            doc.OptionMaxNestedChildNodes = 0;
+            var taken = inside.Select(i => i.Row).ToHashSet();
+            foreach (var from in inside.Select(i => i.Row.ParentNode).ToHashSet()) Rebuild(from, n => taken.Contains(n) ? Array.Empty<HtmlNode>() : new[] { n });
+            var after = inside.ToLookup(i => i.Around, i => i.Row);
+            foreach (var to in inside.Select(i => i.Around.ParentNode).ToHashSet()) Rebuild(to, n => after[n].Prepend(n));
+        }
+
+        private static void Rebuild(HtmlNode parent, Func<HtmlNode, IEnumerable<HtmlNode>> become)
+        {
+            var children = parent.ChildNodes.ToArray();
+            parent.ChildNodes.Clear();
+            foreach (var child in children)
+                foreach (var n in become(child)) parent.ChildNodes.Append(n);
+        }
+
+        // What stands in a table and in no cell of it is no HTML either, and a browser shows it in front of the table. It was
+        // dropped: "<table><tr><td>a</td></tr>Note</table>" lost the note, and a table with no row in it all it held.
+        private static void MoveLooseText(HtmlDocument doc)
+        {
+            // Nearly every page has nothing of the kind: looked for first, without making anything.
+            bool any = false;
+            var open = new Stack<HtmlNode>();
+            open.Push(doc.DocumentNode);
+            while (open.Count > 0)
+            {
+                var node = open.Pop();
+                bool table = node.Name is "table" or "tbody" or "thead" or "tfoot", row = node.Name == "tr", caption = node.Name != "table";
+                var kids = node.ChildNodes;
+                for (int i = 0; i < kids.Count; i++)
+                {
+                    var n = kids[i];
+                    if (n.NodeType == HtmlNodeType.Text) any |= (table || row) && !IsCollapsibleWhitespace(n.InnerText);
+                    else if (table && n.Name == "caption") { any |= caption; caption = true; } // one is read, and only the table's own
+                    else if (table) any |= n.Name is not ("tr" or "tbody" or "thead" or "tfoot" or "col" or "colgroup") && !IsIgnored(n.Name);
+                    else if (row) any |= n.Name is not ("td" or "th") && !IsIgnored(n.Name);
+                    if (n.HasChildNodes) open.Push(n);
+                }
+                if (any) break;
+            }
+            if (!any) return;
+
+            var tables = new List<HtmlNode>();
+            var holdsRows = new HashSet<HtmlNode>(); // between a row with cells and its table
+            var saying = new HashSet<HtmlNode>();    // with text or a picture in it
+            open.Clear();
+            open.Push(doc.DocumentNode);
+            while (open.Count > 0)
+            {
+                var node = open.Pop();
+                if (node.Name == "table") tables.Add(node);
+                if (node.Name == "tr" && node.ChildNodes.Any(c => c.Name is "td" or "th"))
+                    for (var n = node; n != null && n.Name != "table" && holdsRows.Add(n);) n = n.ParentNode;
+                if (node.Name == "img" || (node.NodeType == HtmlNodeType.Text && !IsCollapsibleWhitespace(node.InnerText)))
+                    for (var n = node; n != null && saying.Add(n);) n = n.ParentNode;
+                if (!IsIgnored(node.Name))
+                    for (int i = node.ChildNodes.Count - 1; i >= 0; i--) open.Push(node.ChildNodes[i]);
+            }
+
+            doc.OptionMaxNestedChildNodes = 0;
+            var loose = new Dictionary<HtmlNode, List<HtmlNode>>();
+            foreach (var table in tables)
+            {
+                var order = new List<HtmlNode>();
+                var from = new HashSet<HtmlNode>();
+                var caption = table.ChildNodes.FirstOrDefault(n => n.Name == "caption"); // the one that is read
+                open.Clear();
+                open.Push(table);
+                while (open.Count > 0)
+                {
+                    var part = open.Pop();
+                    if (part != table && !holdsRows.Contains(part))
+                    {
+                        if (part == caption || !saying.Contains(part)) continue;
+                        order.Add(part);
+                        from.Add(part.ParentNode);
+                        if (part.Name is "td" or "th") part.Name = "div"; // a cell of no row, and not of one it may come to stand in
+                        continue;
+                    }
+                    for (int i = part.ChildNodes.Count - 1; i >= 0; i--)
+                        if (!(part.Name == "tr" && part.ChildNodes[i].Name is "td" or "th")) open.Push(part.ChildNodes[i]);
+                }
+                if (order.Count == 0) continue;
+                var taken = order.ToHashSet();
+                foreach (var parent in from) Rebuild(parent, n => taken.Contains(n) ? Array.Empty<HtmlNode>() : new[] { n });
+                loose[table] = order;
+            }
+            foreach (var parent in loose.Keys.Select(t => t.ParentNode).Where(p => p != null).ToHashSet()) Rebuild(parent, InFront);
+
+            IEnumerable<HtmlNode> InFront(HtmlNode n) => loose.TryGetValue(n, out var before) ? before.SelectMany(InFront).Append(n) : new[] { n };
         }
 
         // Excel's CF_HTML fragment markers sit inside the <table>, leaving rows with no table around them: they get one, and
@@ -481,7 +597,7 @@ namespace AvaloniaRichEditor.Formatters
         {
             var flowDoc = new FlowDocument();
             var root = doc.DocumentNode.Descendants("body").FirstOrDefault() ?? doc.DocumentNode;
-            WalkBlocks(root, flowDoc);
+            WalkBlocks(root, flowDoc, inherited: InheritedTextStyle.FromBlockLeaf(root, root.Name, InheritedTextStyle.Default));
             TableNesting.Flatten(flowDoc.Blocks, TableNesting.Max);
 
             if (flowDoc.Blocks.Count == 0)
@@ -578,8 +694,12 @@ namespace AvaloniaRichEditor.Formatters
             public TextAlignment Align { get; init; }
             /// <summary>The marker of a host's own (<see cref="Run.Tag"/>) on an inline wrapper around a picture.</summary>
             public string? Tag { get; init; }
-            /// <summary>A list item's style, which the paragraphs and containers in it start from. Elsewhere they start afresh.</summary>
-            public bool Item { get; init; }
+            /// <summary>What an element around fills its box with. The model fills paragraphs and cells: see <see cref="BlockFill"/>.</summary>
+            public IBrush? Fill { get; init; }
+
+            // The colour of the text and the one behind it are a pair: light text on a dark box, taken without the box, was not to
+            // be seen on the page. A box alone stays unread, as ever: what colour its text has is then in a style sheet.
+            public IBrush? BlockFill => Color != null ? Fill : null;
 
             public static readonly InheritedTextStyle Default = new()
             {
@@ -588,24 +708,22 @@ namespace AvaloniaRichEditor.Formatters
                 Size = 10,
             };
 
-            public static InheritedTextStyle FromBlockLeaf(HtmlNode node, string name, InheritedTextStyle around = default)
+            // What a block element gives the text in it, over what it inherits: the font, size and colour an outer <div> states are
+            // those of the blocks in it. Each of them used to start afresh, and code copied from VS Code, which says its font once
+            // around all the lines, came in without it.
+            public static InheritedTextStyle FromBlockLeaf(HtmlNode node, string name, InheritedTextStyle around)
             {
                 double size = HeadingSize(name, out var weight);
-                var style = FontStyle.Normal;
-                IBrush? color = null, ignoredBg = null; // background-color belongs on Paragraph.Background, not runs
-                string? family = null;
-                bool underline = false, strike = false;
-                if (around.Item)
-                {
-                    if (!(name.Length == 2 && name[0] == 'h')) (size, weight) = (around.Size, around.Weight); // not <h1>, nor <th>
-                    (style, color, family, underline, strike) = (around.Style, around.Color, around.Family, around.Underline, around.Strike);
-                }
-                if (name == "pre") family = CodeFont;
+                if (name != "th" && !(name.Length == 2 && name[0] == 'h')) weight = around.Weight;
+                if (!(name.Length == 2 && name[0] == 'h')) size = around.Size;
+                var (style, color, family, underline, strike) = (around.Style, around.Color, around.Family, around.Underline, around.Strike);
+                IBrush? ignoredBg = null; // background-color belongs on Paragraph.Background, not runs
+                ApplyElement(node, name, ref weight, ref style, ref color, ref size, ref ignoredBg, ref family, ref underline, ref strike); // <pre>, and the <b> around a list's items
                 ApplyInlineStyle(Attr(node, "style"), ref weight, ref style, ref color, ref size, ref ignoredBg, ref family, ref underline, ref strike);
                 return new InheritedTextStyle
                 {
                     Weight = weight, Style = style, Color = color, Size = size,
-                    Family = family, Underline = underline, Strike = strike, Item = around.Item,
+                    Family = family, Underline = underline, Strike = strike, Fill = ReadBackground(node) ?? around.Fill,
                 };
             }
         }
@@ -682,7 +800,7 @@ namespace AvaloniaRichEditor.Formatters
                     p.Inlines.Add(StyledRun(" ", line.SpaceStyle, line.SpaceLink)); // as where it stands, not as what follows it
             }
 
-            Paragraph NewLine() => new() { TextAlignment = inh.Align };
+            Paragraph NewLine() => new() { TextAlignment = inh.Align, Background = inh.BlockFill };
 
             foreach (var child in node.ChildNodes)
             {
@@ -701,7 +819,7 @@ namespace AvaloniaRichEditor.Formatters
 
                 if (name == "table")
                 {
-                    var tbl = ParseTable(child);
+                    var tbl = ParseTable(child, inh);
                     // Our own export marks a table that was inline (see EmitTable): put it back on the text
                     // line instead of flushing the paragraph, following the same ladder as the small-icon
                     // <img> case — the pending paragraph, else the preceding one, else a new one.
@@ -734,7 +852,7 @@ namespace AvaloniaRichEditor.Formatters
                     {
                         var holder = child.OwnerDocument.CreateElement("div");
                         holder.AppendChild(caption!.CloneNode(true));
-                        WalkBlocks(holder, flow, linkUri, inh);
+                        WalkBlocks(holder, flow, linkUri, InheritedTextStyle.FromBlockLeaf(child, name, inh) with { Align = inh.Align });
                     }
                     if (caption != null && !below) WalkCaption();
                     if (tbl != null) flow.Blocks.Add(tbl);
@@ -782,7 +900,7 @@ namespace AvaloniaRichEditor.Formatters
                 else if (name == "ul" || name == "ol")
                 {
                     Flush();
-                    ParseList(child, flow, name == "ol" ? ListKind.Ordered : ListKind.Bullet, 0, linkUri);
+                    ParseList(child, flow, name == "ol" ? ListKind.Ordered : ListKind.Bullet, 0, linkUri, inh);
                 }
                 else if (name == "hr")
                 {
@@ -836,15 +954,14 @@ namespace AvaloniaRichEditor.Formatters
                     // indent, fill, heading level, quote — was dropped on the way in. Every picture with a
                     // caption line lost it, in a cell or not.
                     //
-                    // A container with real BLOCK children (a <div> wrapping <p>s) is deliberately left as
-                    // it was: whether formatting should inherit down to them is a separate question, and
-                    // foreign HTML depends on today's answer.
+                    // A container with real BLOCK children (a <div> wrapping <p>s) gives them its text's look (FromBlockLeaf)
+                    // and not its paragraph's: its indent and line height stay unread, as does its alignment (see below).
                     if (BlockLeaf.Contains(name) && !HasBlockChild(child))
                     {
                         int at = flow.Blocks.Count;
                         WalkBlocks(child, flow, childLink, InheritedTextStyle.FromBlockLeaf(child, name, inh));
                         var own = new Paragraph(); // read once, however many lines the pictures make of it
-                        ApplyBlockLeafFormat(child, name, own, inh.Align);
+                        ApplyBlockLeafFormat(child, name, own, inh.Align, InheritedTextStyle.FromBlockLeaf(child, name, inh).BlockFill);
                         for (int i = at; i < flow.Blocks.Count; i++)
                         {
                             if (flow.Blocks[i] is not Paragraph made) continue;
@@ -862,8 +979,8 @@ namespace AvaloniaRichEditor.Formatters
                         // states one, a container's is not read, as ever: see above.)
                         var align = inh.Align == TextAlignment.Left ? inh.Align : OwnAlign(child, name) ?? inh.Align;
                         var start = !BlockOrMedia.Contains(name) ? InlineWrapper(child, name)
-                            : (inh.Item ? inh with { Background = null } : InheritedTextStyle.Default) with { Align = align };
-                        if (name == "pre") start = start with { Family = InlineWrapper(child, name).Family }; // for the text right in it
+                            : Attr(child, "data-are-base") == "1" ? inh // what this editor wraps a copy in for other programs
+                            : InheritedTextStyle.FromBlockLeaf(child, name, inh) with { Align = align };
                         WalkBlocks(child, flow, childLink, start);
                         // <blockquote><p>…</p></blockquote>, the way nearly everything writes a quote: the paragraphs in it are
                         // quotes. Only a blockquote of bare text was one (round 37).
@@ -877,8 +994,8 @@ namespace AvaloniaRichEditor.Formatters
                     // Block-level element with only inline content -> its own paragraph.
                     Flush();
                     var p = new Paragraph();
-                    ApplyBlockLeafFormat(child, name, p, inh.Align);
                     var leafStyle = InheritedTextStyle.FromBlockLeaf(child, name, inh);
+                    ApplyBlockLeafFormat(child, name, p, inh.Align, leafStyle.BlockFill);
                     ParseInlines(child, p, leafStyle.Weight, leafStyle.Style, leafStyle.Color, childLink, leafStyle.Size, hasLink,
                         background: null, family: leafStyle.Family, underline: leafStyle.Underline, strike: leafStyle.Strike);
                     // Empty elements are dropped — foreign HTML uses them for spacing — unless this export
@@ -933,7 +1050,7 @@ namespace AvaloniaRichEditor.Formatters
                 return new InheritedTextStyle
                 {
                     Weight = cw, Style = cs, Color = cc, Size = sz, Background = cbg,
-                    Family = cfam, Underline = cunder, Strike = cstrike, Align = inh.Align, Item = inh.Item, Tag = tag.Length > 0 ? tag : inh.Tag,
+                    Family = cfam, Underline = cunder, Strike = cstrike, Align = inh.Align, Fill = inh.Fill, Tag = tag.Length > 0 ? tag : inh.Tag,
                 };
             }
         }
@@ -971,8 +1088,9 @@ namespace AvaloniaRichEditor.Formatters
             => n.ChildNodes.Any(c => !IsInlineTable(c) && (c.Name.Equals("table", StringComparison.OrdinalIgnoreCase) || (!IsList(c) && HoldsBlockTable(c))));
 
         // Recursively flattens a <ul>/<ol> into list-item paragraphs tagged with their nesting level.
-        private static void ParseList(HtmlNode listNode, FlowDocument flow, ListKind kind, int level, string? linkUri, ListMarkerStyle? markerOf = null)
+        private static void ParseList(HtmlNode listNode, FlowDocument flow, ListKind kind, int level, string? linkUri, InheritedTextStyle around, ListMarkerStyle? markerOf = null)
         {
+            around = InheritedTextStyle.FromBlockLeaf(listNode, listNode.Name, around);
             // Bullet glyph / number format from the list's CSS list-style-type, or its type attribute (Default when absent/unknown).
             var marker = markerOf ?? ListMarkerFromCss(ReadStyleValue(listNode, "list-style-type")
                 ?? Attr(listNode, "type") switch { "a" => "lower-alpha", "A" => "upper-alpha", "i" => "lower-roman", var type => type });
@@ -997,7 +1115,7 @@ namespace AvaloniaRichEditor.Formatters
             {
                 if (loose != null && loose.Descendants().Any(n => n.NodeType == HtmlNodeType.Text
                         ? !string.IsNullOrWhiteSpace(Decode(n.InnerText)) : n.Name.ToLowerInvariant() is "img" or "hr" or "table"))
-                    WalkBlocks(loose, flow, linkUri);
+                    WalkBlocks(loose, flow, linkUri, around);
                 loose = null;
             }
             foreach (var child in listNode.ChildNodes)
@@ -1011,7 +1129,7 @@ namespace AvaloniaRichEditor.Formatters
                     if (HoldsItems(child)) // items a <div> wraps are this list's all the same
                     {
                         FlushLoose();
-                        ParseList(child, flow, kind, level, linkUri, marker);
+                        ParseList(child, flow, kind, level, linkUri, around, marker);
                         continue;
                     }
                     loose ??= child.OwnerDocument.CreateElement("div");
@@ -1022,7 +1140,7 @@ namespace AvaloniaRichEditor.Formatters
                 if (isSub)
                 {
                     ParseList(child, flow, child.Name.Equals("ol", StringComparison.OrdinalIgnoreCase) ? ListKind.Ordered : ListKind.Bullet,
-                              level + 1, linkUri);
+                              level + 1, linkUri, around);
                     continue;
                 }
 
@@ -1033,8 +1151,8 @@ namespace AvaloniaRichEditor.Formatters
                 // A list item is a paragraph and carries paragraph formatting like any other: its fill, indent, alignment and
                 // spacing went out and came back plain. The WinUI port fixed this in 1.1 (its consumer smoke test); `name` is "li"
                 // so the heading-from-tag rule leaves data-are-h above alone. (Code review 2026-11-01.)
-                ApplyBlockLeafFormat(child, "li", p);
-                var liStyle = InheritedTextStyle.FromBlockLeaf(child, "li");
+                var liStyle = InheritedTextStyle.FromBlockLeaf(child, "li", around);
+                ApplyBlockLeafFormat(child, "li", p, TextAlignment.Left, liStyle.BlockFill);
                 // Our own inline table on the item's line: the inline reader knows no tables and flattened it to its cells' text —
                 // structure, other cells and their links gone (the port's fuzz, seed 1488, 2026-11-01). The item is read the way
                 // a <p> holding one is (WalkBlocks), its sublists left to the loop below, and what that made lands in this item.
@@ -1048,7 +1166,7 @@ namespace AvaloniaRichEditor.Formatters
                     // An empty block in its place: the words after it start a line.
                     foreach (var sub in item.ChildNodes.Where(IsList).ToList()) item.ReplaceChild(item.OwnerDocument.CreateElement("div"), sub);
                     var parts = new FlowDocument();
-                    WalkBlocks(item, parts, linkUri, liStyle with { Item = true });
+                    WalkBlocks(item, parts, linkUri, liStyle);
                     foreach (var b in parts.Blocks)
                     {
                         if (following != null || b is not Paragraph { ListType: ListKind.None } made) { (following ??= new List<Block>()).Add(b); continue; }
@@ -1073,7 +1191,7 @@ namespace AvaloniaRichEditor.Formatters
                 // A sublist nested INSIDE the item (the shape most other producers emit) still follows it, in an element of the
                 // item too: only its own children were looked at, and a menu's submenus were gone. (The walk reads those itself.)
                 foreach (var nested in walked ? child.ChildNodes.Where(IsList) : ListsIn(child))
-                    ParseList(nested, flow, nested.Name.Equals("ol", StringComparison.OrdinalIgnoreCase) ? ListKind.Ordered : ListKind.Bullet, level + 1, linkUri);
+                    ParseList(nested, flow, nested.Name.Equals("ol", StringComparison.OrdinalIgnoreCase) ? ListKind.Ordered : ListKind.Bullet, level + 1, linkUri, liStyle);
             }
             FlushLoose();
         }
@@ -1213,13 +1331,13 @@ namespace AvaloniaRichEditor.Formatters
         // The paragraph-level formatting an element carries. Only values the element actually states are
         // written, so applying this to a paragraph the walk already produced cannot clobber that
         // paragraph's own formatting with defaults.
-        private static void ApplyBlockLeafFormat(HtmlNode node, string name, Paragraph p, TextAlignment inheritedAlign = TextAlignment.Left)
+        private static void ApplyBlockLeafFormat(HtmlNode node, string name, Paragraph p, TextAlignment inheritedAlign, IBrush? fillAround)
         {
             if (name.Length == 2 && name[0] == 'h' && name[1] >= '1' && name[1] <= '6') p.HeadingLevel = name[1] - '0';
             // The markers the writer adds where the tag could not say it (see data-are-h / data-are-q there).
             if (node.GetAttributeValue("data-are-h", 0) is >= 1 and <= 6 and var mh) p.HeadingLevel = mh;
             if (Attr(node, "data-are-q") == "1") p.IsQuote = true;
-            if (ReadBackground(node) is { } bg) p.Background = bg;
+            if ((ReadBackground(node) ?? fillAround) is { } bg) p.Background = bg;
             if (ReadIndentPx(node) is > 0 and var ind) p.Indent = ind;
             if (name == "blockquote") p.IsQuote = true;
             if ((OwnAlign(node, name) ?? inheritedAlign) is var al && al != TextAlignment.Left) p.TextAlignment = al;
@@ -1402,7 +1520,7 @@ namespace AvaloniaRichEditor.Formatters
         // the grid is allocated from it. Far beyond any real document (Word tops out at 63 columns).
         private const int MaxTableColumns = TableBlock.MaxImportColumns;
 
-        private static TableBlock? ParseTable(HtmlNode node)
+        private static TableBlock? ParseTable(HtmlNode node, InheritedTextStyle around)
         {
             // Its rows and its <col>s (or a <colgroup> without one), in one walk that does not go into a table in it: those are that one's.
             var rows = new List<HtmlNode>();
@@ -1494,9 +1612,15 @@ namespace AvaloniaRichEditor.Formatters
                 tb.ColumnWidths.Clear();
                 foreach (double w in colWidths) tb.ColumnWidths.Add(w > 0 ? w : 100);
             }
+            var tableStyle = InheritedTextStyle.FromBlockLeaf(node, "table", around);
+            var (partNode, partStyle) = (node, tableStyle);
             for (int r = 0; r < R; r++)
             {
-                var (rowFill, rowAlign) = placements[r].Count > 0 ? (ReadBackground(rows[r]), StatedAlign(rows[r])) : default;
+                if (placements[r].Count == 0) continue;
+                var (rowFill, rowAlign) = (ReadBackground(rows[r]), StatedAlign(rows[r]));
+                if (rows[r].ParentNode is { } part && part != partNode) // the <table>, or a part of it
+                    (partNode, partStyle) = (part, part == node ? tableStyle : InheritedTextStyle.FromBlockLeaf(part, part.Name, tableStyle));
+                var rowStyle = InheritedTextStyle.FromBlockLeaf(rows[r], "tr", partStyle);
                 foreach (var (col, cs, rs, td) in placements[r])
                 {
                     // A cell that starts past the columns kept has nowhere to go: indexing it threw
@@ -1506,14 +1630,15 @@ namespace AvaloniaRichEditor.Formatters
                     var cell = tb.Cells[r][col];
                     // Cell-level background lives on the cell. A row's fill and alignment are its cells', and a header cell is
                     // bold and centred: how the web and mail write a table (round 37).
-                    cell.Background = ReadBackground(td) ?? rowFill;
+                    var cellStyle = InheritedTextStyle.FromBlockLeaf(td, td.Name, rowStyle);
+                    cell.Background = ReadBackground(td) ?? rowFill ?? cellStyle.BlockFill;
                     var align = StatedAlign(td) ?? rowAlign ?? (td.Name == "th" ? TextAlignment.Center : TextAlignment.Left);
                     cell.VerticalAlignment = ReadCellVAlign(td);
                     // Parse the cell as blocks so nested tables / block images / multiple paragraphs survive
                     // the round-trip (mirrors the export's per-cell block emit). WalkBlocks yields the same
                     // block types as a top-level walk; a plain inline cell yields a single paragraph.
                     var cellFlow = new FlowDocument();
-                    WalkBlocks(td, cellFlow, inherited: InheritedTextStyle.FromBlockLeaf(td, td.Name) with { Align = align }); // the cell's own bold, colour, size
+                    WalkBlocks(td, cellFlow, inherited: cellStyle with { Align = align, Fill = null }); // what is around it fills the cell
                     cell.Blocks.Clear();
                     foreach (var b in cellFlow.Blocks) cell.Blocks.Add(b);
                     if (cell.Blocks.Count == 0) cell.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "" } } });

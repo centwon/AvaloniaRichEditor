@@ -160,12 +160,14 @@ internal sealed class RtfParser
         public int Shade;         // the same for \chcbpatN, Word's shading of text; the highlight goes over it
         public int Pattern, PatternColor; // \chshdngN: N/100 percent of \chcfpatN over the shade
         public string? LinkUrl;   // hyperlink applied to runs inside a \fldrslt group; null = none
+        public bool LinkUnmarked; // that link has no underline of its own
         public int Font;          // index into _fontNames (\fN); -1 = default font
         public Dest Dest;
         public int UnicodeSkip;   // chars to swallow after a \uN (set by \ucN)
         public bool InChrome;     // inside a \header or \footer group, whatever the destination here
         public bool BodyShape;    // inside a shape of the body: not a header's, nor a comment's
         public bool InBox;        // inside a text box, which has been asked for a table (see "shptxt")
+        public int ShapeFrom;     // _shapeContents where the shape (or group of shapes) around this began
         public bool InTable;      // \intbl: the paragraph is a cell's, whether or not a \trowd came first
         public ParaFormat? Para;  // the paragraph's formatting where the group opened (see CloseGroupFormat) …
         public int Taken;         // … and how many paragraphs had ended by then
@@ -445,6 +447,7 @@ internal sealed class RtfParser
         FlushRun();
         var box = new RtfParser(this, box: true);
         var blocks = box.Run().Blocks;
+        if (blocks.Count > 0) _shapeContents++;
         (_noteNumber, _noteMarkPending) = (box._noteNumber, box._noteMarkPending);
         _notes.AddRange(box._notes);
         if (InCell)
@@ -794,14 +797,15 @@ internal sealed class RtfParser
 
             // \field {\*\fldinst HYPERLINK "url"}{\fldrslt text}: read the instruction (overriding the \* skip, like
             // \shppict) and hand the parsed URL to the result group's runs.
-            case "field": _pendingFieldUrl = null; _pageField = _linkUnmarked = false; _symbol = null; break;
-            case "arnoul": _linkUnmarked = true; break; // ours: the \ul that follows is the link's look
+            case "field": _pendingFieldUrl = null; _pageField = false; _symbol = null; break;
+            case "arnoul": MarkLink(); break; // ours: the \ul that follows is the link's look
             case "fldinst": _st.Dest = Dest.FieldInst; _fldInst.Clear(); _fldBytes.Clear(); _fldInstDepth = _stack.Count; break;
             case "fldrslt":
                 if (_pageField && _st.Dest == Dest.PageChrome) { _st.Dest = Dest.Skip; break; } // one page's number
                 // The result group already reads as its field does — only the link is added. Switching to Normal put
                 // the text of a field in a skipped destination (or a footer's NUMPAGES) into the document body.
-                if (_st.Dest == Dest.Normal) _st.LinkUrl = _pendingFieldUrl;
+                // A field of another kind inside a link's result (a date, a cross reference) is part of the link's text.
+                if (_st.Dest == Dest.Normal && _pendingFieldUrl != null) { _st.LinkUrl = _pendingFieldUrl; _st.LinkUnmarked = false; }
                 break;
 
             // text/paragraph structure
@@ -966,7 +970,7 @@ internal sealed class RtfParser
             // picture, drawn over the shape's rectangle; every other property is skipped (round 37: so was that one).
             case "shp":
                 _shapeRect = new int[4];
-                _shapeHasPicture = false;
+                _st.ShapeFrom = _shapeContents;
                 if (_st.Dest == Dest.Normal) _st.BodyShape = true;
                 break;
             case "shpleft": _shapeRect[0] = p ?? 0; break;
@@ -975,13 +979,17 @@ internal sealed class RtfParser
             case "shpbottom": _shapeRect[3] = p ?? 0; break;
             case "shpgrp": // the rectangle is the group's, not each picture's
                 _shapeRect = new int[4];
+                _st.ShapeFrom = _shapeContents;
                 if (_st.Dest == Dest.Normal) _st.BodyShape = true;
                 break;
             case "sp": _st.Dest = Dest.Skip; break;
             case "sn": _st.Dest = Dest.ShapeName; _shapeProperty.Clear(); break;
             case "sv": _st.Dest = Dest.ShapeValue; break;
-            // The same shape again for a reader that knows no shapes.
-            case "shprslt": if (_shapeHasPicture) _st.Dest = Dest.Skip; break;
+            // The same shape again for a reader that knows no shapes: read only when nothing came of the shape itself. A shape
+            // it holds in turn is not one of the body then: a text box inside a text box was read here once more.
+            case "shprslt":
+                if (_shapeContents > _st.ShapeFrom) { _st.Dest = Dest.Skip; _st.BodyShape = false; }
+                break;
 
             // unicode
             case "u": EmitUnicode(p ?? 0); break;
@@ -1402,14 +1410,23 @@ internal sealed class RtfParser
         }
         if (_st.Dest != Dest.Normal) { _run.Clear(); return; }
         _para.Inlines.Add(MakeRun(_run.ToString()));
+        if (_st.BodyShape) _shapeContents++;
         _run.Clear();
+    }
+
+    // The marker is a group of its own inside the link's result: it says something of the one around it.
+    private void MarkLink()
+    {
+        if (_stack.Count == 0) return;
+        var link = _stack.Pop();
+        link.LinkUnmarked = true;
+        _stack.Push(link);
     }
 
     // The instruction's text, its code-page bytes decoded as body text's are.
     private readonly List<byte> _fldBytes = new();
     private int _fldInstDepth = -1; // the group \fldinst began
     private bool _pageField;        // the field being read is a header or footer's page number
-    private bool _linkUnmarked;     // the link being read has no underline of its own
 
     private void FieldInstChar(char c)
     {
@@ -1516,7 +1533,7 @@ internal sealed class RtfParser
             FontStyle = _st.Italic ? FontStyle.Italic : FontStyle.Normal,
             FontSize = _st.FontSize > 0 ? _st.FontSize : 10, // pt; body default
         };
-        r.TextDecorations = RunDecorations.Make(_st.Underline && !(_linkUnmarked && _st.LinkUrl != null), _st.Strike);
+        r.TextDecorations = RunDecorations.Make(_st.Underline && !(_st.LinkUnmarked && _st.LinkUrl != null), _st.Strike);
         if (_st.Color >= 0 && _st.Color < _colors.Count)
         {
             var col = _colors[_st.Color];
@@ -2137,11 +2154,11 @@ internal sealed class RtfParser
     // ---- images ----
 
     private int _pictScaleX = 100, _pictScaleY = 100;
-    // The shape being read: its rectangle (left, top, right, bottom, twips), the property whose value is next, and whether
-    // it gave a picture.
+    // The shape being read: its rectangle (left, top, right, bottom, twips), and the property whose value is next.
     private int[] _shapeRect = new int[4];
     private readonly StringBuilder _shapeProperty = new();
-    private bool _shapeHasPicture, _pictInShape;
+    private bool _pictInShape;
+    private int _shapeContents; // pictures and pieces of text the document's shapes gave so far
 
     // Decodes the accumulated \pict bytes and places the image: small (<64px) inline, larger as its
     // own block. Twips → px is /15 (1440 twips = 96 px/in). Unsupported blips or undecodable bytes drop.
@@ -2177,8 +2194,8 @@ internal sealed class RtfParser
         {
             double rw = ((double)_shapeRect[2] - _shapeRect[0]) / 15, rh = ((double)_shapeRect[3] - _shapeRect[1]) / 15;
             if (rw > 0 && rh > 0) (w, h) = (rw, rh);
-            _shapeHasPicture = true;
         }
+        if (_st.BodyShape) _shapeContents++;
         string mime = ImageMime.Detect(bytes);
 
         // A picture inside a table row belongs to the cell being built. Splicing it out as a block
