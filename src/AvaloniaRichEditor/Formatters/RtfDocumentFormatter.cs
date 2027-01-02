@@ -511,7 +511,7 @@ internal sealed class RtfParser
                     if (_stack.Count == _listTextDepth) { _listText = _listTextChars.ToString(); _listTextOld = false; }
                 }
                 else if (_st.Dest == Dest.LevelText && _stack.Count == _levelTextDepth) FinalizeLevelText();
-                else { FlushRun(); if (_symbol != null && _st.Dest == Dest.Normal) TakeSymbol(); }
+                else { FlushRun(); if (_symbol != null) TakeSymbol(); }
                 bool closedRoot = _stack.Count == 1;
                 // The root's end is not the end of a paragraph's format: the last one may have no mark of its own.
                 if (_stack.Count > 0) { _st = _stack.Pop(); if (!closedRoot) CloseGroupFormat(); }
@@ -1388,6 +1388,7 @@ internal sealed class RtfParser
     {
         FlushBytes();
         if (_run.Length == 0) return;
+        if (_st.Dest is Dest.Normal or Dest.PageChrome) _symbol = null; // the field has a result of its own
         if (_st.Hidden || _st.Deleted) { _run.Clear(); return; }
         // Page chrome banks its text instead of discarding it. This is the ONE place that has to know,
         // because FlushRun is called from everywhere — every group close, every font/bold change — and a
@@ -1402,7 +1403,6 @@ internal sealed class RtfParser
         if (_st.Dest != Dest.Normal) { _run.Clear(); return; }
         _para.Inlines.Add(MakeRun(_run.ToString()));
         _run.Clear();
-        _symbol = null; // the field has a result of its own
     }
 
     // The instruction's text, its code-page bytes decoded as body text's are.
@@ -1475,6 +1475,8 @@ internal sealed class RtfParser
 
     private void SymbolField(string inst)
     {
+        // The field is in what is not read. Kept, its character went to the next group of the body that ended with no text.
+        if (_stack.TryPeek(out var outer) && outer.Dest is not (Dest.Normal or Dest.PageChrome)) return;
         var words = inst.Split((char[]?)null, 3, StringSplitOptions.RemoveEmptyEntries);
         bool hex = words[1].StartsWith("0x", StringComparison.OrdinalIgnoreCase);
         if (!int.TryParse(hex ? words[1].AsSpan(2) : words[1], hex ? NumberStyles.AllowHexSpecifier : NumberStyles.None, CultureInfo.InvariantCulture, out int code)) return;
@@ -1487,6 +1489,7 @@ internal sealed class RtfParser
     // The first group that ends after the instruction with no text in it has the format (see FlushRun).
     private void TakeSymbol()
     {
+        if (_st.Dest is not (Dest.Normal or Dest.PageChrome)) return;
         var (code, unicode, font, size) = _symbol!.Value;
         _symbol = null;
         font ??= _fontNames.GetValueOrDefault(_st.Font >= 0 ? _st.Font : _defaultFont);
@@ -1495,10 +1498,11 @@ internal sealed class RtfParser
             code = font is "Symbol" or "Webdings" || font?.StartsWith("Wingdings", StringComparison.Ordinal) == true ? 0xF000 + code
                 : CachedEnc(1252).GetString([(byte)code])[0];
         if (code is <= 32 or > 0xFFFF || char.IsSurrogate((char)code)) return;
+        if (_st.Dest == Dest.PageChrome && code is >= 0xE000 and < 0xF900) return; // it means nothing without its font
         AppendChar((char)code);
         int at = _para.Inlines.Count;
         FlushRun();
-        if (_para.Inlines.Count == at || _para.Inlines[at] is not Run run) return; // hidden
+        if (_para.Inlines.Count == at || _para.Inlines[at] is not Run run) return; // hidden, or a header's
         if (font is not (null or "Default")) run.FontFamily = font;
         if (size > 0) run.FontSize = size;
     }

@@ -57,6 +57,10 @@ public class Round37RtfImportTests
     [InlineData(@"a{\field{\*\fldinst SYMBOL 74}{\fldrslt x{\b y}}}b", "axyb", null, 10)] // and one of its own text
     [InlineData(@"a{\v {\field{\*\fldinst SYMBOL 74}{\fldrslt }}}b", "ab", null, 10)] // hidden
     [InlineData(@"a{\field{\*\fldinst SYMBOL 99999999999 \\u}{\fldrslt }}{\field{\*\fldinst SYMBOL}{\fldrslt }}{\field{\*\fldinst SYMBOL 55357 \\u}{\fldrslt }}b", "ab", null, 10)]
+    [InlineData(@"a{\*\unknown {\field{\*\fldinst SYMBOL 74}{\fldrslt }}}{\b b}", "ab", null, 10)] // in what is not read
+    [InlineData(@"a{\*\unknown {\field{\*\fldinst SYMBOL 74}{\fldrslt }}}{\b}b", "ab", null, 10)]
+    [InlineData(@"a{\*\annotation {\field{\*\fldinst SYMBOL 74}{\fldrslt }}}{\b}b", "ab", null, 10)]
+    [InlineData(@"a{\*\unknown {\field{\*\fldinst SYMBOL 74}{\fldrslt }}}b", "ab", null, 10)]
     public void ASymbolField_IsItsCharacter(string body, string text, string? font, double size)
     {
         var doc = RtfDocumentFormatter.Parse(@"{\rtf1\ansi\deff0{\fonttbl{\f0 Arial;}{\f1\fcharset2 Symbol;}{\f2\fcharset2 Wingdings;}}\pard " + body + @"\par}");
@@ -65,6 +69,19 @@ public class Round37RtfImportTests
         if (font == null) return;
         var symbol = all.Single(r => r.Text!.Contains(text[1]));
         Assert.Equal((font, size), (symbol.FontFamily, symbol.FontSize));
+    }
+
+    // A header is plain text: the sign that is a letter in any font is put in it, one of a symbol font has no meaning there.
+    // Either went to the body.
+    [AvaloniaTheory]
+    [InlineData(@"SYMBOL 169 \\f Arial", "", "\u00A9 2026")]
+    [InlineData(@"SYMBOL 169 \\f Arial", @"\'a9", "\u00A9 2026")] // a result that has it: once
+    [InlineData(@"SYMBOL 74 \\f Wingdings", "", "2026")]
+    public void ASymbolInAHeader_StaysThere(string instruction, string result, string want)
+    {
+        var d = RtfDocumentFormatter.Parse(@"{\rtf1\ansi\ansicpg1252\deff0{\fonttbl{\f0 Arial;}}{\header\pard {\field{\*\fldinst " + instruction
+            + @"}{\fldrslt " + result + @"}} 2026\par}\pard {\b}body\par}");
+        Assert.Equal((want, "body"), (d.PageSetup?.Header, Shape(d)));
     }
 
     // ---- table columns ----------------------------------------------------------------------------------------
