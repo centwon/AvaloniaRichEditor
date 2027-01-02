@@ -56,6 +56,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   picture. Under such a page the click went to the first line of the next one, and over it to the last line of the one
   before, because that line was nearer. The same holds in a table cell. The arrow keys, PageUp and PageDown, print and PDF
   are unchanged.
+- **A symbol Word inserted stays where it is in an RTF file.** Word's Insert Symbol is a `SYMBOL` field. One in a part of the
+  file that is not read, such as a comment, came in as a character of the body, and one in a header or footer went from
+  there to the body: "© 2026" became "2026", and the text below began with "©". It is now in the header or footer. A sign of
+  a symbol font such as Wingdings is left out there, because a header is plain text and the character has no meaning without
+  its font.
+- **Reading HTML no longer fails now and then on a slow computer.** The first `rgb()` colour the editor does not read, such as
+  `rgb(255 0 0)`, could throw `RegexMatchTimeoutException` while HTML was opened or pasted: the time limit of 100 ms on
+  reading a colour also counted the time it takes to compile the expression on first use. The limit is gone; the time grows
+  only with the length of the value. Such a colour is still read as no colour.
 
 ## [1.5.0] - 2026-12-29
 
