@@ -84,8 +84,8 @@ public class FindBarTests : System.IDisposable
 
     // ---- the view's bar ---------------------------------------------------------------------------------
 
-    private static Border BarHost(RichEditorView v) => v._findBarHost;
-    private static TextBox FindBox(RichEditorView v) => v._findBox!;
+    private static Border BarHost(RichEditorView v) => v.FindBar._findBarHost;
+    private static TextBox FindBox(RichEditorView v) => v.FindBar._findBox!;
 
     private static void KeyIn(Control c, Key key, KeyModifiers mods = KeyModifiers.None)
         => c.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = mods, Source = c });

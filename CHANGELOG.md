@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > - **In HTML the font, size, colour, bold and so on of an outer block reach the blocks inside it.** The text of
 >   `<div style="font-size:14pt"><p>…</p></div>` came in at the default size. The result is closer to what a browser shows,
 >   but the same HTML can now read differently.
+> - **The Print button no longer goes with `ShowFileActions`.** It has a switch of its own, `ShowPrintAction`, so an app that
+>   handles `PrintRequested` and hides the file buttons now shows it. Set `ShowPrintAction` to `false` to hide it.
+> - **The editor takes Ctrl+P, F6 and Shift+F6**: Ctrl+P only where its toolbar has something that prints, F6 only while the
+>   document can be edited. Otherwise they are left to the app, as before.
+> - **With `ShowBuiltInFindBar` off and nothing handling `FindRequested`, the toolbar's Find button goes away.** It did nothing.
 
 ### Added
 
@@ -28,6 +33,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`RichEditor.GetCaretTextExtent()`** tells where the text of the caret's paragraph starts and how wide its lines can be,
   in the editor's coordinates, in a table cell and on a page too: what an application's own ruler needs. It also tells
   where the column starts, which the default tab stops count from in an indented paragraph. (#132)
+- **`RichEditorFindBar`**: the find and replace bar of `RichEditorView` as a control of its own, for an app that builds its
+  screen from `RichEditor` and `RichEditorToolbar`. Put it where it is to appear and set its `Target` to the editor:
+  Ctrl+F and Ctrl+H in the editor and the toolbar's Find button then open it. It has `Open`, `Close` and `IsOpen`.
+- **`ShowPrintAction`** on `RichEditorToolbar` and `RichEditorView` (default `true`) shows or hides the Print button apart
+  from Export and Import, and **Ctrl+P** in the editor prints too. Both still need a handler of `PrintRequested`.
+- **F6 and Shift+F6** leave the editor for the next control, or the one before, while the document is edited. Tab is the
+  editor's own there, so the keyboard alone had no way out.
+- `RichEditorShortcutId.Print`, `FocusNext` and `FocusPrevious` are in the table of shortcuts.
 - **`TableBlock.HasBorders`**: set it to `false` for a table without lines, one that only lays its content out. It is drawn
   without them on screen, in print and in PDF, saved with the document, and written to HTML and RTF without them. The lines
   take no room, so nothing moves. Earlier versions open such a document, show the lines, and drop the setting when they save
@@ -37,6 +50,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Another paper, orientation or margin, page boundaries on or off, and page view or continuous view no longer lose the
+  place being read.** The view kept its distance from the top in pixels, which in a long document is somewhere else after
+  the change. Now the caret's line stays where it is on the screen, or the line at the top when the caret is out of view.
+- **An export that fails says so.** It went to `RichEditorDiagnostics` only, and the file was believed to be there. A notice
+  under the Export button tells now, as it does for an import.
+- **No separator of the toolbar is left standing alone.** With the find or the insert buttons hidden, two of them stood side
+  by side.
 - **The text of a page fills the room between its margins**, in page view, in print and in PDF. The space that keeps the text
   off the edges of the continuous view, 10 px before it and 20 px after it, came on top of the page's margins, so an RTF file
   broke its lines earlier than it was written. Dividers, new tables and pictures go from margin to margin too, and a quote's

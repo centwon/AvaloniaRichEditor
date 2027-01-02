@@ -508,6 +508,7 @@ public partial class RichEditor : Control
             InvalidateMeasure();
             InvalidateVisual();
         }
+        AskForTheReadingPlace(change);
         if (change.Property == ViewModeProperty)
         {
             _pageBreaks = null;  // a view change, not a page-setup change: nothing is recorded or captured
@@ -521,7 +522,12 @@ public partial class RichEditor : Control
         if (change.Property == PageSizeProperty || change.Property == PageOrientationProperty)
         {
             var (paperW, paperH) = PageSetup.PaperMillimetres(PageSize, PageOrientation);
-            if (!PageSetup.IsUsableMargin(PageMargin, paperW, paperH)) PageMargin = PageSetup.DefaultMargin;
+            if (!PageSetup.IsUsableMargin(PageMargin, paperW, paperH))
+            {
+                _changingPaper = true;
+                try { PageMargin = PageSetup.DefaultMargin; }
+                finally { _changingPaper = false; }
+            }
         }
         if (change.Property == PageSizeProperty || change.Property == ShowPageBoundariesProperty
             || change.Property == PageOrientationProperty || change.Property == PageMarginProperty)

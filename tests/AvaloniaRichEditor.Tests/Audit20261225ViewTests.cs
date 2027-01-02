@@ -298,16 +298,16 @@ public class Audit20261225ViewTests
         h.Key(Key.Home, RawInputModifiers.Control);
         view.ShowFindBar(false);
         Frames(h);
-        view._findBox!.Text = "aa";
+        view.FindBar._findBox!.Text = "aa";
         Frames(h);
-        view._findBox.Focus();
+        view.FindBar._findBox.Focus();
         h.Key(Key.Enter);
         Frames(h);
         if (inTheEditor) view.Editor.Focus();
         h.Key(Key.F3);
         Frames(h);
         Assert.Equal((2, 3), view.Editor.GetFindMatchPosition());
-        Assert.Contains(view._findBarHost.GetVisualDescendantsOfText(), s => s == "2/3");
+        Assert.Contains(view.FindBar._findBarHost.GetVisualDescendantsOfText(), s => s == "2/3");
     }
 
     [AvaloniaFact]
@@ -317,10 +317,10 @@ public class Audit20261225ViewTests
         using var h = InteractionHost.CreateWithView(view);
         view.ShowFindBar(false);
         Frames(h);
-        Assert.True(view._findBarHost.IsVisible);
+        Assert.True(view.FindBar._findBarHost.IsVisible);
         view.ShowBuiltInFindBar = false;
         Frames(h);
-        Assert.False(view._findBarHost.IsVisible);
+        Assert.False(view.FindBar._findBarHost.IsVisible);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

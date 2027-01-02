@@ -997,6 +997,29 @@ public partial class RichEditor
     internal static bool IsAltGrTyping(bool ctrl, bool alt, string? keySymbol)
         => ctrl && alt && keySymbol is { Length: > 0 } s && !char.IsControl(s[0]);
 
+    // A key about the window and not about the document, where nothing changes by it: a picture held selected stays so. Null
+    // when it is none; false when the host is to have it.
+    private bool? WindowKey(Key key, bool shift, bool ctrl, bool alt)
+    {
+        if (!RichEditorShortcuts.TryMatch(ctrl, shift, alt, key, out var id)) return null;
+        switch (id)
+        {
+            case RichEditorShortcutId.Print:
+                var asked = new System.ComponentModel.HandledEventArgs();
+                PrintAsked?.Invoke(this, asked);
+                return asked.Handled;
+            // Tab and Ctrl+Tab are taken in here (an indent, the next cell, a tab character), so nothing on the keyboard led
+            // out. Tab leaves a viewer.
+            case RichEditorShortcutId.FocusNext or RichEditorShortcutId.FocusPrevious:
+                return !IsReadOnly && Avalonia.Controls.TopLevel.GetTopLevel(this)?.FocusManager?.TryMoveFocus(
+                    id == RichEditorShortcutId.FocusNext ? NavigationDirection.Next : NavigationDirection.Previous) == true;
+            default: return null;
+        }
+    }
+
+    // Ctrl+P: the toolbars answer, and the one that has something to print with takes it.
+    internal event EventHandler<System.ComponentModel.HandledEventArgs>? PrintAsked;
+
     /// <inheritdoc/>
     protected override void OnKeyDown(KeyEventArgs e)
     {
@@ -1030,6 +1053,8 @@ public partial class RichEditor
         if (_gesture.Kind is PointerGesture.GestureKind.ResizeImage or PointerGesture.GestureKind.ResizeInline
             or PointerGesture.GestureKind.ResizeColumn or PointerGesture.GestureKind.ResizeRow)
             _gesture.Reset();
+
+        if (WindowKey(e.Key, shift, ctrl, alt) is { } used) { e.Handled = used; return; }
 
         // Not for a key that deletes: with no caret to be seen there is nothing it was aimed at.
         if (e.Key is not (Key.Delete or Key.Back)) EnsureCaret();

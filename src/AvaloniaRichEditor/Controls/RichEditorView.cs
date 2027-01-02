@@ -99,13 +99,25 @@ public partial class RichEditorView : UserControl
     public static readonly StyledProperty<bool> ShowFileActionsProperty =
         AvaloniaProperty.Register<RichEditorView, bool>(nameof(ShowFileActions), true);
 
-    /// <summary>Whether the built-in Export/Import (and Print, when <see cref="PrintRequested"/> is
-    /// handled) buttons are shown at the end of the toolbar. Export/Import use the platform file picker
-    /// for JSON/.flow/HTML/RTF, and Export for PDF too. Default <see langword="true"/>.</summary>
+    /// <summary>Whether the built-in Export/Import buttons are shown at the end of the toolbar. They use the platform
+    /// file picker for JSON/.flow/HTML/RTF, and Export for PDF too. Default <see langword="true"/>.
+    /// Print has a switch of its own, <see cref="ShowPrintAction"/>.</summary>
     public bool ShowFileActions
     {
         get => GetValue(ShowFileActionsProperty);
         set => SetValue(ShowFileActionsProperty, value);
+    }
+
+    /// <inheritdoc cref="ShowPrintAction"/>
+    public static readonly StyledProperty<bool> ShowPrintActionProperty =
+        AvaloniaProperty.Register<RichEditorView, bool>(nameof(ShowPrintAction), true);
+
+    /// <summary>Whether the built-in Print button is shown at the end of the toolbar, and Ctrl+P in the editor prints.
+    /// Default <see langword="true"/>. Either needs a handler of <see cref="PrintRequested"/>.</summary>
+    public bool ShowPrintAction
+    {
+        get => GetValue(ShowPrintActionProperty);
+        set => SetValue(ShowPrintActionProperty, value);
     }
 
     // Status-bar widgets (built once in the ctor). The page/zoom chrome and Export/Import/Print file
@@ -115,7 +127,7 @@ public partial class RichEditorView : UserControl
 
     private EventHandler? _printRequested;
 
-    /// <summary>Raised when the user clicks the toolbar's built-in Print button. Printing is platform-specific
+    /// <summary>Raised by the toolbar's built-in Print button and by Ctrl+P in the editor. Printing is platform-specific
     /// (and intentionally not implemented in this cross-platform library), so a host handles this to
     /// drive its own print/preview. The Print button is hidden until at least one handler is attached.</summary>
     public event EventHandler? PrintRequested
@@ -166,7 +178,7 @@ public partial class RichEditorView : UserControl
         // handles clear the resting scrollbar (its hover-expanded state just overlays the gutter).
         Editor.Margin = new Thickness(12, 12, 18, 12);
 
-        _zoomHost = new ZoomHost(KeepReadingPlace)
+        _zoomHost = new ZoomHost(scale => KeepReadingPlace(scale, inText: !Editor.IsPaged))
         {
             Child = Editor,
             LayoutTransform = new ScaleTransform(1, 1),
@@ -208,8 +220,6 @@ public partial class RichEditorView : UserControl
             if (e.Property == RichEditor.PageSizeProperty || e.Property == RichEditor.ViewModeProperty
                 || e.Property == RichEditor.PageOrientationProperty || e.Property == RichEditor.PageMarginProperty)
                 UpdateStatus();
-            if (e.Property == RichEditor.IsReadOnlyProperty || e.Property == RichEditor.AllowFindReplaceProperty)
-                SyncFindBarState();
             if (e.Property == RichEditor.MaxRecommendedImagesProperty) UpdateStatus(); // a warning it no longer calls for
         };
         // Re-fit whenever the viewport width changes.
@@ -220,26 +230,26 @@ public partial class RichEditorView : UserControl
         var dock = new DockPanel();
         DockPanel.SetDock(Toolbar, Dock.Top);
         dock.Children.Add(Toolbar);
-        DockPanel.SetDock(_findBarHost, Dock.Top); // under the toolbar, collapsed until Ctrl+F / Ctrl+H
-        dock.Children.Add(_findBarHost);
+        FindBar.Target = Editor;
+        DockPanel.SetDock(FindBar, Dock.Top); // under the toolbar; no room taken until Ctrl+F / Ctrl+H
+        dock.Children.Add(FindBar);
         DockPanel.SetDock(_statusBar, Dock.Bottom);
         dock.Children.Add(_statusBar);
         dock.Children.Add(_scroller); // fills the remaining space between toolbar and status bar
         Content = dock;
 
         Toolbar.ShowFileActions = ShowFileActions;
-        Editor.FindRequested += (_, withReplace) => ShowFindBar(withReplace); // Ctrl+F / Ctrl+H
 
         // Shown from its top, where the caret is: the view stayed where the previous document had been scrolled to.
+        Editor.PageSetupChanging = () => KeepReadingPlace(_zoomHost.Scale, inText: true);
         Editor.DocumentOpened += () => { _reading = null; _scroller.Offset = default; };
 
         // Keep the status bar live. Counts follow any caret move; the page count and image-limit
         // warning ride the content-only signal (they need O(blocks) walks).
-        Editor.SelectionChanged += (_, _) => { UpdateCounts(); if (_findBarHost.IsVisible) UpdateMatchLabel(); };
-        Editor.TextChanged += (_, _) => { UpdateStatus(); if (_findBarHost.IsVisible) UpdateMatchLabel(); };
+        Editor.SelectionChanged += (_, _) => UpdateCounts();
+        Editor.TextChanged += (_, _) => UpdateStatus();
         Editor.RecommendedImageLimitExceeded += (_, _) => UpdateImageWarning();
         UpdateStatus();
-        RelocalizeFindBar();
     }
 
     // A horizontal scrollbar only makes sense for a fixed-width paged column that overflows the
@@ -270,6 +280,8 @@ public partial class RichEditorView : UserControl
 
         protected override Type StyleKeyOverride => typeof(LayoutTransformControl);
 
+        public double Scale => _last.Scale; // as last laid out
+
         // False between the measure at another width or scale and the arrange that follows it.
         public bool IsSettled => _last == _arranged;
 
@@ -288,17 +300,16 @@ public partial class RichEditorView : UserControl
         }
     }
 
-    private (RichEditor.ReadingPlace Place, double ScreenY)? _reading;
+    private (RichEditor.ReadingPlace Place, double ScreenY, bool AtTheTop)? _reading;
 
-    // Zooming in, or a narrower window, left the scroll offset where it was and the reader somewhere else in the document.
+    // Zooming in, a narrower window or another paper left the scroll offset where it was and the reader somewhere else in the document.
     // The caret's line, when it is on screen, else the top of the window, stays where it is on the screen.
-    private void KeepReadingPlace(double scale)
+    private void KeepReadingPlace(double scale, bool inText)
     {
-        if (_reading != null || _scroller.Viewport.Height <= 0) return; // one layout pass can come here twice: width, then the fit it asks for
+        if (_reading != null || scale <= 0 || _scroller.Viewport.Height <= 0) return; // one layout pass can come here twice: width, then the fit it asks for
         double top = (_scroller.Offset.Y - Editor.Margin.Top) / scale; // the margin is not zoomed
-        var place = Editor.ReadingPlaceIn(top, top + _scroller.Viewport.Height / scale);
-        if (_scroller.Offset.Y <= 0 && place.Y <= top) return; // nothing above it to lose
-        _reading = (place, (place.Y - top) * scale);
+        var place = Editor.ReadingPlaceIn(top, top + _scroller.Viewport.Height / scale, inText);
+        _reading = (place, (place.Y - top) * scale, _scroller.Offset.Y <= 0);
         _scroller.LayoutUpdated += RestoreReadingPlace;
     }
 
@@ -309,7 +320,9 @@ public partial class RichEditorView : UserControl
         if (_reading is not { } kept) return; // another document was opened
         _reading = null;
         if (Editor.YOf(kept.Place) is not { } y) return;
-        double screenY = Math.Min(kept.ScreenY, Math.Max(0, _scroller.Viewport.Height - 40)); // a window made lower, too
+        double lowest = Math.Max(0, _scroller.Viewport.Height - 40); // on the screen: a window can be made lower, too
+        if (kept.AtTheTop && Editor.Margin.Top + y * ZoomFactor <= lowest) return; // at the very top nothing above is to be lost
+        double screenY = Math.Min(kept.ScreenY, lowest);
         _scroller.Offset = _scroller.Offset.WithY(Math.Max(0, Editor.Margin.Top + y * ZoomFactor - screenY));
     }
 
@@ -365,7 +378,8 @@ public partial class RichEditorView : UserControl
         {
             Toolbar.ShowFileActions = ShowFileActions;
         }
-        else if (change.Property == ShowBuiltInFindBarProperty) SyncFindBarState();
+        else if (change.Property == ShowPrintActionProperty) Toolbar.ShowPrintAction = ShowPrintAction;
+        else if (change.Property == ShowBuiltInFindBarProperty) FindBar.Target = ShowBuiltInFindBar ? Editor : null;
     }
 
     private void ZoomToPercent(double factor)
@@ -440,7 +454,6 @@ public partial class RichEditorView : UserControl
         // The status bar is text in the UI language: re-drawn when it changes, as the toolbar is (and the WinUI port's view).
         RichEditorLocalization.LanguageChanged += OnLanguageChanged;
         UpdateStatus();
-        RelocalizeFindBar();
     }
 
     /// <inheritdoc/>
@@ -459,7 +472,6 @@ public partial class RichEditorView : UserControl
             return;
         }
         UpdateStatus();
-        RelocalizeFindBar();
     }
 
     private void UpdateStatus()

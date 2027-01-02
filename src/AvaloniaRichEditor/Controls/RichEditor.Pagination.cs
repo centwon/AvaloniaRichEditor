@@ -158,10 +158,11 @@ public partial class RichEditor
 
     // Layout is in DIPs; the page setting is in millimetres. Every reader of the margins goes through
     // these four, so the conversion lives in one place.
-    internal double PagePadLeft => PageMargin.LeftDips;
-    internal double PagePadRight => PageMargin.RightDips;
-    internal double PagePadTop => PageMargin.TopDips;
-    internal double PagePadBottom => PageMargin.BottomDips;
+    internal double PagePadLeft => Margins.LeftDips;
+    internal double PagePadRight => Margins.RightDips;
+    internal double PagePadTop => Margins.TopDips;
+    internal double PagePadBottom => Margins.BottomDips;
+    private PageMargins Margins => _shownSetup?.Margin ?? PageMargin;
     // Grey-desk gap above the first page and between consecutive pages in page-outline view. Kept thin
     // (~2 pt) so pages sit close together with just a sliver of desk between them, rather than a wide
     // grey band. The whole page-stack layout (MeasureOverride height, PageRectView, MapViewToDoc) is
@@ -227,16 +228,16 @@ public partial class RichEditor
     }
 
     // Pages are drawn only in page view, at a concrete paper size; otherwise the text reflows to the control width.
-    internal bool IsPaged => ViewMode == RichEditorViewMode.Page && PageSize != RichEditorPageSize.Continuous;
+    internal bool IsPaged => (_shownSetup?.View ?? ViewMode) == RichEditorViewMode.Page && (_shownSetup?.Size ?? PageSize) != RichEditorPageSize.Continuous;
     // Paged AND showing chrome -> the gap-injecting page-stack layout. Paged without chrome -> a
     // fixed-width centered column flowing continuously (no desk, no inter-page gaps).
-    private bool PagedChrome => IsPaged && ShowPageBoundaries;
+    private bool PagedChrome => IsPaged && (_shownSetup?.Boundaries ?? ShowPageBoundaries);
 
     // Paper pixel dimensions at 96 DPI (portrait), then swapped for landscape. Continuous falls back
     // to A4 for print/PDF (you can't print an unbounded-width column), but its layout width comes from
     // the control, not these.
     // The table itself lives in Documents.PageSetup so the RTF writer uses the very same numbers.
-    private (double w, double h) PaperDims => Documents.PageSetup.PaperDips(PageSize, PageOrientation);
+    private (double w, double h) PaperDims => Documents.PageSetup.PaperDips(_shownSetup?.Size ?? PageSize, _shownSetup?.Orientation ?? PageOrientation);
 
     internal double PaperWidth => PaperDims.w;
     internal double PaperHeight => PaperDims.h;

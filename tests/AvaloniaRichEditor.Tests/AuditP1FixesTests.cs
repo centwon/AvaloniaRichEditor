@@ -297,8 +297,8 @@ public class AuditP1FixesTests
             // Open find bar with replace, switch language -> placeholders/tooltips update.
             view.ShowFindBar(withReplace: true);
             host.Pump();
-            var findBox = view._findBox!;
-            var replaceRow = view._replaceRow!;
+            var findBox = view.FindBar._findBox!;
+            var replaceRow = view.FindBar._replaceRow!;
             Assert.Equal(RichEditorLocalization.GetString("Find"), findBox.PlaceholderText);
             Assert.True(replaceRow.IsVisible);
 
