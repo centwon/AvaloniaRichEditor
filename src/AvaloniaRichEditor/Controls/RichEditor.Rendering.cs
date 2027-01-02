@@ -463,7 +463,7 @@ public partial class RichEditor
     }
 
     // The page being drawn: the part of the document on it, and how far down its cells go (PageList). Null where the document
-    // is drawn in one piece, and in a picture or an inline table, which is on one page whole.
+    // is drawn in one piece, and in a picture or an inline table whose line fits a page, which is on one page whole.
     private (double Top, double Bottom, double End)? _page;
 
     // Whether a line, a picture or a rule is on the page being drawn: the one its top is on. One taller than a page shows on
@@ -895,7 +895,7 @@ public partial class RichEditor
                     if (cr.Height > 0 && th > cr.Height) th = cr.Height;
                     caretPoint = new Point(px + cr.X, yOffset + cr.Y + CaretYInLine(paragraph, cr.Height, th));
                     caretHeight = th;
-                    (_lastCaretPoint, _lastCaretLineTop) = (caretPoint.Value, yOffset + cr.Y);
+                    (_lastCaretPoint, _lastCaretLineTop) = (caretPoint.Value, CaretsLineAt(caretPoint.Value.Y, th, yOffset + cr.Y, cr.Height));
                 }
                 DrawParagraphLines(context, layout, new Point(px, yOffset));
                 FlushInlineTableDraws(context, layout, yOffset, chrome, selectedParagraphs, selStart, selEnd, ref caretPoint, ref caretHeight);
@@ -1095,7 +1095,7 @@ public partial class RichEditor
                     if (cr.Height > 0 && th > cr.Height) th = cr.Height;
                     caretPoint = new Point(px + cr.X, blkY + cr.Y + CaretYInLine(para, cr.Height, th));
                     caretHeight = th;
-                    (_lastCaretPoint, _lastCaretLineTop) = (caretPoint.Value, blkY + cr.Y);
+                    (_lastCaretPoint, _lastCaretLineTop) = (caretPoint.Value, CaretsLineAt(caretPoint.Value.Y, th, blkY + cr.Y, cr.Height));
                 }
                 linesOnPage.Dispose(); // the text goes by its lines: their letters may reach out of the boxes
                 DrawParagraphLines(context, layout, new Point(px, blkY));
@@ -1183,26 +1183,29 @@ public partial class RichEditor
         _inlineTableDraws.Clear();
         var drawn = (_page, _drawTop, _drawBottom);
         bool hadCaret = caretPoint != null;
+        // The line at y of the layout, and its top in the document.
+        (double Top, double Height) LineAt(double y)
+        {
+            double lineTop = top;
+            foreach (var line in layout.TextLines)
+            {
+                if (lineTop + line.Height > y) return (lineTop, line.Height);
+                lineTop += line.Height;
+            }
+            return (lineTop, 0);
+        }
         foreach (var (table, origin) in pending)
         {
-            // It is on the page of its line, all of it, though the page may end above its foot (PageList).
-            if (_page != null && LayoutTable(table, origin.X, origin.Y).TotalHeight <= PaperContentHeight)
+            // It is on the page of its line, all of it, though the page may end above its foot (PageList). In one taller than a
+            // page it goes on over the pages (TallTable).
+            if (_page != null && LineAt(origin.Y).Height <= PaperContentHeight + SliceEdge)
                 (_page, _drawTop, _drawBottom) = (null, double.NegativeInfinity, double.PositiveInfinity);
             DrawNestedTable(context, table, origin.X, origin.Y, chrome,
                 selectedParagraphs, selStart, selEnd, ref caretPoint, ref caretHeight);
             (_page, _drawTop, _drawBottom) = drawn;
         }
         // So is the caret in one of them, whichever row it is in.
-        if (hadCaret || caretPoint is not { } caret) return;
-        foreach (var line in layout.TextLines)
-        {
-            if (top + line.Height > caret.Y)
-            {
-                if (line.Height <= PaperContentHeight + SliceEdge) _lastCaretLineTop = top;
-                return;
-            }
-            top += line.Height;
-        }
+        if (!hadCaret && caretPoint is { } caret && LineAt(caret.Y) is { Height: > 0 } at && at.Height <= PaperContentHeight + SliceEdge) _lastCaretLineTop = at.Top;
     }
 
     // Draws a nested table's grid at (startX, top) and recurses into each anchor cell via DrawCellBlockList.

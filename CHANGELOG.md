@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 >   now goes from the page's left margin to its right one (see *Fixed*). Lines break in other places than before, so a long
 >   document may end on another page. A document whose margins were made smaller to make up for it should get its real
 >   margins back. The continuous view is unchanged.
+> - **An inline table taller than a page goes on over the next pages.** A document with one has more pages than before (see
+>   *Fixed*).
+> - **In HTML the font, size, colour, bold and so on of an outer block reach the blocks inside it.** The text of
+>   `<div style="font-size:14pt"><p>…</p></div>` came in at the default size. The result is closer to what a browser shows,
+>   but the same HTML can now read differently.
 
 ### Added
 
@@ -65,6 +70,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `rgb(255 0 0)`, could throw `RegexMatchTimeoutException` while HTML was opened or pasted: the time limit of 100 ms on
   reading a colour also counted the time it takes to compile the expression on first use. The limit is gone; the time grows
   only with the length of the value. Such a colour is still read as no colour.
+- **An inline table taller than a page goes on over the pages**, in page view, in print and in PDF, at its rows and at the
+  lines of its cells, as any other table does. The rows its first page had no room for were on no page. The same holds for one
+  in a table cell. Clicks and the caret follow, and text written beside such a table is at its foot, on the page it ends on.
+- **The text of a text box in an RTF file is read once.** Word writes a shape a second time for programs that do not know
+  shapes (`\shprslt`), and both were read.
+- **A link in an RTF file stays one past another field in it**, a page number or a cross reference. The text after that field
+  was no link any more, and a link without an underline got one.
+- **HTML tables with misplaced tags are read once and whole.** The text of a row standing in another row's cell came in twice,
+  and text inside a table but in none of its cells was lost. It now stands in front of the table, where a browser puts it.
+- **HTML blocks take the font, size, colour, bold, italic and underline of the blocks around them**, lists and tables too: code
+  copied from VS Code comes in with its font. A background around coloured text comes along with the colour, so light text
+  on a dark box can still be read. What this editor and WinUIRichEditor copy is marked, and text without a font of its own
+  stays without one.
 
 ## [1.5.0] - 2026-12-29
 

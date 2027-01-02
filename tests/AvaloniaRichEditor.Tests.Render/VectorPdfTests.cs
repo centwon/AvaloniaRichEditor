@@ -320,6 +320,22 @@ public class VectorPdfTests
         Assert.Equal(2 * 60, written);
     }
 
+    // The rows of a table taller than a page, in a line of text, have a letter each: those that the page it began on did not
+    // hold were not in the file (until 1.5).
+    [AvaloniaFact]
+    public void EveryRowOfATallTableInALine_IsInTheFile()
+    {
+        var letters = Enumerable.Range('A', 26).Concat(Enumerable.Range('a', 26)).Select(c => (char)c).ToArray();
+        var table = new TableBlock(letters.Length, 1);
+        for (int r = 0; r < letters.Length; r++) table.Cells[r][0].Para.Inlines.Add(new Run { Text = letters[r].ToString(), FontSize = 20 });
+        var ed = new RichEditor { DefaultFontFamily = Inter, Document = new FlowDocument { Blocks = { new Paragraph { Inlines = { new InlineTable { Table = table } } } } } };
+        using var ms = new MemoryStream();
+        ed.SavePdf(ms);
+        var there = MappedText(Objects(ms.ToArray()));
+        Assert.Equal("", string.Concat(letters.Where(c => !there.Contains(c))));
+        Assert.True(ed.GetPrintPageCount() > 1);
+    }
+
     // A dropped outline prints as a blank, so this is the property subsetting must keep: every glyph a page
     // shows has, after subsetting, the outline it had before — checked font by font against the same PDF
     // unsubset. (Glyphs that never had one, like the space, stay empty.)
