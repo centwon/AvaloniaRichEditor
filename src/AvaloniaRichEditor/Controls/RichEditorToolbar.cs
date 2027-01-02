@@ -154,6 +154,7 @@ public partial class RichEditorToolbar : UserControl
         rt.StatusChanged += OnTargetStatusChanged;
         rt.PropertyChanged += OnTargetPropertyChanged;
         rt.FindUiChanged += OnTargetFindUiChanged;
+        rt.PrintAsked += OnTargetPrintAsked;
         _subscribedTarget = rt;
     }
 
@@ -163,6 +164,7 @@ public partial class RichEditorToolbar : UserControl
         old.StatusChanged -= OnTargetStatusChanged;
         old.PropertyChanged -= OnTargetPropertyChanged;
         old.FindUiChanged -= OnTargetFindUiChanged;
+        old.PrintAsked -= OnTargetPrintAsked;
         _subscribedTarget = null;
     }
 
@@ -208,7 +210,7 @@ public partial class RichEditorToolbar : UserControl
     {
         base.OnPropertyChanged(change);
         if (change.Property == ToolbarLevelProperty || change.Property == ShowPageControlsProperty
-            || change.Property == ShowFileActionsProperty)
+            || change.Property == ShowFileActionsProperty || change.Property == ShowPrintActionProperty)
         {
             Build();
             Sync();
@@ -325,6 +327,7 @@ public partial class RichEditorToolbar : UserControl
 
         Control Div() => new Border
         {
+            Tag = Line,
             Width = 1, Height = 22, Margin = new Thickness(6, 4),
             Background = new SolidColorBrush(Color.Parse("#DCDCDC")),
             VerticalAlignment = VerticalAlignment.Center,
@@ -355,7 +358,8 @@ public partial class RichEditorToolbar : UserControl
             _findBtn = FindButton();
             Add(_findBtn);
             if (ShowPageControls) { Add(Div()); BuildPageControls(items); }
-            if (ShowFileActions) { if (items.Count > 0) Add(Div()); BuildFileActions(items); }
+            if (ShowFileActions) { Add(Div()); BuildFileActions(items); }
+            if (ShowPrintAction) BuildPrintAction(items, Div);
         }
         else
         {
@@ -502,6 +506,7 @@ public partial class RichEditorToolbar : UserControl
         {
             if (ShowPageControls) { Add(Div()); BuildPageControls(items); }
             if (ShowFileActions) { Add(Div()); BuildFileActions(items); }
+            if (ShowPrintAction) BuildPrintAction(items, Div);
         }
         } // end editable
 
@@ -509,7 +514,7 @@ public partial class RichEditorToolbar : UserControl
         // clipping or scrolling. WrapPanel never mutates the visual tree during layout, so it is
         // immune to the layout-reentrancy crash that a reparenting overflow dropdown hit during an
         // interactive window resize.
-        var wrap = new WrapPanel { Orientation = Orientation.Horizontal };
+        var wrap = _strip = new WrapPanel { Orientation = Orientation.Horizontal };
         // Host items detach from the previous build's panel before re-adding (a control has one parent).
         void AddHost(Control c) { (c.Parent as Panel)?.Children.Remove(c); wrap.Children.Add(c); }
         foreach (var c in LeadingItems) AddHost(c);
@@ -1042,7 +1047,33 @@ public partial class RichEditorToolbar : UserControl
         if (_dividerBtn != null) _dividerBtn.IsVisible = Target.AllowTables || Target.AllowImages;
         // Only while something answers Find: on a bare editor + toolbar nothing does, and the button opened nothing.
         if (_findBtn != null) _findBtn.IsVisible = Target.AllowFindReplace && Target.HasFindUi;
+        SyncLines();
     }
+
+    // A line stands between two groups that show something: a group can be hidden as a whole (find, print, the inserts).
+    // The host's items count whether they show or not, as nothing tells when one of them is shown.
+    private void SyncLines()
+    {
+        if (_strip == null) return;
+        Control? waiting = null;
+        bool any = false;
+        foreach (var c in _strip.Children)
+        {
+            if (c.Tag == Line)
+            {
+                if (any && waiting == null) waiting = c;
+                else c.IsVisible = false;
+            }
+            else if (c.IsVisible || LeadingItems.Contains(c) || TrailingItems.Contains(c))
+            {
+                if (waiting != null) waiting.IsVisible = true;
+                (waiting, any) = (null, true);
+            }
+        }
+        if (waiting != null) waiting.IsVisible = false;
+    }
+    internal WrapPanel? _strip;
+    private static readonly object Line = new();
 
     private void OnTargetFindUiChanged(object? sender, EventArgs e) => ApplyFlags();
 

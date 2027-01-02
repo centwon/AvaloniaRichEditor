@@ -318,17 +318,30 @@ public partial class RichEditorToolbar
     public static readonly StyledProperty<bool> ShowFileActionsProperty =
         AvaloniaProperty.Register<RichEditorToolbar, bool>(nameof(ShowFileActions), true);
 
-    /// <summary>Whether the built-in Export / Import (and Print, once <see cref="PrintRequested"/> is
-    /// handled) buttons are shown (at <see cref="ToolbarLevel.Maximum"/> or in the read-only view toolbar,
-    /// where Import is dropped). Export/Import use the platform file picker. Default true.</summary>
+    /// <summary>Whether the built-in Export / Import buttons are shown (at <see cref="ToolbarLevel.Maximum"/> or in
+    /// the read-only view toolbar, where Import is dropped). They use the platform file picker. Default true.
+    /// Print has a switch of its own, <see cref="ShowPrintAction"/>.</summary>
     public bool ShowFileActions
     {
         get => GetValue(ShowFileActionsProperty);
         set => SetValue(ShowFileActionsProperty, value);
     }
 
+    /// <inheritdoc cref="ShowPrintAction"/>
+    public static readonly StyledProperty<bool> ShowPrintActionProperty =
+        AvaloniaProperty.Register<RichEditorToolbar, bool>(nameof(ShowPrintAction), true);
+
+    /// <summary>Whether the built-in Print button is shown (at <see cref="ToolbarLevel.Maximum"/> or in the read-only view
+    /// toolbar), and Ctrl+P in the editor prints. Default true. Either needs a handler of <see cref="PrintRequested"/>;
+    /// without one the button stays hidden.</summary>
+    public bool ShowPrintAction
+    {
+        get => GetValue(ShowPrintActionProperty);
+        set => SetValue(ShowPrintActionProperty, value);
+    }
+
     private EventHandler? _printRequested;
-    /// <summary>Raised when the user clicks the built-in Print button. Printing is platform-specific (and
+    /// <summary>Raised by the built-in Print button and by Ctrl+P in the editor. Printing is platform-specific (and
     /// intentionally not implemented in this cross-platform library), so a host handles this to drive its
     /// own print/preview. The Print button stays hidden until a handler is attached.</summary>
     public event EventHandler? PrintRequested
@@ -359,19 +372,41 @@ public partial class RichEditorToolbar
     {
         _exportBtn = FileButton(RichEditorIcon.Export, "Export", () => _ = ExportAsync());
         _importBtn = FileButton(RichEditorIcon.Import, "Import", () => _ = ImportAsync());
-        _printBtn = FileButton(RichEditorIcon.Print, "Print", () => _printRequested?.Invoke(this, EventArgs.Empty));
         items.Add(_exportBtn);
         items.Add(_importBtn);
+    }
+
+    // Print stands with the file buttons, or after a line of its own where there are none.
+    private void BuildPrintAction(System.Collections.Generic.List<Control> items, Func<Control> line)
+    {
+        if (!ShowFileActions) items.Add(line());
+        _printBtn = FileButton(RichEditorIcon.Print, "Print", () => Print());
+        ToolTip.SetTip(_printBtn, Loc("Print") + " (" + RichEditorShortcuts.Display(RichEditorShortcutId.Print) + ")");
         items.Add(_printBtn);
     }
 
-    // Import edits, so it's hidden in the read-only view toolbar; Print stays hidden until a host handles
-    // PrintRequested. (Called from Sync().)
+    // Import edits, so it's hidden in the read-only view toolbar; Print while nothing prints. (Called from Sync().)
     private void SyncFileActions()
     {
         bool ro = Target?.IsReadOnly == true;
         if (_importBtn != null) _importBtn.IsVisible = !ro;
-        if (_printBtn != null) _printBtn.IsVisible = _printRequested != null;
+        if (_printBtn != null) _printBtn.IsVisible = CanPrint;
+        SyncLines();
+    }
+
+    private bool CanPrint => ShowPrintAction && _printRequested != null;
+
+    // The button, and Ctrl+P in the editor: false when nothing prints, and the key is the host's.
+    internal bool Print()
+    {
+        if (!CanPrint) return false;
+        _printRequested!(this, EventArgs.Empty);
+        return true;
+    }
+
+    private void OnTargetPrintAsked(object? sender, System.ComponentModel.HandledEventArgs e)
+    {
+        if (!e.Handled) e.Handled = Print();
     }
 
     // Both file actions are invoked fire-and-forget from their button (`() => _ = ExportAsync()`), so an
@@ -379,13 +414,17 @@ public partial class RichEditorToolbar
     // dialog, no error, nothing on screen. The picker calls themselves are the likeliest throwers (a
     // storage provider that refuses, an unreadable file), which is exactly why the guard has to wrap the
     // WHOLE body including the picker, not just the parsing that follows it.
-    private async Task ExportAsync()
+    private Task ExportAsync() => ExportAsync(ExportCoreAsync);
+
+    // One that failed went to the diagnostics only, and the user believed the file was there.
+    internal async Task ExportAsync(Func<Task> export)
     {
-        try { await ExportCoreAsync(); }
+        try { await export(); }
         catch (Exception ex)
         {
             RichEditorDiagnostics.Report(ex);
             System.Diagnostics.Debug.WriteLine($"Export failed: {ex.Message}");
+            ShowFailed("ExportFailed", _exportBtn);
         }
     }
 
@@ -469,27 +508,27 @@ public partial class RichEditorToolbar
     // editor sees: the picker closed and nothing happened.
     internal async Task ImportAsync(Func<Task<bool>> import)
     {
-        try { if (!await import()) ShowImportFailed(); }
+        try { if (!await import()) ShowFailed("ImportFailed", _importBtn); }
         catch (Exception ex)
         {
             RichEditorDiagnostics.Report(ex);
             System.Diagnostics.Debug.WriteLine($"Import failed: {ex.Message}");
-            ShowImportFailed();
+            ShowFailed("ImportFailed", _importBtn);
         }
     }
 
-    internal Flyout? _importFailed;
+    internal Flyout? _failed;
 
     // Under the button that was pressed, as the pickers open. Not a dialog: that needs a window of its own, which there
     // is none of in a browser or on a phone.
-    private void ShowImportFailed()
+    private void ShowFailed(string message, Button? pressed)
     {
         if (!this.IsAttachedToVisualTree()) return;
-        _importFailed = PickerFlyout(new Flyout
+        _failed = PickerFlyout(new Flyout
         {
-            Content = new TextBlock { Text = Loc("ImportFailed"), TextWrapping = TextWrapping.Wrap, MaxWidth = 300 },
+            Content = new TextBlock { Text = Loc(message), TextWrapping = TextWrapping.Wrap, MaxWidth = 300 },
         });
-        _importFailed.ShowAt(_importBtn is { IsEffectivelyVisible: true } button ? button : this);
+        _failed.ShowAt(pressed is { IsEffectivelyVisible: true } button ? button : this);
     }
 
     // False when the file could not be read; one that was not picked is no failure.

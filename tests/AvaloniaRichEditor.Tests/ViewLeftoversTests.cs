@@ -55,11 +55,11 @@ public class ViewLeftoversTests
 
         await Import(host, tb, Encoding.UTF8.GetBytes(file));
 
-        Assert.True(tb._importFailed is { IsOpen: true }, "nothing on screen");
-        Assert.Equal(RichEditorLocalization.GetString("ImportFailed"), ((TextBlock)tb._importFailed!.Content!).Text);
+        Assert.True(tb._failed is { IsOpen: true }, "nothing on screen");
+        Assert.Equal(RichEditorLocalization.GetString("ImportFailed"), ((TextBlock)tb._failed!.Content!).Text);
         Assert.Equal(before, host.Editor.ToJson());
 
-        tb._importFailed.Hide();
+        tb._failed.Hide();
         host.Pump();
         Assert.True(host.EditorHasFocus);
     }
@@ -72,7 +72,7 @@ public class ViewLeftoversTests
         using var _ = host;
         var (_, text) = await Import(host, tb, Encoding.UTF8.GetBytes("<p>new</p>"));
         Assert.Equal("new", text);
-        Assert.Null(tb._importFailed);
+        Assert.Null(tb._failed);
     }
 
     // The diagnostics hear of it as before.
@@ -98,8 +98,8 @@ public class ViewLeftoversTests
         var host = InteractionHost.CreateWithView(view, width);
         view.ShowFindBar(withReplace: true);
         host.Pump();
-        view._findBox!.Text = "one";
-        view._replaceBox!.Text = "1";
+        view.FindBar._findBox!.Text = "one";
+        view.FindBar._replaceBox!.Text = "1";
         host.Pump();
         return (host, view);
     }
@@ -109,24 +109,24 @@ public class ViewLeftoversTests
     {
         var (host, view) = FindBar();
         using var _ = host;
-        Assert.Same(view._findBox, host.FocusedElement);
+        Assert.Same(view.FindBar._findBox, host.FocusedElement);
 
         host.Key(Key.Tab);
-        Assert.Same(view._replaceBox, host.FocusedElement); // from one box to the other, as before
+        Assert.Same(view.FindBar._replaceBox, host.FocusedElement); // from one box to the other, as before
         host.Key(Key.Tab);
-        Assert.Same(view._replaceBtn, host.FocusedElement);
+        Assert.Same(view.FindBar._replaceBtn, host.FocusedElement);
         host.Key(Key.Tab);
-        Assert.Same(view._replaceAllBtn, host.FocusedElement);
+        Assert.Same(view.FindBar._replaceAllBtn, host.FocusedElement);
         host.Key(Key.Enter);
 
         Assert.Equal("1 two 1 two 1", ((Run)((Paragraph)view.Document!.Blocks[0]).Inlines[0]).Text);
-        foreach (var next in new Control[] { view._prevBtn!, view._nextBtn!, view._matchCase!, view._closeBtn! })
+        foreach (var next in new Control[] { view.FindBar._prevBtn!, view.FindBar._nextBtn!, view.FindBar._matchCase!, view.FindBar._closeBtn! })
         {
             host.Key(Key.Tab);
             Assert.Same(next, host.FocusedElement);
         }
         host.Key(Key.Enter);
-        Assert.False(view._findBarHost.IsVisible);
+        Assert.False(view.FindBar._findBarHost.IsVisible);
         Assert.True(host.EditorHasFocus);
     }
 
@@ -136,12 +136,12 @@ public class ViewLeftoversTests
     {
         var (host, view) = FindBar();
         using var _ = host;
-        view._matchCase!.Focus(NavigationMethod.Tab);
+        view.FindBar._matchCase!.Focus(NavigationMethod.Tab);
         host.Key(Key.F3);
         Assert.Equal("one", host.SelectedText);
 
-        view._matchCase.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, Source = view._matchCase });
-        Assert.False(view._findBarHost.IsVisible);
+        view.FindBar._matchCase.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, Source = view.FindBar._matchCase });
+        Assert.False(view.FindBar._findBarHost.IsVisible);
     }
 
     // A click leaves the focus where it was: with it on the button, the next Enter pressed the button again.
@@ -152,15 +152,15 @@ public class ViewLeftoversTests
     {
         var (host, view) = FindBar();
         using var _ = host;
-        var box = replaceBox ? view._replaceBox! : view._findBox!;
+        var box = replaceBox ? view.FindBar._replaceBox! : view.FindBar._findBox!;
         box.Focus();
-        host.ClickControl(view._nextBtn!);
+        host.ClickControl(view.FindBar._nextBtn!);
         Assert.Same(box, host.FocusedElement);
         Assert.Equal("one", host.SelectedText);
-        host.ClickControl(view._matchCase!);
+        host.ClickControl(view.FindBar._matchCase!);
         Assert.Same(box, host.FocusedElement);
-        Assert.True(view._matchCase!.IsChecked);
-        host.ClickControl(view._replaceAllBtn!);
+        Assert.True(view.FindBar._matchCase!.IsChecked);
+        host.ClickControl(view.FindBar._replaceAllBtn!);
         Assert.Same(box, host.FocusedElement);
         Assert.StartsWith("1 two", ((Run)((Paragraph)view.Document!.Blocks[0]).Inlines[0]).Text);
     }
@@ -173,13 +173,13 @@ public class ViewLeftoversTests
     {
         var (host, view) = FindBar();
         using var _ = host;
-        view._findBox!.Focus();
+        view.FindBar._findBox!.Focus();
         var elsewhere = view.Toolbar._spacingBox!;
         elsewhere.Focus();
         host.Pump();
         if (builtIn) view.ShowBuiltInFindBar = false; else view.Editor.AllowFindReplace = false;
         host.Pump();
-        Assert.False(view._findBarHost.IsVisible);
+        Assert.False(view.FindBar._findBarHost.IsVisible);
         Assert.Same(elsewhere, host.FocusedElement);
     }
 
@@ -191,12 +191,12 @@ public class ViewLeftoversTests
     {
         var (host, view) = FindBar(width);
         using var _ = host;
-        foreach (var c in new Control[] { view._findBox!, view._closeBtn!, view._replaceAllBtn! })
+        foreach (var c in new Control[] { view.FindBar._findBox!, view.FindBar._closeBtn!, view.FindBar._replaceAllBtn! })
         {
             double right = c.TranslatePoint(new Point(c.Bounds.Width, 0), view)!.Value.X;
             Assert.True(right <= width && c.Bounds.Width > 20, $"{c} ends at {right:0} of {width}, {c.Bounds.Width:0} wide");
         }
-        if (width == 1200) Assert.InRange(view._findBox!.Bounds.Width, 198, 202); // as wide as it was
+        if (width == 1200) Assert.InRange(view.FindBar._findBox!.Bounds.Width, 198, 202); // as wide as it was
     }
 
     // ---- the table picker --------------------------------------------------------------------------------
@@ -367,7 +367,7 @@ public class ViewLeftoversTests
         double CaretOnScreen()
         {
             host.Render();
-            double y = view.Editor.ReadingPlaceIn(double.MinValue, double.MaxValue).Y; // the caret's: it is somewhere in there
+            double y = view.Editor.ReadingPlaceIn(double.MinValue, double.MaxValue, inText: !view.Editor.IsPaged).Y; // the caret's: it is somewhere in there
             Assert.Same(view.Document!.Blocks[200], view.Editor.GetPositionFromPoint(view.Editor.MapViewToDoc(new Point(200, y + 2))).Paragraph);
             return view.Editor.TranslatePoint(new Point(0, y), view._scroller)!.Value.Y;
         }

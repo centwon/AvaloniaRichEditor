@@ -343,10 +343,10 @@ public class AuditV2FixesTests
         view.ShowFindBar(withReplace: false);
         host.Pump();
 
-        var findBox = view._findBox;
-        var replaceBox = view._replaceBox;
-        var replaceRow = view._replaceRow as Control;
-        var matchCase = view._matchCase;
+        var findBox = view.FindBar._findBox;
+        var replaceBox = view.FindBar._replaceBox;
+        var replaceRow = view.FindBar._replaceRow as Control;
+        var matchCase = view.FindBar._matchCase;
         Assert.NotNull(findBox);
         Assert.NotNull(replaceBox);
         Assert.NotNull(replaceRow);

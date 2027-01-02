@@ -46,7 +46,7 @@ public class ToolbarFindButtonTests : IDisposable
 
         host.ClickControl(btn);
 
-        var bar = view._findBarHost;
+        var bar = view.FindBar._findBarHost;
         Assert.True(bar.IsVisible, "the toolbar's Find button did not open the find bar");
     }
 

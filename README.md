@@ -183,7 +183,8 @@ not the rest of the view.
 
 ### Editing
 
-- Undo/redo, find and replace with a find bar (`Ctrl+F` / `Ctrl+H` / `F3`), format painter
+- Undo/redo, find and replace with a find bar (`Ctrl+F` / `Ctrl+H` / `F3`), format painter. The bar is a control of its own
+  too, `RichEditorFindBar`, for a screen you build yourself
 - **Word-standard keyboard shortcuts** from one table (`RichEditorShortcuts`) that the key handler, menus and
   toolbar tooltips all read: formatting, headings `Ctrl+Alt+1..6`, alignment `Ctrl+L/E/R/J`, lists, line spacing,
   indent, font size and more
